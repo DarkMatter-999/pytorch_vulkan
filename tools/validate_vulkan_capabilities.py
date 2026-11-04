@@ -1357,7 +1357,14 @@ def _strip_cpp_comments(source: str) -> str:
 
 def _source_registration_inventory(root: Path) -> tuple[set[str], set[str]]:
     registrations = set()
-    for path in root.rglob("*"):
+    # Only project source contributes registrations. Qualification fixtures,
+    # generated build trees, and scratch files under tmp/ must not become part
+    # of the live capability inventory.
+    root = Path(root)
+    source_root = root / "src" if (root / "src").is_dir() else root
+    if not source_root.is_dir():
+        return set(), set()
+    for path in source_root.rglob("*"):
         if not path.is_file() or path.suffix not in {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"}:
             continue
         for block in _extract_privateuse1_blocks(path.read_text()):

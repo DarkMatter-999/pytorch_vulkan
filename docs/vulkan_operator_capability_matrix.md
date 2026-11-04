@@ -309,14 +309,14 @@ are removed from this inventory.
 
 | Roadmap family | Deferred schemas |
 | --- | --- |
-| transfer/creation | `_copy_from_and_resize`, `_local_scalar_dense`, `resize_`, `set_` |
-| reductions/indexing | `argmax.out`, `max`, `mean`, `mean.out`, `min`, `prod.out`, `prod.Dimname_out`, `sum.IntList_out`, `sum.default` |
-| sigmoid/tanh/GELU | `gelu_backward.grad_input` |
-| convolution/pooling backward | `avg_pool2d_backward.grad_input`, `convolution_backward_overrideable`, `upsample_bilinear2d_backward.grad_input`, `upsample_nearest2d_backward.grad_input`, `_upsample_nearest_exact2d_backward.grad_input` |
+| transfer/creation | `_copy_from_and_resize`, `resize_`, `set_` |
+| reductions/indexing | `max`, `min`, `prod.out`, `prod.Dimname_out` |
+| convolution/pooling backward | `avg_pool2d_backward.grad_input`, `upsample_bilinear2d_backward.grad_input`, `upsample_nearest2d_backward.grad_input`, `_upsample_nearest_exact2d_backward.grad_input` |
 | cross-entropy/NLL | `nll_loss_forward.output`, `nll_loss_backward.grad_input` |
 
-The cross-entropy/NLL row inventories the deferred log-softmax and NLL pieces
-of the composed loss; it does not claim a `cross_entropy` runtime registration.
+The cross-entropy/NLL row inventories only the remaining deferred NLL `out`
+overloads; `nll_loss_forward.default` and `nll_loss_backward.default` are covered
+by the scoped row above. It does not claim a `cross_entropy` runtime registration.
 
 The promoted scalar and `out=` pointwise F32 forms are limited to `vk:0` and
 the 11 schemas listed in the supported-schema comment above. Functional scalar

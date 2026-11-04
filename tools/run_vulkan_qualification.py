@@ -37,19 +37,21 @@ DEFAULT_PYTHON = ROOT / ".venv" / "bin" / "python"
 
 # The CTest registrations whose COMMAND is a native C++ build target (a bare
 # executable name, never a ${...} script invocation). The named ctest gate
-# selects exactly these twelve; every other build/CMake registration is a
+# selects exactly these fourteen; every other build/CMake registration is a
 # Python or shell script covered by an explicit gate below
 # (manifest/bootstrap_provenance/conformance/shader_verification/stress/
 # python_suite), so the old unsplit CTest run no longer hides the Python lane.
 NATIVE_CTEST_TESTS = (
     "vulkan_allocator_test",
     "vulkan_cat_test",
+    "vulkan_copy_route_test",
     "vulkan_descriptor_arena_test",
     "vulkan_device_probe",
     "vulkan_dtype_test",
     "vulkan_execution_test",
     "vulkan_multi_output_backward_test",
     "vulkan_pipeline_cache_test",
+    "vulkan_pinned_allocator_test",
     "vulkan_serialization_probe",
     "vulkan_shader_registry_test",
     "vulkan_transfer_tensor_test",
@@ -60,7 +62,7 @@ CTEST_NAMED_BUDGET_SECONDS = 600
 
 
 def native_ctest_command(build: Path | str) -> list[str]:
-    """Standalone native-only CTest invocation: exactly the 12 CMake C++ registrations."""
+    """Standalone native-only CTest invocation: exactly the 14 CMake C++ registrations."""
     return ["ctest", "--test-dir", str(build), "--output-on-failure",
             "-R", NATIVE_CTEST_REGEX]
 

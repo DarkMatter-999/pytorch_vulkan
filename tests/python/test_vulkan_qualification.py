@@ -786,10 +786,10 @@ def test_native_ctest_selection_covers_all_native_cmake_registrations_and_zero_p
     all_names = _CMAKE_ADD_TEST_NAME.findall(cmake)
     native_names = {name for name, _ in _CMAKE_ADD_TEST_NATIVE.findall(cmake)}
 
-    assert len(qualification.NATIVE_CTEST_TESTS) == 12
+    assert len(qualification.NATIVE_CTEST_TESTS) == 14
     assert native_names == set(qualification.NATIVE_CTEST_TESTS)
     assert set(all_names) - native_names == set(PYTHON_CTEST_COVERAGE)
-    assert len(all_names) == 30
+    assert len(all_names) == 34
 
     # The -R selection is a single anchored regex over exactly those names.
     assert qualification.NATIVE_CTEST_REGEX == "^(%s)$" % "|".join(qualification.NATIVE_CTEST_TESTS)

@@ -62,7 +62,9 @@ def test_binary_tensor_gradients_match_cpu(vulkan_backend, operation):
         assert api.compute_completed_count() == expected_dispatches
         assert api.compute_wait_count() == expected_dispatches
     else:
-        assert api.compute_submitted_count() == (1 if operation is torch.add else 0)
+        # Async dispatches stay recorded until an explicit wait/flush or batch
+        # threshold; a single add dispatch is not submitted eagerly.
+        assert api.compute_submitted_count() == 0
         assert api.compute_completed_count() == 0
         assert api.compute_wait_count() == 0
         assert api.pending_compute_count() > 0

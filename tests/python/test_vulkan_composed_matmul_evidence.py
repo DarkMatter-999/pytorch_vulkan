@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from composed_matmul_evidence import validate_composed_evidence, SOURCE_IDENTITY_PATHS
+from composed_evidence_common import source_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -22,6 +23,15 @@ def document_with(document, record):
     return result
 
 
+def source_current_fixture(document):
+    """Rebind a copied historical record set for synthetic current-source tests."""
+    result = copy.deepcopy(document)
+    current = source_identity(SOURCE_IDENTITY_PATHS, ROOT)
+    for record in result["records"].values():
+        record["source_identity"] = current.copy()
+    return result
+
+
 def test_complete_offline(document, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("offline probe"))
     validate_composed_evidence(document, ROOT)
@@ -29,6 +39,7 @@ def test_complete_offline(document, monkeypatch):
 
 @pytest.mark.parametrize("field", ["first", "second", "fd", "fixture", "history", "forward-cpu", "first-cpu", "second-cpu", "first-vk", "second-vk", "cross-copy", "counter", "reset", "state"])
 def test_forgery(document, field):
+    document = source_current_fixture(document)
     record = copy.deepcopy(document["records"]["g3.mse-parameter-hvp.async"])
     if field in ("first", "second"):
         for side in ("cpu", "vulkan"):
@@ -58,6 +69,7 @@ def test_forgery(document, field):
 
 @pytest.mark.parametrize("value", [True, "0", float("nan"), float("inf")])
 def test_invalid_numbers(document, value):
+    document = source_current_fixture(document)
     record = copy.deepcopy(document["records"]["g3.output-first.async"])
     for side in ("cpu", "vulkan"):
         record[side]["first"]["shared"]["values"][0] = value
@@ -71,10 +83,11 @@ def test_relocation(document, tmp_path, monkeypatch):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / path).read_bytes())
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("offline probe"))
-    validate_composed_evidence(document, tmp_path)
+    validate_composed_evidence(source_current_fixture(document), tmp_path)
 
 
 def test_missing_and_conflicting_ids(document):
+    document = source_current_fixture(document)
     for mutate in (lambda d: d["records"].pop("g3.output-first.sync"),
                    lambda d: d["records"]["g3.output-first.async"]["scenario"].update(kind="hvp")):
         bad = copy.deepcopy(document)
@@ -85,6 +98,7 @@ def test_missing_and_conflicting_ids(document):
 
 @pytest.mark.parametrize("field", ["stride", "offset", "history_nodes", "shape", "dtype", "device", "requires_grad", "leaves", "second-copy", "options"])
 def test_strict_metadata(document, field):
+    document = source_current_fixture(document)
     record = copy.deepcopy(document["records"]["g3.mse-parameter-hvp.async"])
     tensor = record["vulkan"]["first"]["shared"]
     if field == "leaves":
@@ -110,6 +124,7 @@ def test_strict_metadata(document, field):
     ("g3.mutation-shared.async", 3), ("g3.mutation-input.sync", 3),
 ])
 def test_counter_only_model_materialization_forgery(document, name, count):
+    document = source_current_fixture(document)
     record = copy.deepcopy(document["records"][name])
     phases = copy.deepcopy(record["phases"])
     record["counters"][1] = count

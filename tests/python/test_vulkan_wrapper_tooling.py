@@ -605,6 +605,9 @@ def test_artifact_transition_publication_cpu_replay_fixture(tmp_path, publicatio
     source_before = json.dumps(source_documents, sort_keys=True)
     originals = _cpu_old_artifact_publication_baseline(validator, source_documents)
     assert json.dumps(source_documents, sort_keys=True) == source_before
+    current_checkout = originals[validator.OUTPUT_PATHS[0]][validator.mse_ids()[0]][
+        "mse_autograd_evidence"
+    ]["runtime_identity"]["checkout_head"]
     root = tmp_path / 'CPU-only-publication'
     root.mkdir()
     for name in ('src', 'python', 'tests', 'tools'):
@@ -647,6 +650,7 @@ def test_artifact_transition_publication_cpu_replay_fixture(tmp_path, publicatio
             evidence['source_identity']['src/vulkan_transfer.cpp'] = delta['after']
             evidence['runtime_identity']['extension_sha256'] = extension['sha256']
             evidence['runtime_identity']['extension_path'] = extension['path']
+            evidence['runtime_identity']['checkout_head'] = current_checkout
         for filename, data in [('mse.json', mse), ('models.json', models)]:
             (attempt / filename).write_text(json.dumps(data, allow_nan=False))
         receipt = {'schema_version': 1, 'entry_point': 'wrapper-first', 'mode': mode,
@@ -697,10 +701,13 @@ def test_fresh_baseline_epoch_publishes_cpu_fixture_with_new_measurements(tmp_pa
             evidence = record.get('mse_autograd_evidence', record)
             if 'source_identity' not in evidence:
                 continue
-            for path, value in old_sources.items():
-                evidence['source_identity'][path] = value
+            for path in evidence['source_identity']:
+                evidence['source_identity'][path] = old_sources.get(
+                    path, validator.digest((ROOT / path).read_bytes())
+                )
             if 'runtime_identity' in evidence:
                 evidence['runtime_identity']['extension_sha256'] = old_extension_sha
+                evidence['runtime_identity']['extension_path'] = original_sidecar['extension']['path']
     root = tmp_path / 'CPU-only-epoch-publication'
     root.mkdir()
     for name in ('src', 'python', 'tests', 'tools'):
@@ -727,7 +734,9 @@ def test_fresh_baseline_epoch_publishes_cpu_fixture_with_new_measurements(tmp_pa
                 value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode())
                 for key, value in records.items()}}
 
-    predecessor_identity = dict(original_sidecar['source_identity'])
+    # Keep unrelated identity paths current; this synthetic epoch models only
+    # the two explicitly approved qualification-control changes.
+    predecessor_identity = validator.identity(root)
     predecessor_identity.update(old_controls)
     predecessor_extension = dict(original_sidecar['extension'])
     predecessor_extension['sha256'] = old_extension_sha
@@ -751,6 +760,8 @@ def test_fresh_baseline_epoch_publishes_cpu_fixture_with_new_measurements(tmp_pa
     extension_path = ROOT / 'build/pytorch_vulkan/_C.cpython-312-x86_64-linux-gnu.so'
     extension = {'path': str(extension_path.resolve()),
                  'sha256': validator.digest(extension_path.read_bytes())}
+    current_checkout = originals[validator.OUTPUT_PATHS[0]][validator.mse_ids()[0]][
+        'mse_autograd_evidence']['runtime_identity']['checkout_head']
     attempts, receipts, fresh = {}, {}, {}
     for mode, name in (('async', validator.OUTPUT_PATHS[0]), ('sync', validator.OUTPUT_PATHS[1])):
         attempt = root / '.superpowers' / ('epoch-' + mode)
@@ -763,8 +774,9 @@ def test_fresh_baseline_epoch_publishes_cpu_fixture_with_new_measurements(tmp_pa
             evidence = record.get('mse_autograd_evidence', record)
             for source_path in validator.BASELINE_SOURCE_PATHS:
                 evidence['source_identity'][source_path] = validator.digest((ROOT / source_path).read_bytes())
-            evidence['runtime_identity']['extension_sha256'] = extension['sha256']
-            evidence['runtime_identity']['extension_path'] = extension['path']
+                evidence['runtime_identity']['extension_sha256'] = extension['sha256']
+                evidence['runtime_identity']['extension_path'] = extension['path']
+                evidence['runtime_identity']['checkout_head'] = current_checkout
             evidence['counters'][0] += 1
         for filename, data in (('mse.json', mse), ('models.json', models)):
             (attempt / filename).write_text(json.dumps(data, allow_nan=False))
@@ -785,8 +797,9 @@ def test_fresh_baseline_epoch_publishes_cpu_fixture_with_new_measurements(tmp_pa
                               'after': validator.digest((ROOT / path).read_bytes())}
     current_identity = validator.identity(root)
     control_delta = {path: {'before': predecessor_sidecar['source_identity'][path],
-                            'after': current_identity[path]}
-                     for path in validator.BASELINE_CONTROL_PATHS}
+                            'after': value}
+                     for path, value in current_identity.items()
+                     if predecessor_sidecar['source_identity'][path] != value}
     migration = {'schema_version': 1, 'kind': 'fresh-baseline-epoch',
         'measurement_policy': 'not-preserved-new-epoch',
         'predecessor': {'sidecar_sha256': validator.digest(predecessor_bytes),

@@ -896,7 +896,8 @@ def test_manifest_case_references_are_typed_and_unique():
 
 
 def test_manifest_rejected_inventory_is_checked_against_source_parser(tmp_path):
-    source = tmp_path / "registration.cpp"
+    source = tmp_path / "src" / "registration.cpp"
+    source.parent.mkdir()
     source.write_text(
         'TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {\n'
         '  m.impl("reject_me", &reject_reject_me);\n'
@@ -906,6 +907,24 @@ def test_manifest_rejected_inventory_is_checked_against_source_parser(tmp_path):
     registrations, rejected = _source_registration_inventory(tmp_path)
     assert registrations == {"aten::reject_me.default"}
     assert rejected == {"aten::reject_me.default"}
+
+
+def test_source_registration_inventory_ignores_scratch_cpp_files(tmp_path):
+    source = tmp_path / "src" / "registration.cpp"
+    source.parent.mkdir()
+    source.write_text(
+        'TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) { m.impl("real", &real); }\n'
+    )
+    scratch = tmp_path / "tmp" / "old-test-fixture.cpp"
+    scratch.parent.mkdir()
+    scratch.write_text(
+        'TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) { m.impl("stale", &stale); }\n'
+    )
+
+    registrations, rejected = _source_registration_inventory(tmp_path)
+
+    assert registrations == {"aten::real.default"}
+    assert rejected == set()
 
 
 def test_checked_in_manifest_covers_registered_source():

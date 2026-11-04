@@ -463,6 +463,7 @@ def test_masked_select_zero_profile_runs_with_empty_parity_and_no_dispatch():
 
 
 def test_iter_cases_accounts_for_catalog_entries_and_backward_cases():
+    from tools.validate_vulkan_capabilities import _source_registration_inventory
     from tools.vulkan_operator_benchmark_cases import iter_cases, load_operator_cases
 
     catalog = load_operator_cases(ROOT)
@@ -473,18 +474,16 @@ def test_iter_cases_accounts_for_catalog_entries_and_backward_cases():
     }
     assert any(case.get("phase") == "backward" for case in cases)
     assert all(case.get("reason") for case in cases if case["status"] == "non_comparable")
-    # A registered in-place overload that is still deferred must be marked
-    # non-comparable with a deferred reason. aten::add_.Scalar became supported
-    # when it gained a conformance case, so use an in-place overload that
-    # remains deferred -- the property under test is "deferred, but registered",
-    # not any particular schema.
-    deferred_inplace = next(
-        case
-        for case in cases
-        if case["schema"] in {"aten::sigmoid_.default", "aten::tanh_.default"}
-    )
-    assert deferred_inplace["status"] == "non_comparable"
-    assert "deferred" in deferred_inplace["reason"]
+    # In-place activation schemas were promoted to explicit rejection. Select
+    # a still-deferred registered overload from the current manifest instead.
+    deferred_registered = {
+        entry["schema"]
+        for entry in catalog["entries"]
+        if "deferred_before_vulkan" in entry["reason"]
+    } & _source_registration_inventory(ROOT)[0]
+    deferred_case = next(case for case in cases if case["schema"] in deferred_registered)
+    assert deferred_case["status"] == "non_comparable"
+    assert "deferred" in deferred_case["reason"]
 
 
 def test_backward_case_times_vulkan_backward_dispatches():
@@ -625,6 +624,7 @@ def test_operator_catalog_covers_registered_aten_and_custom_schemas():
 
     catalog = load_operator_cases(ROOT)
     schemas = [entry["schema"] for entry in catalog["entries"]]
+    assert "aten::isfinite.out" not in schemas  # absent from this PyTorch dispatcher
     aten_registrations, _ = _source_registration_inventory(ROOT)
     custom_registrations = _custom_registration_inventory(ROOT)
 

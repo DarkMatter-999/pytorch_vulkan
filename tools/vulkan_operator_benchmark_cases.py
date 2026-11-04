@@ -135,6 +135,10 @@ def load_operator_cases(root: Path) -> dict:
     entries = []
     for capability in manifest["entries"]:
         schema = capability["schema"]
+        # The capability manifest also records audited schemas absent from the
+        # installed dispatcher; they are not operator benchmark cases.
+        if capability.get("reason") == "schema_absent_from_pytorch_dispatcher":
+            continue
         execution = capability["execution_contract"]
         if schema in _CASE_SCHEMAS:
             status, reason = "measurable", "case factory available"
