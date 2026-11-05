@@ -7,6 +7,7 @@
 #include "vulkan_platform.h"
 
 #include <c10/util/Exception.h>
+#include <c10/core/GradMode.h>
 #include <torch/library.h>
 
 #include <cstring>
@@ -188,10 +189,8 @@ void validate_targets(const at::Tensor &target, const at::Tensor &filler,
                           " is out of bounds.");
     }
 }
-} // namespace
-
 std::tuple<at::Tensor, at::Tensor>
-nll_loss_forward(const at::Tensor &self, const at::Tensor &target,
+execute_forward(const at::Tensor &self, const at::Tensor &target,
                  const c10::optional<at::Tensor> &weight, int64_t reduction,
                  c10::SymInt ignore_index_symint) {
     check_arguments(self, target, weight, reduction);
@@ -214,26 +213,117 @@ nll_loss_forward(const at::Tensor &self, const at::Tensor &target,
         const at::Tensor input = dense(self);
         const at::Tensor weights = weighted ? dense(*weight) : input;
         at::Tensor loss = at::empty(loss_shape, self.options());
-        // total_weight is 0 for reduction none: the kernel never writes it there.
-        at::Tensor total = reduction == 0 ? at::zeros({}, self.options())
+        // Batched none does not write total_weight. Rank-one none uses the
+        // existing reduction operation (without division), as CPU does.
+        const bool unreduced_batch = reduction == 0 && self.dim() == 2;
+        at::Tensor total = unreduced_batch ? at::zeros({}, self.options())
                                           : at::empty({}, self.options());
         validate_targets(target, input, loss, total, rows, classes, ignore_index);
         at::Tensor status = at::empty({4}, self.options());
         const Slots slots{{&target, &input, &weights, &input, &input},
                           {&loss, &total, &status}};
-        NllLossParams params = base_params(reduction == 0 ? kForwardNone : kForwardReduce,
+        NllLossParams params = base_params(unreduced_batch ? kForwardNone : kForwardReduce,
                                            rows, classes, reduction, ignore_index, weighted);
         params.target_offset = checked_offset(target);
         params.input_offset = checked_offset(input);
         params.weight_offset = weighted ? checked_offset(weights) : 0U;
-        const uint32_t invocations = reduction == 0 ? static_cast<uint32_t>(rows) : 256U;
+        const uint32_t invocations = unreduced_batch ? static_cast<uint32_t>(rows) : 256U;
         params.count = invocations;
         dispatch(slots, params, invocations);
         return {loss, total};
     });
 }
+} // namespace
 
-at::Tensor nll_loss_backward(const at::Tensor &grad_output, const at::Tensor &self,
+std::tuple<at::Tensor, at::Tensor>
+nll_loss_forward(const at::Tensor &self, const at::Tensor &target,
+                 const c10::optional<at::Tensor> &weight, int64_t reduction,
+                 c10::SymInt ignore_index) {
+    return execute_forward(self, target, weight, reduction, ignore_index);
+}
+
+namespace {
+void preflight_output(const at::Tensor &out, const at::Tensor &self,
+                              const at::Tensor &target,
+                              const c10::optional<at::Tensor> &weight,
+                              const char *name) {
+    check_float(out, name);
+    const auto layout = inspect_vulkan_tensor_layout(out, name);
+    TORCH_CHECK(out.storage().data_ptr().device() == out.device(),
+                "Vulkan nll_loss output has invalid Vulkan storage provenance");
+    TORCH_CHECK(layout.rank <= 8 && layout.internal_overlap == VulkanOverlap::No,
+                "Vulkan nll_loss output has unsupported layout or internal overlap");
+    // Aliasing NLL's read operands is intentionally unqualified, even when
+    // temporary execution might happen to make a particular example safe.
+    TORCH_CHECK(!out.storage().is_alias_of(self.storage()) &&
+                    !out.storage().is_alias_of(target.storage()) &&
+                    (!has_weight(weight) || !out.storage().is_alias_of(weight->storage())),
+                "Vulkan nll_loss output aliases an input (unsupported)");
+    if (out.numel() != 0 && self.numel() != 0) {
+        TORCH_CHECK(&allocation_platform(out.storage().data_ptr()) ==
+                        &allocation_platform(self.storage().data_ptr()),
+                    "Vulkan nll_loss output must use the input Vulkan platform");
+    }
+}
+
+// Prepare replacement storage without mutating either destination. A new
+// allocation must never inherit the old view's offset. Same-shaped outputs
+// retain their exact layout; same-numel reshaping retains storage and offset.
+at::Tensor prepare_output_resize(const at::Tensor &out, at::IntArrayRef shape) {
+    int64_t numel = 1;
+    for (const auto size : shape) {
+        TORCH_CHECK(size >= 0 && (size == 0 || numel <= std::numeric_limits<int64_t>::max() / size),
+                    "Vulkan nll_loss output element count exceeds the supported range");
+        numel *= size;
+    }
+    return out.numel() == numel ? at::Tensor() : at::empty(shape, out.options());
+}
+
+void install_output_resize(at::Tensor &out, at::IntArrayRef shape,
+                            const at::Tensor &replacement) {
+    if (replacement.defined()) {
+        out.unsafeGetTensorImpl()->set_storage_keep_dtype(replacement.storage());
+        out.unsafeGetTensorImpl()->set_storage_offset(0);
+        out.unsafeGetTensorImpl()->set_sizes_contiguous(shape);
+    } else if (!out.sizes().equals(shape)) {
+        out.unsafeGetTensorImpl()->set_sizes_contiguous(shape);
+    }
+}
+} // namespace
+
+std::tuple<at::Tensor &, at::Tensor &>
+nll_loss_forward_out(const at::Tensor &self, const at::Tensor &target,
+                     const c10::optional<at::Tensor> &weight, int64_t reduction,
+                     c10::SymInt ignore_index, at::Tensor &output,
+                     at::Tensor &total_weight) {
+    check_arguments(self, target, weight, reduction);
+    TORCH_CHECK(!c10::GradMode::is_enabled() ||
+                    !(self.requires_grad() || target.requires_grad() ||
+                      (has_weight(weight) && weight->requires_grad()) ||
+                      output.requires_grad() || total_weight.requires_grad()),
+                "nll_loss_forward.output does not support automatic differentiation");
+    preflight_output(output, self, target, weight, "output");
+    preflight_output(total_weight, self, target, weight, "total_weight");
+    TORCH_CHECK(!output.is_same(total_weight) &&
+                    !output.storage().is_alias_of(total_weight.storage()),
+                "Vulkan nll_loss outputs alias each other (unsupported)");
+    const std::vector<int64_t> shape = reduction == 0 && self.dim() == 2
+        ? std::vector<int64_t>{self.size(0)} : std::vector<int64_t>{};
+    auto loss_storage = prepare_output_resize(output, shape);
+    auto total_storage = prepare_output_resize(total_weight, {});
+    // NLL's shader addresses out0/out1 densely from zero. compute_multi_output
+    // validates layouts but does not remap those writes. Reuse the allocating
+    // execution, then the backend's layout-aware device copy for caller views.
+    auto result = execute_forward(self, target, weight, reduction, ignore_index);
+    install_output_resize(output, shape, loss_storage);
+    install_output_resize(total_weight, {}, total_storage);
+    output.copy_(std::get<0>(result));
+    total_weight.copy_(std::get<1>(result));
+    return {output, total_weight};
+}
+
+namespace {
+at::Tensor execute_backward(const at::Tensor &grad_output, const at::Tensor &self,
                              const at::Tensor &target,
                              const c10::optional<at::Tensor> &weight, int64_t reduction,
                              c10::SymInt ignore_index_symint,
@@ -279,9 +369,50 @@ at::Tensor nll_loss_backward(const at::Tensor &grad_output, const at::Tensor &se
         return grad_input;
     });
 }
+} // namespace
+
+at::Tensor nll_loss_backward(const at::Tensor &grad_output, const at::Tensor &self,
+                             const at::Tensor &target,
+                             const c10::optional<at::Tensor> &weight, int64_t reduction,
+                             c10::SymInt ignore_index, const at::Tensor &total_weight) {
+    return execute_backward(grad_output, self, target, weight, reduction, ignore_index, total_weight);
+}
+
+at::Tensor &nll_loss_backward_out(const at::Tensor &grad_output, const at::Tensor &self,
+                                 const at::Tensor &target,
+                                 const c10::optional<at::Tensor> &weight, int64_t reduction,
+                                 c10::SymInt ignore_index, const at::Tensor &total_weight,
+                                 at::Tensor &grad_input) {
+    check_arguments(self, target, weight, reduction);
+    TORCH_CHECK(!c10::GradMode::is_enabled() ||
+                    !(self.requires_grad() || target.requires_grad() ||
+                      (has_weight(weight) && weight->requires_grad()) ||
+                      grad_output.requires_grad() || total_weight.requires_grad() ||
+                      grad_input.requires_grad()),
+                "nll_loss_backward.grad_input does not support automatic differentiation");
+    preflight_output(grad_input, self, target, weight, "grad_input");
+    TORCH_CHECK(!grad_input.storage().is_alias_of(grad_output.storage()) &&
+                    !grad_input.storage().is_alias_of(total_weight.storage()),
+                "Vulkan nll_loss output aliases an input (unsupported)");
+    // Match ATen's reduced-gradient rank check on the new out route without
+    // changing the existing allocating route's accepted argument shapes.
+    TORCH_CHECK(reduction == 0 || grad_output.dim() <= 1,
+                "Expected a single element grad_output tensor, but got: ",
+                grad_output.sizes());
+    auto replacement = prepare_output_resize(grad_input, self.sizes());
+    // The shared shader writes densely; copy into the caller's validated layout
+    // only after all operand and target checks succeed, as for forward out.
+    auto result = execute_backward(grad_output, self, target, weight, reduction,
+                                   ignore_index, total_weight);
+    install_output_resize(grad_input, self.sizes(), replacement);
+    grad_input.copy_(result);
+    return grad_input;
+}
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("nll_loss_forward", &pytorch_vulkan::nll_loss_forward);
+    m.impl("nll_loss_forward.output", &pytorch_vulkan::nll_loss_forward_out);
     m.impl("nll_loss_backward", &pytorch_vulkan::nll_loss_backward);
+    m.impl("nll_loss_backward.grad_input", &pytorch_vulkan::nll_loss_backward_out);
 }

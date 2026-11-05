@@ -326,7 +326,9 @@ def test_unregistered_declarations_are_roadmap_not_errors():
     # ... and 74 -> 72 when native_layer_norm and native_layer_norm_backward gained registrations.
     # ... and 72 -> 68 when the four pooling/interpolation backward out schemas
     # gained supported Vulkan routes.
-    assert len(roadmap) == 68
+    # ... and 68 -> 66 when both NLL out schemas gained supported Vulkan routes.
+    assert len(roadmap) == 66
+    assert not {"aten::nll_loss_forward.output", "aten::nll_loss_backward.grad_input"} & roadmap
     assert "aten::concat.default" in roadmap
     assert "aten::reshape.default" not in roadmap
     assert not {"aten::dot.default", "aten::mv.default", "aten::matmul.default"} & roadmap

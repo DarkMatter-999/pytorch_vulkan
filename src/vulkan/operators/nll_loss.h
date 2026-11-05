@@ -7,7 +7,13 @@ std::tuple<at::Tensor, at::Tensor> nll_loss_forward(const at::Tensor &,
                                                     const at::Tensor &,
                                                     const c10::optional<at::Tensor> &,
                                                     int64_t, c10::SymInt);
+std::tuple<at::Tensor &, at::Tensor &> nll_loss_forward_out(
+    const at::Tensor &, const at::Tensor &, const c10::optional<at::Tensor> &,
+    int64_t, c10::SymInt, at::Tensor &, at::Tensor &);
 at::Tensor nll_loss_backward(const at::Tensor &, const at::Tensor &, const at::Tensor &,
                              const c10::optional<at::Tensor> &, int64_t, c10::SymInt,
                              const at::Tensor &);
+at::Tensor &nll_loss_backward_out(const at::Tensor &, const at::Tensor &, const at::Tensor &,
+                                 const c10::optional<at::Tensor> &, int64_t, c10::SymInt,
+                                 const at::Tensor &, at::Tensor &);
 } // namespace pytorch_vulkan

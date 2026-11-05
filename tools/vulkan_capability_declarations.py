@@ -4934,39 +4934,37 @@ DECLARATIONS: dict[str, dict[str, object]] = {
     },
     'aten::nll_loss_backward.grad_input':     {
         "aliasing": "no_overlap",
-        "autograd": "first_order_backward",
+        "autograd": "not_applicable",
         "device": {
             "index": 0,
             "type": "PrivateUse1"
         },
         "dtypes": {
             "inputs": [
-                "float32",
-                "int64"
+                "float32"
             ],
             "outputs": [
                 "float32"
             ]
         },
-        "empty": "empty_deferred",
-        "execution_contract": "deferred_before_vulkan",
+        "empty": "empty_output_supported",
+        "execution_contract": "vulkan_compute",
         "inplace": "not_applicable",
         "layouts": [
-            "contiguous",
-            "non-overlapping",
-            "zero-offset"
+            "strided",
+            "non-overlapping"
         ],
-        "out": "not_applicable",
+        "out": "strided_out_supported",
         "ranks": {
             "max": 2,
-            "min": 2
+            "min": 1
         },
-        "reason": "deferred_contract",
+        "reason": "supported_contract",
         "required_vulkan_features": [],
         "scalar_constraints": [
             "none"
         ],
-        "status": "deferred"
+        "status": "supported"
     },
     'aten::nll_loss_forward.default':     {
         "aliasing": "no_overlap",
@@ -5011,32 +5009,30 @@ DECLARATIONS: dict[str, dict[str, object]] = {
         },
         "dtypes": {
             "inputs": [
-                "float32",
-                "int64"
+                "float32"
             ],
             "outputs": [
                 "float32"
             ]
         },
-        "empty": "empty_deferred",
-        "execution_contract": "deferred_before_vulkan",
+        "empty": "empty_output_supported",
+        "execution_contract": "vulkan_compute",
         "inplace": "not_applicable",
         "layouts": [
-            "contiguous",
-            "non-overlapping",
-            "zero-offset"
+            "strided",
+            "non-overlapping"
         ],
-        "out": "contiguous_out_required",
+        "out": "strided_out_supported",
         "ranks": {
             "max": 2,
-            "min": 2
+            "min": 1
         },
-        "reason": "deferred_contract",
+        "reason": "supported_contract",
         "required_vulkan_features": [],
         "scalar_constraints": [
             "none"
         ],
-        "status": "deferred"
+        "status": "supported"
     },
     'aten::normal_.default':     {
         "aliasing": "same_storage_alias",

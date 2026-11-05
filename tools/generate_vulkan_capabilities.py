@@ -91,7 +91,9 @@ ENTRY_ORDER = (
     'aten::native_batch_norm_backward.default',
     'aten::neg.default',
     'aten::nll_loss_backward.default',
+    'aten::nll_loss_backward.grad_input',
     'aten::nll_loss_forward.default',
+    'aten::nll_loss_forward.output',
     'aten::prod.dim_int',
     'aten::prod.int_out',
     'aten::relu.default',
@@ -197,8 +199,6 @@ ENTRY_ORDER = (
     'aten::ne.Tensor',
     'aten::ne.Tensor_out',
     'aten::neg.out',
-    'aten::nll_loss_backward.grad_input',
-    'aten::nll_loss_forward.output',
     'aten::normal_.default',
     'aten::pow.Tensor_Scalar_out',
     'aten::reciprocal.out',
@@ -284,6 +284,8 @@ def _case_index() -> dict[str, dict[str, object]]:
             if schema == "aten::avg_pool2d_backward.grad_input"
             else "tests/python/test_vulkan_interpolation_out.py"
         )
+    for schema in ("aten::nll_loss_forward.output", "aten::nll_loss_backward.grad_input"):
+        index[schema]["tests"].add("tests/python/test_vulkan_nll_loss_out.py")
     case_names_by_schema = {
         schema: {case["name"] for case in entry["test_cases"]}
         for schema, entry in index.items()

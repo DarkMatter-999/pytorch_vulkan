@@ -162,6 +162,27 @@ def test_gemm_declarations_cover_supported_frontends_and_deferred_forms():
     } <= ROADMAP_DEFERRED_SCHEMAS
 
 
+def test_nll_out_declarations_have_ranked_witnesses_and_focused_tests():
+    selected = {"aten::nll_loss_forward.output", "aten::nll_loss_backward.grad_input"}
+    assert selected <= DECLARED_OPERATION_MANIFEST
+    assert not selected & ROADMAP_DEFERRED_SCHEMAS
+    entries = {entry["schema"]: entry for entry in _MANIFEST["entries"]}
+    for schema in selected:
+        entry = entries[schema]
+        assert entry["status"] == "supported"
+        assert entry["autograd"] == "not_applicable"
+        assert entry["out"] == "strided_out_supported"
+        assert entry["aliasing"] == "no_overlap"
+        assert entry["empty"] == "empty_output_supported"
+        assert entry["ranks"] == {"min": 1, "max": 2}
+        assert entry["witnesses"]["ranks"] == [1, 2]
+        assert "tests/python/test_vulkan_nll_loss_out.py" in entry["tests"]
+        direction = "forward" if schema.endswith(".output") else "backward"
+        assert {case["name"] for case in entry["test_cases"]} == {
+            f"classification.nll-{direction}-out.rank{rank}.{reduction}"
+            for rank in (1, 2) for reduction in ("none", "mean", "sum")}
+
+
 def test_scalar_out_contract_matrix_matches_selected_manifest_schemas():
     selected = PROMOTED_SCALAR_OUT_SCHEMAS
     manifest = load_manifest(Path("docs/vulkan_capabilities.json"))

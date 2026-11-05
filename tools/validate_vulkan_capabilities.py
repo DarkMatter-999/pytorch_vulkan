@@ -99,6 +99,7 @@ TEST_VALUES = frozenset(
         "tests/python/test_vulkan_mse_capability_evidence.py",
         "tests/python/test_vulkan_pooling_out.py",
         "tests/python/test_vulkan_interpolation_out.py",
+        "tests/python/test_vulkan_nll_loss_out.py",
     }
 )
 

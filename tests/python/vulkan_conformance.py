@@ -3654,11 +3654,72 @@ _LOG_SOFTMAX_WIDE = (
     ("reduction.log-softmax.default.rank1", (7,), 0),
 )
 _NLL_SPECS = _nll_specs()
+_NLL_OUT_SPECS = tuple(
+    (f"classification.nll-{direction}-out.rank{rank}.{reduction}", direction, rank, reduction)
+    for direction in ("forward", "backward")
+    for rank in (1, 2)
+    for reduction in ("none", "mean", "sum")
+)
+
+
+def _nll_out_factory(direction, rank, reduction):
+    # Keep self first: rank witnesses describe NLL input, not its scalar gradient.
+    factory = (_nll_forward_factory(rank == 1, True) if direction == "forward"
+               else _nll_backward_factory(reduction, rank == 1, True))
+    def inputs(*, requires_grad=False):
+        values = factory(requires_grad=requires_grad)
+        if direction == "forward":
+            return values
+        grad, self, target, weight, total = values
+        return self, target, weight, grad, total
+    return inputs
+
+
+def _nll_forward_out_case(self, target, weight, *, rank, reduction):
+    target = target.reshape(()) if rank == 1 else target
+    output = torch.empty(0, dtype=self.dtype, device=self.device)
+    total = torch.empty(0, dtype=self.dtype, device=self.device)
+    result = torch.ops.aten.nll_loss_forward.output(
+        self, target, weight, _NLL_REDUCTION[reduction], -100,
+        output=output, total_weight=total)
+    assert result[0] is output and result[1] is total
+    return result
+
+
+def _nll_forward_out_reference(self, target, weight, *, rank, reduction):
+    return torch.ops.aten.nll_loss_forward.default(
+        self, target.reshape(()) if rank == 1 else target, weight,
+        _NLL_REDUCTION[reduction], -100)
+
+
+def _nll_backward_out_case(self, target, weight, grad, total, *, rank, reduction):
+    target = target.reshape(()) if rank == 1 else target
+    grad = grad.reshape(()) if rank == 1 or reduction != "none" else grad
+    output = torch.empty(0, dtype=self.dtype, device=self.device)
+    result = torch.ops.aten.nll_loss_backward.grad_input(
+        grad, self, target, weight, _NLL_REDUCTION[reduction], -100,
+        total.reshape(()), grad_input=output)
+    assert result is output
+    return result
+
+
+def _nll_backward_out_reference(self, target, weight, grad, total, *, rank, reduction):
+    return torch.ops.aten.nll_loss_backward.default(
+        grad.reshape(()) if rank == 1 or reduction != "none" else grad,
+        self, target.reshape(()) if rank == 1 else target, weight,
+        _NLL_REDUCTION[reduction], -100, total.reshape(()))
+
+
 _NLL_MANIFEST = {
     name: ("aten::nll_loss_forward.default" if direction == "forward"
            else "aten::nll_loss_backward.default", True)
     for name, direction, options in _NLL_SPECS
 }
+_NLL_MANIFEST.update({
+    name: ("aten::nll_loss_forward.output" if direction == "forward"
+           else "aten::nll_loss_backward.grad_input", True)
+    for name, direction, rank, reduction in _NLL_OUT_SPECS
+})
 for _name, _shape, _dim in _LOG_SOFTMAX_WIDE:
     _NLL_MANIFEST[_name] = ("aten::_log_softmax.default", True)
 _NLL_MANIFEST["classification.nll-forward.rank3.rejected"] = (
@@ -6365,6 +6426,20 @@ def _interpolation_conformance_cases():
 
 def _nll_conformance_cases():
     cases = []
+    for name, direction, rank, reduction in _NLL_OUT_SPECS:
+        forward = direction == "forward"
+        shape = (5,) if rank == 1 else (8, 5)
+        loss_shape = (8,) if rank == 2 and reduction == "none" else ()
+        cases.append(_case(
+            name, "classification",
+            _nll_forward_out_case if forward else _nll_backward_out_case,
+            _nll_out_factory(direction, rank, reduction),
+            kwargs=dict(rank=rank, reduction=reduction),
+            cpu_reference=(_nll_forward_out_reference if forward
+                           else _nll_backward_out_reference),
+            expected_shape=None if forward else shape,
+            expected_shapes=(loss_shape, ()) if forward else None,
+            declared_shapes=("x".join(map(str, shape)),)))
     for name, direction, options in _NLL_SPECS:
         reduction = options["reduction"]
         weighted = options.get("weighted", False)

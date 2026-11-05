@@ -258505,5 +258505,536 @@
       "order": 2
     },
     "schema": "aten::view.default"
+  },
+  "classification.nll-backward-out.rank1.mean": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1
+    ],
+    "input_shapes": [
+      "1",
+      "5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 1,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 1
+    },
+    "schema": "aten::nll_loss_backward.grad_input"
+  },
+  "classification.nll-backward-out.rank1.none": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1
+    ],
+    "input_shapes": [
+      "1",
+      "5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 1,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 1
+    },
+    "schema": "aten::nll_loss_backward.grad_input"
+  },
+  "classification.nll-backward-out.rank1.sum": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1
+    ],
+    "input_shapes": [
+      "1",
+      "5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 1,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 1
+    },
+    "schema": "aten::nll_loss_backward.grad_input"
+  },
+  "classification.nll-backward-out.rank2.mean": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1,
+      2
+    ],
+    "input_shapes": [
+      "1",
+      "5",
+      "8",
+      "8x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 2,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 2,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 2
+    },
+    "schema": "aten::nll_loss_backward.grad_input"
+  },
+  "classification.nll-backward-out.rank2.none": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1,
+      2
+    ],
+    "input_shapes": [
+      "1",
+      "5",
+      "8",
+      "8x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 2,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 2,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 2
+    },
+    "schema": "aten::nll_loss_backward.grad_input"
+  },
+  "classification.nll-backward-out.rank2.sum": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1,
+      2
+    ],
+    "input_shapes": [
+      "1",
+      "5",
+      "8",
+      "8x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 2,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 2,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 2
+    },
+    "schema": "aten::nll_loss_backward.grad_input"
+  },
+  "classification.nll-forward-out.rank1.mean": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1
+    ],
+    "input_shapes": [
+      "1",
+      "5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 1
+    },
+    "schema": "aten::nll_loss_forward.output"
+  },
+  "classification.nll-forward-out.rank1.none": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1
+    ],
+    "input_shapes": [
+      "1",
+      "5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 1
+    },
+    "schema": "aten::nll_loss_forward.output"
+  },
+  "classification.nll-forward-out.rank1.sum": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1
+    ],
+    "input_shapes": [
+      "1",
+      "5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 1
+    },
+    "schema": "aten::nll_loss_forward.output"
+  },
+  "classification.nll-forward-out.rank2.mean": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1,
+      2
+    ],
+    "input_shapes": [
+      "5",
+      "8",
+      "8x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 2,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 2
+    },
+    "schema": "aten::nll_loss_forward.output"
+  },
+  "classification.nll-forward-out.rank2.none": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1,
+      2
+    ],
+    "input_shapes": [
+      "5",
+      "8",
+      "8x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 2,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 2
+    },
+    "schema": "aten::nll_loss_forward.output"
+  },
+  "classification.nll-forward-out.rank2.sum": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32",
+      "int64"
+    ],
+    "input_ranks": [
+      1,
+      2
+    ],
+    "input_shapes": [
+      "5",
+      "8",
+      "8x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 2,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "int64",
+        "rank": 1,
+        "role": "operand"
+      },
+      {
+        "dtype": "float32",
+        "rank": 1,
+        "role": "operand"
+      }
+    ],
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 2
+    },
+    "schema": "aten::nll_loss_forward.output"
   }
 }

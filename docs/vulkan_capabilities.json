@@ -6696,6 +6696,103 @@
     },
     {
       "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_output_supported",
+      "execution_contract": "vulkan_compute",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "strided_out_supported",
+      "ranks": {
+        "max": 2,
+        "min": 1
+      },
+      "reason": "supported_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::nll_loss_backward.grad_input",
+      "shape_constraints": [
+        "5",
+        "8x5"
+      ],
+      "status": "supported",
+      "test_cases": [
+        {
+          "name": "classification.nll-backward-out.rank1.none",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-backward-out.rank1.mean",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-backward-out.rank1.sum",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-backward-out.rank2.none",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-backward-out.rank2.mean",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-backward-out.rank2.sum",
+          "supported": true
+        }
+      ],
+      "tests": [
+        "tests/python/test_vulkan_conformance.py",
+        "tests/python/test_vulkan_nll_loss_out.py",
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [
+          "classification.nll-backward-out.rank1.mean",
+          "classification.nll-backward-out.rank1.none",
+          "classification.nll-backward-out.rank1.sum",
+          "classification.nll-backward-out.rank2.mean",
+          "classification.nll-backward-out.rank2.none",
+          "classification.nll-backward-out.rank2.sum"
+        ],
+        "dtypes": [
+          "float32"
+        ],
+        "pairs": [
+          [
+            "float32",
+            1
+          ],
+          [
+            "float32",
+            2
+          ]
+        ],
+        "ranks": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "aliasing": "no_overlap",
       "autograd": "first_order_or_none",
       "device": {
         "index": 0,
@@ -6796,6 +6893,103 @@
           "classification.nll-forward.weighted.sum",
           "classification.nll-forward.weighted.total-weight",
           "classification.nll-forward.wide"
+        ],
+        "dtypes": [
+          "float32"
+        ],
+        "pairs": [
+          [
+            "float32",
+            1
+          ],
+          [
+            "float32",
+            2
+          ]
+        ],
+        "ranks": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_output_supported",
+      "execution_contract": "vulkan_compute",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "strided_out_supported",
+      "ranks": {
+        "max": 2,
+        "min": 1
+      },
+      "reason": "supported_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::nll_loss_forward.output",
+      "shape_constraints": [
+        "5",
+        "8x5"
+      ],
+      "status": "supported",
+      "test_cases": [
+        {
+          "name": "classification.nll-forward-out.rank1.none",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-forward-out.rank1.mean",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-forward-out.rank1.sum",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-forward-out.rank2.none",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-forward-out.rank2.mean",
+          "supported": true
+        },
+        {
+          "name": "classification.nll-forward-out.rank2.sum",
+          "supported": true
+        }
+      ],
+      "tests": [
+        "tests/python/test_vulkan_conformance.py",
+        "tests/python/test_vulkan_nll_loss_out.py",
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [
+          "classification.nll-forward-out.rank1.mean",
+          "classification.nll-forward-out.rank1.none",
+          "classification.nll-forward-out.rank1.sum",
+          "classification.nll-forward-out.rank2.mean",
+          "classification.nll-forward-out.rank2.none",
+          "classification.nll-forward-out.rank2.sum"
         ],
         "dtypes": [
           "float32"
@@ -13008,106 +13202,6 @@
         "ranks": [
           2
         ]
-      }
-    },
-    {
-      "aliasing": "no_overlap",
-      "autograd": "first_order_backward",
-      "device": {
-        "index": 0,
-        "type": "PrivateUse1"
-      },
-      "dtypes": {
-        "inputs": [
-          "float32",
-          "int64"
-        ],
-        "outputs": [
-          "float32"
-        ]
-      },
-      "empty": "empty_deferred",
-      "execution_contract": "deferred_before_vulkan",
-      "inplace": "not_applicable",
-      "layouts": [
-        "contiguous",
-        "non-overlapping",
-        "zero-offset"
-      ],
-      "out": "not_applicable",
-      "ranks": {
-        "max": 2,
-        "min": 2
-      },
-      "reason": "deferred_contract",
-      "required_vulkan_features": [],
-      "scalar_constraints": [
-        "none"
-      ],
-      "schema": "aten::nll_loss_backward.grad_input",
-      "shape_constraints": [
-        "unwitnessed"
-      ],
-      "status": "deferred",
-      "test_cases": [],
-      "tests": [
-        "tests/python/test_vulkan_operator_capabilities.py"
-      ],
-      "witnesses": {
-        "cases": [],
-        "dtypes": [],
-        "pairs": [],
-        "ranks": []
-      }
-    },
-    {
-      "aliasing": "no_overlap",
-      "autograd": "not_applicable",
-      "device": {
-        "index": 0,
-        "type": "PrivateUse1"
-      },
-      "dtypes": {
-        "inputs": [
-          "float32",
-          "int64"
-        ],
-        "outputs": [
-          "float32"
-        ]
-      },
-      "empty": "empty_deferred",
-      "execution_contract": "deferred_before_vulkan",
-      "inplace": "not_applicable",
-      "layouts": [
-        "contiguous",
-        "non-overlapping",
-        "zero-offset"
-      ],
-      "out": "contiguous_out_required",
-      "ranks": {
-        "max": 2,
-        "min": 2
-      },
-      "reason": "deferred_contract",
-      "required_vulkan_features": [],
-      "scalar_constraints": [
-        "none"
-      ],
-      "schema": "aten::nll_loss_forward.output",
-      "shape_constraints": [
-        "unwitnessed"
-      ],
-      "status": "deferred",
-      "test_cases": [],
-      "tests": [
-        "tests/python/test_vulkan_operator_capabilities.py"
-      ],
-      "witnesses": {
-        "cases": [],
-        "dtypes": [],
-        "pairs": [],
-        "ranks": []
       }
     },
     {

@@ -192,6 +192,13 @@ def test_supported_case_matches_cpu_and_stays_vulkan(vulkan_backend, case):
             # materializes that target exactly once before shader dispatch.
             expected_copies = 1 if REQUIRED_CASES[case.name]["kind"] == "broadcast" else 0
             assert pytorch_vulkan._C.vulkan_copy_count() == expected_copies
+        elif case.declaration_id in {
+            "aten::nll_loss_forward.output", "aten::nll_loss_backward.grad_input"
+        }:
+            # NLL's shared numerical kernels write dense temporaries; the out
+            # wrappers deliver each destination through a layout-aware copy.
+            expected_copies = 2 if case.declaration_id.endswith(".output") else 1
+            assert pytorch_vulkan._C.vulkan_copy_count() == expected_copies
         elif case.name not in {"linear.forward", "linear.forward.strided"}:
             assert pytorch_vulkan._C.vulkan_copy_count() == 0
     elif case.execution_mode == "copy":
