@@ -853,7 +853,7 @@ DECLARATIONS: dict[str, dict[str, object]] = {
         "status": "deferred"
     },
     'aten::_upsample_nearest_exact2d_backward.grad_input':     {
-        "aliasing": "no_overlap",
+        "aliasing": "same_storage_alias",
         "autograd": "first_order_backward",
         "device": {
             "index": 0,
@@ -867,24 +867,24 @@ DECLARATIONS: dict[str, dict[str, object]] = {
                 "float32"
             ]
         },
-        "empty": "empty_deferred",
-        "execution_contract": "deferred_before_vulkan",
+        "empty": "empty_output_supported",
+        "execution_contract": "vulkan_compute",
         "inplace": "not_applicable",
         "layouts": [
             "strided",
             "non-overlapping"
         ],
-        "out": "not_applicable",
+        "out": "strided_out_supported",
         "ranks": {
-            "max": 8,
-            "min": 0
+            "max": 4,
+            "min": 4
         },
-        "reason": "deferred_contract",
+        "reason": "supported_contract",
         "required_vulkan_features": [],
         "scalar_constraints": [
             "none"
         ],
-        "status": "deferred"
+        "status": "supported"
     },
     'aten::abs.default':     {
         "aliasing": "no_overlap",
@@ -1719,7 +1719,7 @@ DECLARATIONS: dict[str, dict[str, object]] = {
         "status": "deferred"
     },
     'aten::avg_pool2d_backward.grad_input':     {
-        "aliasing": "no_overlap",
+        "aliasing": "same_storage_alias",
         "autograd": "first_order_backward",
         "device": {
             "index": 0,
@@ -1733,24 +1733,24 @@ DECLARATIONS: dict[str, dict[str, object]] = {
                 "float32"
             ]
         },
-        "empty": "empty_deferred",
-        "execution_contract": "deferred_before_vulkan",
+        "empty": "empty_output_supported",
+        "execution_contract": "vulkan_compute",
         "inplace": "not_applicable",
         "layouts": [
             "strided",
             "non-overlapping"
         ],
-        "out": "not_applicable",
+        "out": "strided_out_supported",
         "ranks": {
             "max": 4,
-            "min": 2
+            "min": 3
         },
-        "reason": "deferred_contract",
+        "reason": "supported_contract",
         "required_vulkan_features": [],
         "scalar_constraints": [
             "none"
         ],
-        "status": "deferred"
+        "status": "supported"
     },
     'aten::bernoulli_.float':     {
         "aliasing": "same_storage_alias",
@@ -6899,7 +6899,7 @@ DECLARATIONS: dict[str, dict[str, object]] = {
         "status": "deferred"
     },
     'aten::upsample_bilinear2d_backward.grad_input':     {
-        "aliasing": "no_overlap",
+        "aliasing": "same_storage_alias",
         "autograd": "first_order_backward",
         "device": {
             "index": 0,
@@ -6913,24 +6913,24 @@ DECLARATIONS: dict[str, dict[str, object]] = {
                 "float32"
             ]
         },
-        "empty": "empty_deferred",
-        "execution_contract": "deferred_before_vulkan",
+        "empty": "empty_output_supported",
+        "execution_contract": "vulkan_compute",
         "inplace": "not_applicable",
         "layouts": [
             "strided",
             "non-overlapping"
         ],
-        "out": "not_applicable",
+        "out": "strided_out_supported",
         "ranks": {
-            "max": 8,
-            "min": 0
+            "max": 4,
+            "min": 4
         },
-        "reason": "deferred_contract",
+        "reason": "supported_contract",
         "required_vulkan_features": [],
         "scalar_constraints": [
             "none"
         ],
-        "status": "deferred"
+        "status": "supported"
     },
     'aten::upsample_nearest2d.out':     {
         "aliasing": "no_overlap",
@@ -6967,7 +6967,7 @@ DECLARATIONS: dict[str, dict[str, object]] = {
         "status": "deferred"
     },
     'aten::upsample_nearest2d_backward.grad_input':     {
-        "aliasing": "no_overlap",
+        "aliasing": "same_storage_alias",
         "autograd": "first_order_backward",
         "device": {
             "index": 0,
@@ -6981,24 +6981,24 @@ DECLARATIONS: dict[str, dict[str, object]] = {
                 "float32"
             ]
         },
-        "empty": "empty_deferred",
-        "execution_contract": "deferred_before_vulkan",
+        "empty": "empty_output_supported",
+        "execution_contract": "vulkan_compute",
         "inplace": "not_applicable",
         "layouts": [
             "strided",
             "non-overlapping"
         ],
-        "out": "not_applicable",
+        "out": "strided_out_supported",
         "ranks": {
-            "max": 8,
-            "min": 0
+            "max": 4,
+            "min": 4
         },
-        "reason": "deferred_contract",
+        "reason": "supported_contract",
         "required_vulkan_features": [],
         "scalar_constraints": [
             "none"
         ],
-        "status": "deferred"
+        "status": "supported"
     },
     'aten::view.default':     {
         "aliasing": "no_overlap",

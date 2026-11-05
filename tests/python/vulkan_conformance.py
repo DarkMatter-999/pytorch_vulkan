@@ -6410,6 +6410,72 @@ ALL_CASES += _nll_conformance_cases()
 ALL_CASES += _general_matmul_conformance_cases()
 
 
+def _backward_out_conformance_cases():
+    def interp_factory(*, requires_grad=False):
+        return (torch.arange(40, dtype=torch.float32).reshape(1, 2, 4, 5) / 13,)
+
+    def interp_case(name, mode, out_op, default_op, args, tolerance):
+        def operation(grad):
+            out = torch.empty((0,), dtype=grad.dtype, device=grad.device)
+            return out_op(grad, *args, grad_input=out)
+        def reference(grad):
+            return default_op(grad, *args)
+        return _case(name, "interpolation-backward-out", operation, interp_factory,
+                     cpu_reference=reference, expected_shape=(1, 2, 2, 3),
+                     rtol=tolerance, atol=tolerance, declared_shapes=("1x2x4x5",))
+
+    interp_args = ([4, 5], [1, 2, 2, 3])
+    bilinear_args = (*interp_args, False, None, None)
+    nearest_args = (*interp_args, None, None)
+    cases = [
+        _case(
+            "out.pool.avg.backward", "pooling-backward-out",
+            lambda grad, value: torch.ops.aten.avg_pool2d_backward.grad_input(
+                grad, value, [2, 2], [2, 2], [0, 0], False, True, None,
+                grad_input=torch.empty_like(value)),
+            lambda **kw: (torch.arange(4, dtype=torch.float32).reshape(1, 1, 2, 2),
+                          torch.zeros((1, 1, 4, 4), dtype=torch.float32)),
+            cpu_reference=lambda grad, value: torch.ops.aten.avg_pool2d_backward.default(
+                grad, value, [2, 2], [2, 2], [0, 0], False, True, None),
+            expected_shape=(1, 1, 4, 4), rtol=2e-5, atol=1e-6,
+            declared_shapes=("1x1x2x2", "1x1x4x4")),
+        _case(
+            "out.pool.avg.backward.rank3", "pooling-backward-out",
+            lambda grad, value: torch.ops.aten.avg_pool2d_backward.grad_input(
+                grad, value, [2, 2], [2, 2], [0, 0], False, True, None,
+                grad_input=torch.empty_like(value)),
+            lambda **kw: (torch.arange(4, dtype=torch.float32).reshape(1, 2, 2),
+                          torch.zeros((1, 4, 4), dtype=torch.float32)),
+            cpu_reference=lambda grad, value: torch.ops.aten.avg_pool2d_backward.default(
+                grad, value, [2, 2], [2, 2], [0, 0], False, True, None),
+            expected_shape=(1, 4, 4), rtol=2e-5, atol=1e-6,
+            declared_shapes=("1x2x2", "1x4x4")),
+        interp_case("out.interpolation.bilinear.backward", "bilinear",
+                    torch.ops.aten.upsample_bilinear2d_backward.grad_input,
+                    torch.ops.aten.upsample_bilinear2d_backward.default,
+                    bilinear_args, 1e-5),
+        interp_case("out.interpolation.nearest.backward", "nearest",
+                    torch.ops.aten.upsample_nearest2d_backward.grad_input,
+                    torch.ops.aten.upsample_nearest2d_backward.default,
+                    nearest_args, 0.0),
+        interp_case("out.interpolation.nearest-exact.backward", "nearest-exact",
+                    torch.ops.aten._upsample_nearest_exact2d_backward.grad_input,
+                    torch.ops.aten._upsample_nearest_exact2d_backward.default,
+                    nearest_args, 0.0),
+    ]
+    return tuple(case for case in cases if case is not None)
+
+
+_MANIFEST_CASES.update({
+    "out.pool.avg.backward": ("aten::avg_pool2d_backward.grad_input", True),
+    "out.pool.avg.backward.rank3": ("aten::avg_pool2d_backward.grad_input", True),
+    "out.interpolation.bilinear.backward": ("aten::upsample_bilinear2d_backward.grad_input", True),
+    "out.interpolation.nearest.backward": ("aten::upsample_nearest2d_backward.grad_input", True),
+    "out.interpolation.nearest-exact.backward": ("aten::_upsample_nearest_exact2d_backward.grad_input", True),
+})
+ALL_CASES += _backward_out_conformance_cases()
+
+
 def _mse_autograd_conformance_cases():
     from mse_capability_evidence import REQUIRED_CASES
     from mse_autograd_cases import make_mse_case, mse_forward

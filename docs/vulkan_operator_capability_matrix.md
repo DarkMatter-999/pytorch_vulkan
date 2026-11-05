@@ -300,6 +300,17 @@ dispatch, and rejection leaves the tensor unmodified with no recorded work. An
 active Vulkan optimizer/training step is not required. The optimizer execution
 schemas above remain a distinct internal update path.
 
+The four backward `grad_input` out overloads are now supported on `vk:0`: avg
+pooling accepts rank-3/4 F32 tensors; the interpolation variants accept rank-4
+F32 tensors. Each returns and resizes the supplied output, supports empty
+batches without compute dispatch, and preserves a correctly sized non-overlapping
+strided output. Exact aliasing is permitted only for the CPU-witnessed identity
+geometry; partial overlap and internally overlapping outputs reject before
+Vulkan work. The out overloads reject autograd as PyTorch does; this does not
+expand the first-order-only contract of the allocating backward leaves. Runtime
+coverage is in `tests/python/test_vulkan_pooling_out.py` and
+`tests/python/test_vulkan_interpolation_out.py`.
+
 ## Deferred operator-expansion inventory
 
 The following roadmap families are explicitly inventoried for future expansion.
@@ -311,7 +322,6 @@ are removed from this inventory.
 | --- | --- |
 | transfer/creation | `_copy_from_and_resize`, `resize_`, `set_` |
 | reductions/indexing | `max`, `min`, `prod.out`, `prod.Dimname_out` |
-| convolution/pooling backward | `avg_pool2d_backward.grad_input`, `upsample_bilinear2d_backward.grad_input`, `upsample_nearest2d_backward.grad_input`, `_upsample_nearest_exact2d_backward.grad_input` |
 | cross-entropy/NLL | `nll_loss_forward.output`, `nll_loss_backward.grad_input` |
 
 The cross-entropy/NLL row inventories only the remaining deferred NLL `out`
@@ -367,11 +377,13 @@ aten::div.Tensor,aten::lerp.Scalar_out,aten::lerp_.Scalar,aten::sqrt.out,
  aten::copy_.default,aten::empty.memory_format,aten::empty_strided.default,
  aten::ceil.default,aten::_pin_memory.default,aten::is_pinned.default,
  aten::ceil.out,aten::sigmoid.out,aten::tanh.out,aten::gelu.out,
- aten::avg_pool2d.default,aten::avg_pool2d_backward.default,
+ aten::avg_pool2d.default,aten::avg_pool2d_backward.default,aten::avg_pool2d_backward.grad_input,
  aten::max_pool2d_with_indices.default,aten::max_pool2d_with_indices_backward.default,
  aten::upsample_nearest2d.default,aten::upsample_nearest2d_backward.default,
  aten::_upsample_nearest_exact2d.default,aten::_upsample_nearest_exact2d_backward.default,
- aten::upsample_bilinear2d.default,aten::upsample_bilinear2d_backward.default -->
+ aten::upsample_bilinear2d.default,aten::upsample_bilinear2d_backward.default,
+ aten::upsample_bilinear2d_backward.grad_input,aten::upsample_nearest2d_backward.grad_input,
+ aten::_upsample_nearest_exact2d_backward.grad_input -->
 
 <!-- Vulkan conformance rejected schemas:
 aten::neg.out,aten::ne.Tensor,
@@ -388,9 +400,9 @@ aten::gelu_.default -->
  aten::_local_scalar_dense.default,
  aten::_native_multi_head_attention.default,aten::_native_multi_head_attention.out,
  aten::_transform_bias_rescale_qkv.default,
-aten::_upsample_nearest_exact2d.out,aten::_upsample_nearest_exact2d_backward.grad_input,aten::abs.out,
+ aten::_upsample_nearest_exact2d.out,aten::abs.out,
   aten::addcdiv.out,aten::addcmul.out,aten::arange.start_out,aten::argmax.out,aten::atan.out,
-aten::avg_pool2d.out,aten::avg_pool2d_backward.grad_input,aten::bernoulli_.float,aten::binary_cross_entropy.default,
+aten::avg_pool2d.out,aten::bernoulli_.float,aten::binary_cross_entropy.default,
 aten::binary_cross_entropy_backward.default,aten::binary_cross_entropy_backward.grad_input,
 aten::bitwise_and.Tensor_out,aten::bitwise_not.out,aten::bitwise_or.Tensor_out,aten::bitwise_xor.Tensor_out,
 aten::bmm.out,aten::cat.out,aten::clamp.out,aten::clamp_min.out,
@@ -417,8 +429,7 @@ aten::round.out,aten::set_.source_Storage,
  aten::silu.out,aten::silu_backward.grad_input,
 aten::sum.IntList_out,aten::sum.default,
 aten::threshold_backward.grad_input,aten::uniform_.default,aten::upsample_bilinear2d.out,
-aten::upsample_bilinear2d_backward.grad_input,aten::upsample_nearest2d.out,
-aten::upsample_nearest2d_backward.grad_input -->
+aten::upsample_nearest2d.out -->
 # Autograd evidence vocabulary
 
 `reverse_second_order_witnessed` describes generated reverse-autograd behavior

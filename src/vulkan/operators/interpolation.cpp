@@ -5,6 +5,8 @@
 #include "vulkan_compute.h"
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
+#include "backward_out.h"
+#include <ATen/MemoryOverlap.h>
 #include <ATen/native/UpSample.h>
 #include <c10/util/Exception.h>
 #include <c10/util/accumulate.h>
@@ -153,8 +155,11 @@ at::Tensor forward(Mode mode, const char *op, const at::Tensor &input,
 at::Tensor backward(Mode mode, const char *op, const at::Tensor &grad_output,
                     at::IntArrayRef output_size, at::IntArrayRef input_size,
                     bool align_corners, const c10::optional<double> &scales_h,
-                    const c10::optional<double> &scales_w) {
+                    const c10::optional<double> &scales_w,
+                    at::Tensor *provided_grad_input = nullptr) {
     check_tensor(grad_output, op);
+    if (provided_grad_input)
+        check_tensor(*provided_grad_input, op);
     const auto full = at::native::upsample_2d_common_check(input_size, output_size);
     for (int64_t i = 0; i < 4; ++i)
         TORCH_CHECK(grad_output.dim() == 4 && grad_output.size(i) == full[i],
@@ -170,10 +175,37 @@ at::Tensor backward(Mode mode, const char *op, const at::Tensor &grad_output,
     check_element_limit(op, plan.batch, plan.channels, plan.in_h, plan.in_w);
     const std::vector<int64_t> sizes{plan.batch, plan.channels, plan.in_h, plan.in_w};
     const auto format = grad_output.suggest_memory_format();
+    if (provided_grad_input && provided_grad_input->numel() != 0) {
+        TORCH_CHECK(at::has_internal_overlap(*provided_grad_input) == at::MemOverlap::No,
+                    "Vulkan ", op, " grad_input has internal overlap");
+        const auto overlap = at::get_overlap_status(grad_output, *provided_grad_input);
+        TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
+                        overlap != at::MemOverlapStatus::TooHard,
+                    "Vulkan ", op, " grad_input partially overlaps grad_output");
+        if (overlap == at::MemOverlapStatus::Full)
+            TORCH_CHECK(grad_output.sizes().equals(input_size), "Vulkan ", op,
+                        " grad_input may alias grad_output only for identity geometry");
+    }
+    if (provided_grad_input && (grad_output.numel() == 0 || plan.batch == 0 || plan.channels == 0)) {
+        resize_vulkan_backward_output(*provided_grad_input, sizes, op);
+        return *provided_grad_input;
+    }
     if (grad_output.numel() == 0 || plan.batch == 0 || plan.channels == 0)
         return at::empty(sizes, grad_output.options(), format);
     return with_vulkan_operation(runtime_of(grad_output), [&]() -> at::Tensor {
-        at::Tensor grad_input = at::empty(sizes, grad_output.options(), format);
+        at::Tensor grad_input = provided_grad_input
+            ? *provided_grad_input
+            : at::empty(sizes, grad_output.options(), format);
+        if (provided_grad_input) {
+            resize_vulkan_backward_output(grad_input, sizes, op);
+            const auto overlap = at::get_overlap_status(grad_output, grad_input);
+            TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
+                            overlap != at::MemOverlapStatus::TooHard,
+                        "Vulkan ", op, " grad_input partially overlaps grad_output");
+            if (overlap == at::MemOverlapStatus::Full)
+                TORCH_CHECK(grad_output.sizes().equals(input_size), "Vulkan ", op,
+                            " grad_input may alias grad_output only for identity geometry");
+        }
         const auto grad_layout = layout_of(grad_output, op, true);
         const auto input_layout = layout_of(grad_input, op, false);
         platform_of(grad_output, grad_input, op).compute().interpolate2d(
@@ -197,6 +229,14 @@ at::Tensor upsample_nearest2d_backward(const at::Tensor &grad_output,
     return backward(Mode::Nearest, "upsample_nearest2d_backward", grad_output, output_size,
                     input_size, false, scales_h, scales_w);
 }
+at::Tensor &upsample_nearest2d_backward_out(
+    const at::Tensor &grad_output, at::IntArrayRef output_size,
+    at::IntArrayRef input_size, c10::optional<double> scales_h,
+    c10::optional<double> scales_w, at::Tensor &grad_input) {
+    (void)backward(Mode::Nearest, "upsample_nearest2d_backward", grad_output,
+                   output_size, input_size, false, scales_h, scales_w, &grad_input);
+    return grad_input;
+}
 at::Tensor upsample_nearest_exact2d(const at::Tensor &input, at::IntArrayRef output_size,
                                     c10::optional<double> scales_h,
                                     c10::optional<double> scales_w) {
@@ -210,6 +250,14 @@ at::Tensor upsample_nearest_exact2d_backward(const at::Tensor &grad_output,
                                              c10::optional<double> scales_w) {
     return backward(Mode::Exact, "_upsample_nearest_exact2d_backward", grad_output,
                     output_size, input_size, false, scales_h, scales_w);
+}
+at::Tensor &upsample_nearest_exact2d_backward_out(
+    const at::Tensor &grad_output, at::IntArrayRef output_size,
+    at::IntArrayRef input_size, c10::optional<double> scales_h,
+    c10::optional<double> scales_w, at::Tensor &grad_input) {
+    (void)backward(Mode::Exact, "_upsample_nearest_exact2d_backward", grad_output,
+                   output_size, input_size, false, scales_h, scales_w, &grad_input);
+    return grad_input;
 }
 at::Tensor upsample_bilinear2d(const at::Tensor &input, at::IntArrayRef output_size,
                                bool align_corners, c10::optional<double> scales_h,
@@ -225,16 +273,32 @@ at::Tensor upsample_bilinear2d_backward(const at::Tensor &grad_output,
     return backward(Mode::Bilinear, "upsample_bilinear2d_backward", grad_output, output_size,
                     input_size, align_corners, scales_h, scales_w);
 }
+at::Tensor &upsample_bilinear2d_backward_out(
+    const at::Tensor &grad_output, at::IntArrayRef output_size,
+    at::IntArrayRef input_size, bool align_corners,
+    c10::optional<double> scales_h, c10::optional<double> scales_w,
+    at::Tensor &grad_input) {
+    (void)backward(Mode::Bilinear, "upsample_bilinear2d_backward", grad_output,
+                   output_size, input_size, align_corners, scales_h, scales_w,
+                   &grad_input);
+    return grad_input;
+}
 
 // Generated autograd (UpsampleNearest2DBackward0 ...) attaches on its own; no
 // Autograd registrations or derivative wrappers are added here.
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("upsample_nearest2d", &pytorch_vulkan::upsample_nearest2d);
     m.impl("upsample_nearest2d_backward", &pytorch_vulkan::upsample_nearest2d_backward);
+    m.impl("upsample_nearest2d_backward.grad_input",
+           &pytorch_vulkan::upsample_nearest2d_backward_out);
     m.impl("_upsample_nearest_exact2d", &pytorch_vulkan::upsample_nearest_exact2d);
     m.impl("_upsample_nearest_exact2d_backward",
            &pytorch_vulkan::upsample_nearest_exact2d_backward);
+    m.impl("_upsample_nearest_exact2d_backward.grad_input",
+           &pytorch_vulkan::upsample_nearest_exact2d_backward_out);
     m.impl("upsample_bilinear2d", &pytorch_vulkan::upsample_bilinear2d);
     m.impl("upsample_bilinear2d_backward", &pytorch_vulkan::upsample_bilinear2d_backward);
+    m.impl("upsample_bilinear2d_backward.grad_input",
+           &pytorch_vulkan::upsample_bilinear2d_backward_out);
 }
 } // namespace pytorch_vulkan

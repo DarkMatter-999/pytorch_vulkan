@@ -273,6 +273,17 @@ def _case_index() -> dict[str, dict[str, object]]:
         entry["tests"].add("tests/python/test_vulkan_conformance.py")
         for shape in case.declared_shapes:
             entry["shapes"].add(shape)
+    for schema in (
+        "aten::avg_pool2d_backward.grad_input",
+        "aten::upsample_bilinear2d_backward.grad_input",
+        "aten::upsample_nearest2d_backward.grad_input",
+        "aten::_upsample_nearest_exact2d_backward.grad_input",
+    ):
+        index[schema]["tests"].add(
+            "tests/python/test_vulkan_pooling_out.py"
+            if schema == "aten::avg_pool2d_backward.grad_input"
+            else "tests/python/test_vulkan_interpolation_out.py"
+        )
     case_names_by_schema = {
         schema: {case["name"] for case in entry["test_cases"]}
         for schema, entry in index.items()

@@ -255249,6 +255249,87 @@
     },
     "schema": "aten::add.out"
   },
+  "out.interpolation.bilinear.backward": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32"
+    ],
+    "input_ranks": [
+      4
+    ],
+    "input_shapes": [
+      "1x2x4x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 4,
+        "role": "primary_input"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 4,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 4
+    },
+    "schema": "aten::upsample_bilinear2d_backward.grad_input"
+  },
+  "out.interpolation.nearest-exact.backward": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32"
+    ],
+    "input_ranks": [
+      4
+    ],
+    "input_shapes": [
+      "1x2x4x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 4,
+        "role": "primary_input"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 4,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 4
+    },
+    "schema": "aten::_upsample_nearest_exact2d_backward.grad_input"
+  },
+  "out.interpolation.nearest.backward": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32"
+    ],
+    "input_ranks": [
+      4
+    ],
+    "input_shapes": [
+      "1x2x4x5"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 4,
+        "role": "primary_input"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 4,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 4
+    },
+    "schema": "aten::upsample_nearest2d_backward.grad_input"
+  },
   "out.mul.scalar.float32": {
     "gradients": false,
     "input_dtypes": [
@@ -255307,6 +255388,72 @@
       "rank": 1
     },
     "schema": "aten::mul.out"
+  },
+  "out.pool.avg.backward": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32"
+    ],
+    "input_ranks": [
+      4
+    ],
+    "input_shapes": [
+      "1x1x2x2",
+      "1x1x4x4"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 4,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "float32",
+        "rank": 4,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 4,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 4
+    },
+    "schema": "aten::avg_pool2d_backward.grad_input"
+  },
+  "out.pool.avg.backward.rank3": {
+    "gradients": false,
+    "input_dtypes": [
+      "float32"
+    ],
+    "input_ranks": [
+      3
+    ],
+    "input_shapes": [
+      "1x2x2",
+      "1x4x4"
+    ],
+    "operands": [
+      {
+        "dtype": "float32",
+        "rank": 3,
+        "role": "primary_input"
+      },
+      {
+        "dtype": "float32",
+        "rank": 3,
+        "role": "operand"
+      }
+    ],
+    "output_dtype": "float32",
+    "output_rank": 3,
+    "parity": true,
+    "primary_input": {
+      "dtype": "float32",
+      "rank": 3
+    },
+    "schema": "aten::avg_pool2d_backward.grad_input"
   },
   "out.rsub.scalar.float32": {
     "gradients": false,

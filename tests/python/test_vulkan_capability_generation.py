@@ -324,7 +324,9 @@ def test_unregistered_declarations_are_roadmap_not_errors():
     # sigmoid_ and tanh_ gained explicit reject_* registrations (now rejected, not roadmap).
     # ... and 75 -> 74 when gelu.out gained its registration.
     # ... and 74 -> 72 when native_layer_norm and native_layer_norm_backward gained registrations.
-    assert len(roadmap) == 72
+    # ... and 72 -> 68 when the four pooling/interpolation backward out schemas
+    # gained supported Vulkan routes.
+    assert len(roadmap) == 68
     assert "aten::concat.default" in roadmap
     assert "aten::reshape.default" not in roadmap
     assert not {"aten::dot.default", "aten::mv.default", "aten::matmul.default"} & roadmap

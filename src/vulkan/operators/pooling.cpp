@@ -5,7 +5,9 @@
 #include "vulkan_compute.h"
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
+#include "backward_out.h"
 #include <ATen/native/Pool.h>
+#include <ATen/MemoryOverlap.h>
 #include <c10/util/Exception.h>
 #include <limits>
 #include <torch/library.h>
@@ -291,13 +293,40 @@ at::Tensor avg_pool2d(const at::Tensor &input, at::IntArrayRef kernel_size,
     });
 }
 
-at::Tensor avg_pool2d_backward(const at::Tensor &grad_output, const at::Tensor &input,
-                               at::IntArrayRef kernel_size, at::IntArrayRef stride,
-                               at::IntArrayRef padding, bool ceil_mode,
-                               bool count_include_pad,
-                               c10::optional<int64_t> divisor_override) {
+namespace {
+void check_avg_pool_backward_out_overlap(const at::Tensor &grad_output,
+                                         const at::Tensor &input,
+                                         const at::Tensor &grad_input,
+                                         const Pool2dArguments &a) {
+    if (grad_input.numel() == 0)
+        return;
+    TORCH_CHECK(at::has_internal_overlap(grad_input) == at::MemOverlap::No,
+                "Vulkan avg_pool2d_backward grad_input has internal overlap");
+    const auto grad_overlap = at::get_overlap_status(grad_output, grad_input);
+    TORCH_CHECK(grad_overlap != at::MemOverlapStatus::Partial &&
+                    grad_overlap != at::MemOverlapStatus::TooHard,
+                "Vulkan avg_pool2d_backward grad_input partially overlaps grad_output");
+    if (grad_overlap == at::MemOverlapStatus::Full) {
+        TORCH_CHECK(a.kH == 1 && a.kW == 1 && a.dH == 1 && a.dW == 1 &&
+                        a.padH == 0 && a.padW == 0 && !a.ceil_mode,
+                    "Vulkan avg_pool2d_backward grad_input may alias grad_output "
+                    "only for identity pooling");
+    }
+    const auto input_overlap = at::get_overlap_status(input, grad_input);
+    TORCH_CHECK(input_overlap != at::MemOverlapStatus::Partial &&
+                    input_overlap != at::MemOverlapStatus::TooHard,
+                "Vulkan avg_pool2d_backward grad_input partially overlaps input");
+}
+
+at::Tensor avg_pool2d_backward_impl(
+    const at::Tensor &grad_output, const at::Tensor &input,
+    at::IntArrayRef kernel_size, at::IntArrayRef stride,
+    at::IntArrayRef padding, bool ceil_mode, bool count_include_pad,
+    c10::optional<int64_t> divisor_override, at::Tensor *provided_grad_input) {
     check_pool_tensor(grad_output, "avg_pool2d_backward", "grad_output");
     check_pool_tensor(input, "avg_pool2d_backward", "input");
+    if (provided_grad_input)
+        check_pool_tensor(*provided_grad_input, "avg_pool2d_backward", "grad_input");
     const auto a = normalize_pool2d("avg_pool2d", kernel_size, stride, padding, {1}, ceil_mode);
     check_divisor(divisor_override);
     const auto s = pool2d_shape("avg_pool2d_backward", input, a);
@@ -309,10 +338,22 @@ at::Tensor avg_pool2d_backward(const at::Tensor &grad_output, const at::Tensor &
         return s.batched ? at::empty(input.sizes(), input.options(), s.memory_format)
                          : at::empty(input.sizes(), input.options());
     };
-    if (input.numel() == 0 || s.batch == 0)
+    if (provided_grad_input)
+        check_avg_pool_backward_out_overlap(grad_output, input, *provided_grad_input, a);
+    if (input.numel() == 0 || s.batch == 0) {
+        if (provided_grad_input) {
+            resize_vulkan_backward_output(*provided_grad_input, input.sizes(),
+                                          "avg_pool2d_backward");
+            return *provided_grad_input;
+        }
         return make_grad_input();
+    }
     return with_vulkan_operation(pool_runtime(input), [&]() -> at::Tensor {
-    at::Tensor grad_input = make_grad_input();
+    at::Tensor grad_input = provided_grad_input ? *provided_grad_input : make_grad_input();
+    if (provided_grad_input) {
+        resize_vulkan_backward_output(grad_input, input.sizes(), "avg_pool2d_backward");
+        check_avg_pool_backward_out_overlap(grad_output, input, grad_input, a);
+    }
     const auto grad_layout = pool_layout(grad_output, "avg_pool2d_backward", s.batched, true);
     const auto input_layout = pool_layout(grad_input, "avg_pool2d_backward", s.batched, false);
     const auto &platform = pool_platform(grad_output, grad_input);
@@ -323,6 +364,28 @@ at::Tensor avg_pool2d_backward(const at::Tensor &grad_output, const at::Tensor &
                                  static_cast<uint32_t>(grad_input.numel()));
     return grad_input;
     });
+}
+} // namespace
+
+at::Tensor avg_pool2d_backward(const at::Tensor &grad_output, const at::Tensor &input,
+                               at::IntArrayRef kernel_size, at::IntArrayRef stride,
+                               at::IntArrayRef padding, bool ceil_mode,
+                               bool count_include_pad,
+                               c10::optional<int64_t> divisor_override) {
+    return avg_pool2d_backward_impl(grad_output, input, kernel_size, stride, padding,
+                                   ceil_mode, count_include_pad, divisor_override,
+                                   nullptr);
+}
+
+at::Tensor &avg_pool2d_backward_out(
+    const at::Tensor &grad_output, const at::Tensor &input,
+    at::IntArrayRef kernel_size, at::IntArrayRef stride,
+    at::IntArrayRef padding, bool ceil_mode, bool count_include_pad,
+    c10::optional<int64_t> divisor_override, at::Tensor &grad_input) {
+    (void)avg_pool2d_backward_impl(grad_output, input, kernel_size, stride, padding,
+                                   ceil_mode, count_include_pad, divisor_override,
+                                   &grad_input);
+    return grad_input;
 }
 
 std::tuple<at::Tensor, at::Tensor>
@@ -414,6 +477,8 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
            &pytorch_vulkan::adaptive_avg_pool2d_backward);
     m.impl("avg_pool2d", &pytorch_vulkan::avg_pool2d);
     m.impl("avg_pool2d_backward", &pytorch_vulkan::avg_pool2d_backward);
+    m.impl("avg_pool2d_backward.grad_input",
+           &pytorch_vulkan::avg_pool2d_backward_out);
     m.impl("max_pool2d_with_indices", &pytorch_vulkan::max_pool2d_with_indices);
     m.impl("max_pool2d_with_indices_backward",
            &pytorch_vulkan::max_pool2d_with_indices_backward);
