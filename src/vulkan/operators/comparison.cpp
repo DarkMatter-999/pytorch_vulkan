@@ -7,6 +7,7 @@
 #include "vulkan_platform.h"
 
 #include <ATen/MemoryOverlap.h>
+#include <ATen/ExpandUtils.h>
 #include <c10/core/DeviceType.h>
 #include <c10/util/Exception.h>
 #include <torch/library.h>
@@ -40,7 +41,10 @@ void validate_output(const at::Tensor &input, at::Tensor &out, const char *name)
     TORCH_CHECK(layout.rank <= 8, "Vulkan ", name, " supports ranks up to 8");
     TORCH_CHECK(at::has_internal_overlap(out) == at::MemOverlap::No, "Vulkan ", name,
                 " output has internal overlap");
-    const auto overlap = at::get_overlap_status(input, out);
+    // ATen returns TooHard for non-dense views even with distinct storage.
+    const auto overlap = input.is_alias_of(out)
+                             ? at::get_overlap_status(input, out)
+                             : at::MemOverlapStatus::No;
     TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
                     overlap != at::MemOverlapStatus::TooHard,
                 "Vulkan ", name, " output partially overlaps an input");
@@ -55,6 +59,9 @@ void validate_output(const at::Tensor &input, at::Tensor &out, const char *name)
     const auto output_layout = inspect_vulkan_tensor_layout(out, name);
     TORCH_CHECK(is_vulkan_allocation(input_data) && is_vulkan_allocation(out_data),
                 "Vulkan ", name, " requires Vulkan allocation provenance");
+    // Empty allocations intentionally have no native buffer/platform payload.
+    if (output_layout.numel == 0)
+        return;
     const auto &input_platform = allocation_platform(input_data);
     const auto &out_platform = allocation_platform(out_data);
     TORCH_CHECK(&input_platform == &out_platform &&
@@ -72,7 +79,7 @@ VkDeviceSize checked_bytes(const at::Tensor &input, const char *name) {
 }
 
 at::Tensor &dispatch(const at::Tensor &input, at::Tensor &out, bool finite,
-                     float scalar, const char *name) {
+                     float scalar, const char *name, bool equal = false) {
     validate_input(input, name);
     validate_output(input, out, name);
     const auto input_layout = inspect_vulkan_tensor_layout(input, name);
@@ -96,12 +103,23 @@ at::Tensor &dispatch(const at::Tensor &input, at::Tensor &out, bool finite,
     } else {
         platform.compute().comparison_scalar(
             allocation_buffer(input_data).buffer(), input_layout,
-            allocation_buffer(out_data).buffer(), output_layout, scalar);
+             allocation_buffer(out_data).buffer(), output_layout, scalar, equal);
     }
     return out;
 }
 
 } // namespace
+
+at::Tensor &eq_scalar_out(const at::Tensor &self, const at::Scalar &other,
+                         at::Tensor &out) {
+    TORCH_CHECK(!other.isComplex(), "Vulkan eq.Scalar_out requires a real scalar");
+    // PyTorch wrapped-scalar promotion converts the scalar to the F32 input
+    // dtype, including overflow to infinity and underflow to signed zero.
+    const float scalar = other.isFloatingPoint()
+        ? static_cast<float>(other.toDouble()) : other.toFloat();
+    return dispatch(self, out, false, scalar,
+                    "eq.Scalar_out", true);
+}
 
 at::Tensor &ne_scalar_out(const at::Tensor &self, const at::Scalar &other,
                           at::Tensor &out) {
@@ -130,28 +148,34 @@ at::Tensor &eq_tensor_out(const at::Tensor &self, const at::Tensor &other,
                           at::Tensor &out) {
     validate_input(self, "eq.Tensor_out");
     validate_input(other, "eq.Tensor_out");
-    TORCH_CHECK(other.device() == self.device() && other.sizes().equals(self.sizes()),
-                "Vulkan eq.Tensor_out requires equal devices and shapes");
-    const auto lhs_layout = inspect_vulkan_tensor_layout(self, "eq.Tensor_out");
-    const auto rhs_layout = inspect_vulkan_tensor_layout(other, "eq.Tensor_out");
-    validate_output(self, out, "eq.Tensor_out");
+    TORCH_CHECK(other.device() == self.device(),
+                "Vulkan eq.Tensor_out requires equal devices");
+    const auto shape = at::infer_size(self.sizes(), other.sizes());
+    const auto lhs_view = self.expand(shape);
+    const auto rhs_view = other.expand(shape);
+    const auto lhs_layout = inspect_vulkan_tensor_layout(lhs_view, "eq.Tensor_out");
+    const auto rhs_layout = inspect_vulkan_tensor_layout(rhs_view, "eq.Tensor_out");
+    validate_output(lhs_view, out, "eq.Tensor_out");
     const auto output_layout = inspect_vulkan_tensor_layout(out, "eq.Tensor_out");
     TORCH_CHECK(at::has_internal_overlap(out) == at::MemOverlap::No,
                 "Vulkan eq.Tensor_out output has internal overlap");
-    const auto lhs_overlap = at::get_overlap_status(self, out);
-    const auto rhs_overlap = at::get_overlap_status(other, out);
+    const auto lhs_overlap = self.is_alias_of(out)
+                                 ? at::get_overlap_status(self, out)
+                                 : at::MemOverlapStatus::No;
+    const auto rhs_overlap = other.is_alias_of(out)
+                                 ? at::get_overlap_status(other, out)
+                                 : at::MemOverlapStatus::No;
     TORCH_CHECK(lhs_overlap == at::MemOverlapStatus::No &&
                     rhs_overlap == at::MemOverlapStatus::No,
                 "Vulkan eq.Tensor_out output aliases an input");
-    const VkDeviceSize bytes = checked_bytes(self, "eq.Tensor_out");
-    if (bytes == 0)
+    if (out.numel() == 0)
         return out;
     const auto &lhs = self.storage().data_ptr();
     const auto &rhs = other.storage().data_ptr();
     const auto &result = out.storage().data_ptr();
-    validate_allocation(lhs, bytes, "comparison lhs");
-    validate_allocation(rhs, bytes, "comparison rhs");
-    validate_allocation(result, static_cast<VkDeviceSize>(self.numel() * sizeof(bool)),
+    validate_allocation(lhs, lhs_layout.byte_offset + lhs_layout.byte_range, "comparison lhs");
+    validate_allocation(rhs, rhs_layout.byte_offset + rhs_layout.byte_range, "comparison rhs");
+    validate_allocation(result, output_layout.byte_offset + output_layout.byte_range,
                         "comparison output");
     const auto &platform = allocation_platform(lhs);
     TORCH_CHECK(&platform == &allocation_platform(rhs) &&
@@ -308,6 +332,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("isfinite", &pytorch_vulkan::isfinite);
     m.impl("ne.Scalar_out", &pytorch_vulkan::ne_scalar_out);
     m.impl("eq.Tensor_out", &pytorch_vulkan::eq_tensor_out);
+    m.impl("eq.Scalar_out", &pytorch_vulkan::eq_scalar_out);
     m.impl("bitwise_and.Tensor_out", &pytorch_vulkan::bitwise_and_tensor_out);
     m.impl("masked_select", &pytorch_vulkan::masked_select);
 }

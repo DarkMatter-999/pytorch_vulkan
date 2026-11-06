@@ -207,13 +207,24 @@ def test_vk_sum_rejects_mixed_expanded_and_overlapping_read_layout(vulkan_backen
 @pytest.mark.parametrize("dtype", [torch.bool, torch.int64])
 @pytest.mark.parametrize("schema,dims", [("default", None), ("dim", []), ("dim", [0])])
 @pytest.mark.parametrize("output_dtype", [None, torch.float32])
-def test_vk_scalar_sum_rejects_unsupported_input_dtype_before_copy(
+def test_vk_scalar_sum_dtype_contract_before_copy(
     vulkan_backend, dtype, schema, output_dtype, dims
 ):
     vk_x = torch.tensor([1], dtype=dtype).to(vulkan_backend).select(0, 0)
+    if dtype == torch.bool and schema == "default" and output_dtype is None:
+        # Global Bool count is now a reusable generated-reduction prerequisite.
+        expected = torch.tensor(True).sum()
+        actual = torch.sum(vk_x)
+        pytorch_vulkan._C.synchronize()
+        assert actual.dtype == expected.dtype == torch.int64
+        torch.testing.assert_close(actual.cpu(), expected)
+        return
     pytorch_vulkan._C.synchronize()
     pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match="Vulkan sum supports only float32 tensors"):
+    message = ("Vulkan Bool sum supports only int64 output"
+               if dtype == torch.bool and schema == "default"
+               else "Vulkan sum supports only float32 tensors")
+    with pytest.raises(RuntimeError, match=message):
         if schema == "default":
             torch.sum(vk_x, dtype=output_dtype)
         else:

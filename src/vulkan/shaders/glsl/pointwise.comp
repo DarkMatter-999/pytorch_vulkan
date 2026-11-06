@@ -1,5 +1,10 @@
 #version 450
 
+#if POINTWISE_MODE == 6 || POINTWISE_MODE == 7
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+#endif
+
 #ifdef POINTWISE_BOOL
 #extension GL_EXT_shader_8bit_storage : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
@@ -19,6 +24,14 @@ layout(local_size_x = 256) in;
 layout(set = 0, binding = 0, std430) readonly buffer Self { float self[]; };
 layout(set = 0, binding = 1, std430) readonly buffer Tensor1 { float tensor1[]; };
 layout(set = 0, binding = 2, std430) readonly buffer Tensor2 { float tensor2[]; };
+#elif POINTWISE_MODE == 6
+layout(set = 0, binding = 0, std430) readonly buffer Mask { uint8_t mask_data[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Value { float fill_value[]; };
+#elif POINTWISE_MODE == 7
+layout(set = 0, binding = 0, std430) readonly buffer Mask { uint8_t mask_data[]; };
+#elif POINTWISE_MODE == 8
+layout(set = 0, binding = 0, std430) readonly buffer Lhs { float lhs[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Divisor { uint divisor_words[]; };
 #elif POINTWISE_MODE == 0
 #ifdef POINTWISE_BOOL
 layout(set = 0, binding = 0, std430) readonly buffer Lhs { uint8_t lhs[]; };
@@ -37,7 +50,9 @@ layout(set = 0, binding = 0, std430) readonly buffer Input { float input_data[];
 #error Unsupported pointwise mode
 #endif
 
-#if POINTWISE_MODE == 4 || POINTWISE_MODE == 5
+#if POINTWISE_MODE == 7
+layout(set = 0, binding = 2, std430) writeonly buffer Out { uint count_words[]; };
+#elif POINTWISE_MODE == 4 || POINTWISE_MODE == 5
 layout(set = 0, binding = 3, std430) writeonly buffer Out { float out_data[]; };
 #elif defined(POINTWISE_BOOL) || defined(POINTWISE_BOOL_OUTPUT)
 layout(set = 0, binding = 2, std430) writeonly buffer Out { uint8_t out_data[]; };
@@ -269,8 +284,213 @@ uint logical_offset(uint base, uint linear_index) {
   return offset;
 }
 
+#if POINTWISE_MODE == 7
+shared uint partial_counts[256];
+#endif
+
+#if POINTWISE_MODE == 8
+// Native signed Int64 payload, little-endian word pair; round the magnitude
+// once to nearest/even binary32, with no shaderInt64/Float64 requirement.
+float long_to_float(uint offset) {
+  uint lo = divisor_words[2u * offset];
+  uint hi = divisor_words[2u * offset + 1u];
+  bool negative = (hi & 0x80000000u) != 0u;
+  if (negative) {
+    lo = ~lo + 1u;
+    hi = ~hi + uint(lo == 0u);
+  }
+  int top = hi != 0u ? 32 + findMSB(hi) : findMSB(lo);
+  uint shift = uint(max(top - 23, 0));
+  uint sig = lo;
+  if (shift >= 32u) sig = hi >> (shift - 32u);
+  else if (shift != 0u) sig = (lo >> shift) | (hi << (32u - shift));
+  if (shift != 0u) {
+    bool guard, sticky;
+    if (shift <= 32u) {
+      guard = ((lo >> (shift - 1u)) & 1u) != 0u;
+      sticky = (lo & ((1u << (shift - 1u)) - 1u)) != 0u;
+    } else {
+      guard = ((hi >> (shift - 33u)) & 1u) != 0u;
+      sticky = lo != 0u || (hi & ((1u << (shift - 33u)) - 1u)) != 0u;
+    }
+    if (guard && (sticky || (sig & 1u) != 0u)) ++sig;
+  }
+  float magnitude = float(sig) * exp2(float(shift));
+  return negative ? -magnitude : magnitude;
+}
+#endif
+
+#if POINTWISE_MODE == 0 && !defined(POINTWISE_BOOL) && !defined(POINTWISE_BOOL_OUTPUT)
+// Cumprod's CPU F32 contract retains a binary64 running state and rounds each
+// output snapshot separately. Software binary64 * binary32 avoids optional
+// shaderFloat64/shaderInt64 capabilities. State is IEEE low/high uint32 words.
+// A finite product has <=53+24=77 significant bits, so three words are exact.
+uint scan_word(uvec3 p, int word) {
+  if (word < 0 || word >= 3) return 0u;
+  return p[word];
+}
+
+uint scan_shift_word(uvec3 p, int start) {
+  if (start <= -32 || start >= 96) return 0u;
+  if (start < 0) return p.x << uint(-start);
+  int word = start / 32;
+  uint offset = uint(start % 32);
+  uint value = scan_word(p, word) >> offset;
+  if (offset != 0u) value |= scan_word(p, word + 1) << (32u - offset);
+  return value;
+}
+
+// Round P / 2^shift once to nearest/even. Negative shifts are exact left
+// shifts. Guard/sticky include ALL discarded bits, including deep underflow.
+uvec2 scan_round(uvec3 p, int shift) {
+  uvec2 result = uvec2(scan_shift_word(p, shift), scan_shift_word(p, shift + 32));
+  if (shift > 0) {
+    int guard_bit = shift - 1;
+    bool guard = guard_bit < 96 &&
+        ((scan_word(p, guard_bit / 32) >> uint(guard_bit % 32)) & 1u) != 0u;
+    bool sticky = false;
+    for (int word = 0; word < 3; ++word) {
+      int bits = clamp(guard_bit - word * 32, 0, 32);
+      if (bits == 32) sticky = sticky || p[word] != 0u;
+      else if (bits != 0)
+        sticky = sticky || (p[word] & ((1u << uint(bits)) - 1u)) != 0u;
+    }
+    if (guard && (sticky || (result.x & 1u) != 0u)) {
+      ++result.x;
+      if (result.x == 0u) ++result.y;
+    }
+  }
+  return result;
+}
+
+int scan_top(uvec3 p) {
+  if (p.z != 0u) return 64 + findMSB(p.z);
+  if (p.y != 0u) return 32 + findMSB(p.y);
+  return findMSB(p.x);
+}
+
+uvec2 scan_multiply(uvec2 state, uint factor) {
+  uint sign = (state.y ^ ((factor & 0x80000000u))) & 0x80000000u;
+  uint de = (state.y >> 20u) & 2047u;
+  uint fe = (factor >> 23u) & 255u;
+  uvec2 dm = uvec2(state.x, state.y & 0xfffffu);
+  uint fm = factor & 0x7fffffu;
+  bool dzero = de == 0u && (dm.x | dm.y) == 0u;
+  bool fzero = fe == 0u && fm == 0u;
+  bool dnan = de == 2047u && (dm.x | dm.y) != 0u;
+  bool fnan = fe == 255u && fm != 0u;
+  if (dnan || fnan || (de == 2047u && fzero) || (fe == 255u && dzero))
+    return uvec2(0u, 0x7ff80000u);
+  if (de == 2047u || fe == 255u) return uvec2(0u, sign | 0x7ff00000u);
+  if (dzero || fzero) return uvec2(0u, sign);
+  if (de != 0u) dm.y |= 0x100000u;
+  if (fe != 0u) fm |= 0x800000u;
+  int power = (de == 0u ? -1074 : int(de) - 1075) +
+              (fe == 0u ? -149 : int(fe) - 150);
+  uint lo_hi, lo_lo, hi_hi, hi_lo;
+  umulExtended(dm.x, fm, lo_hi, lo_lo);
+  umulExtended(dm.y, fm, hi_hi, hi_lo);
+  uint middle = lo_hi + hi_lo;
+  uvec3 product = uvec3(lo_lo, middle, hi_hi + uint(middle < lo_hi));
+  int top = scan_top(product);
+  int exponent = power + top;
+  if (exponent > 1023) return uvec2(0u, sign | 0x7ff00000u);
+  uvec2 rounded = scan_round(product, exponent >= -1022 ? top - 52 : -1074 - power);
+  if (exponent < -1022) {
+    // Rounding a subnormal can carry directly into the minimum normal encoding.
+    return uvec2(rounded.x, sign | rounded.y);
+  }
+  if ((rounded.y & 0x200000u) != 0u) {
+    rounded.x = (rounded.x >> 1u) | (rounded.y << 31u);
+    rounded.y >>= 1u;
+    ++exponent;
+  }
+  if (exponent > 1023) return uvec2(0u, sign | 0x7ff00000u);
+  return uvec2(rounded.x, sign | (uint(exponent + 1023) << 20u) |
+                            (rounded.y & 0xfffffu));
+}
+
+uint scan_snapshot(uvec2 state) {
+  uint sign = state.y & 0x80000000u;
+  uint de = (state.y >> 20u) & 2047u;
+  uvec3 significand = uvec3(state.x, state.y & 0xfffffu, 0u);
+  if (de == 2047u)
+    return sign | ((significand.x | significand.y) != 0u ? 0x7fc00000u : 0x7f800000u);
+  if (de == 0u && (significand.x | significand.y) == 0u) return sign;
+  if (de != 0u) significand.y |= 0x100000u;
+  int power = de == 0u ? -1074 : int(de) - 1075;
+  int top = scan_top(significand);
+  int exponent = power + top;
+  if (exponent > 127) return sign | 0x7f800000u;
+  uint rounded = scan_round(significand, exponent >= -126 ? top - 23 : -149 - power).x;
+  if (exponent < -126) return sign | rounded;
+  if (rounded >= 0x1000000u) {
+    rounded >>= 1u;
+    ++exponent;
+  }
+  if (exponent > 127) return sign | 0x7f800000u;
+  return sign | (uint(exponent + 127) << 23u) | (rounded & 0x7fffffu);
+}
+#endif
+
 void main() {
   uint index = gl_GlobalInvocationID.x;
+#if POINTWISE_MODE == 7
+  if (params.operation == 33u || params.operation == 34u) {
+    // One ordered device stream: never an unordered atomic append. This bounded
+    // O(N) implementation prioritizes stable logical order, not large throughput.
+    if (index != 0u) return;
+    uint selected = 0u;
+    for (uint i = 0u; i < params.element_count; ++i) {
+      uint offset = logical_offset(0u, i);
+      bool hit;
+      if (params.scalar == 1.0) hit = mask_data[offset] != 0;
+      else {
+        uint b = offset * 4u;
+        uint bits = uint(mask_data[b]) | (uint(mask_data[b + 1u]) << 8u) |
+                    (uint(mask_data[b + 2u]) << 16u) | (uint(mask_data[b + 3u]) << 24u);
+        hit = (bits & 0x7fffffffu) != 0u; // +/-0 false, all NaNs true
+      }
+      if (hit) {
+        if (params.operation == 34u) {
+          uint remaining = i;
+          uint rank = metadata.values[0];
+          for (int d = int(rank) - 1; d >= 0; --d) {
+            uint size = metadata.values[1u + uint(d)];
+            uint word = 2u * (selected * rank + uint(d));
+            count_words[word] = remaining % size;
+            count_words[word + 1u] = 0u;
+            remaining /= size;
+          }
+        }
+        ++selected;
+      }
+    }
+    if (params.operation == 33u) {
+      count_words[0] = selected;
+      count_words[1] = 0u;
+    }
+    return;
+  }
+  // One fixed tree; every partial sum and combined result <= UINT32_MAX.
+  uint total = 0u;
+  for (uint i = index; i < params.element_count;) {
+    total += uint(mask_data[logical_offset(0u, i)] != 0);
+    if (params.element_count - i <= 256u) break;
+    i += 256u;
+  }
+  partial_counts[index] = total;
+  barrier();
+  for (uint step = 128u; step != 0u; step >>= 1u) {
+    if (index < step) partial_counts[index] += partial_counts[index + step];
+    barrier();
+  }
+  if (index == 0u) {
+    count_words[0] = partial_counts[0];
+    count_words[1] = 0u;
+  }
+  return;
+#else
   if (index >= params.element_count)
     return;
 #if POINTWISE_MODE == 4 || POINTWISE_MODE == 5
@@ -285,7 +505,50 @@ void main() {
   out_data[output_offset] = self[self_offset] + params.scalar *
       (tensor1[tensor1_offset] / tensor2[tensor2_offset]);
 #endif
+#elif POINTWISE_MODE == 8
+  out_data[logical_offset(40u, index)] = lhs[logical_offset(0u, index)] /
+      long_to_float(logical_offset(20u, index));
+#elif POINTWISE_MODE == 6
+  uint mask_offset = logical_offset(0u, index);
+  if (mask_data[mask_offset] != 0)
+    out_data[logical_offset(40u, index)] = fill_value[logical_offset(20u, index)];
 #elif POINTWISE_MODE == 0
+#if !defined(POINTWISE_BOOL) && !defined(POINTWISE_BOOL_OUTPUT)
+  if (params.operation == 35u || params.operation == 36u) {
+    uint rank = metadata.values[0];
+    uint parameter = uint(params.scalar);
+    if (params.operation == 36u) {
+      uint remaining = index;
+      uint address = metadata.values[17];
+      for (int d = int(rank) - 1; d >= 0; --d) {
+        uint size = metadata.values[1u + uint(d)];
+        uint coordinate = remaining % size;
+        remaining /= size;
+        if ((parameter & (1u << uint(d))) != 0u)
+          coordinate = size - 1u - coordinate;
+        address += coordinate * metadata.values[9u + uint(d)];
+      }
+      out_data[index] = lhs[address];
+    } else if (rank == 0u) {
+      out_data[0] = lhs[metadata.values[17]];
+    } else {
+      // One invocation per independent scan, in logical increasing-axis order.
+      // Other invocations exit. O(N) arithmetic, O(axis size) serial depth;
+      // dispatch/address bounds are checked by the existing metadata path.
+      uint length = metadata.values[1u + parameter];
+      uint output_stride = metadata.values[49u + parameter];
+      if ((index / output_stride) % length != 0u) return;
+      uint address = logical_offset(0u, index);
+      uint input_stride = metadata.values[9u + parameter];
+      uvec2 product = uvec2(0u, 0x3ff00000u); // binary64 one
+      for (uint k = 0u; k < length; ++k) {
+        product = scan_multiply(product, floatBitsToUint(lhs[address + k * input_stride]));
+        out_data[index + k * output_stride] = uintBitsToFloat(scan_snapshot(product));
+      }
+    }
+    return;
+  }
+#endif
   uint lhs_offset = logical_offset(0u, index);
   uint rhs_offset = logical_offset(20u, index);
   uint output_offset = logical_offset(40u, index);
@@ -311,7 +574,8 @@ void main() {
   uint input_offset = logical_offset(0u, index);
   uint output_offset = logical_offset(40u, index);
 #ifdef POINTWISE_BOOL_OUTPUT
-  out_data[output_offset] = uint8_t(lhs[input_offset] != params.scalar);
+  out_data[output_offset] = uint8_t(params.operation == 37u
+      ? lhs[input_offset] == params.scalar : lhs[input_offset] != params.scalar);
 #else
   if (params.operation == 0u) {
     out_data[output_offset] = alpha_add(lhs[input_offset], params.scalar, params.alpha);
@@ -334,6 +598,7 @@ void main() {
       uint(input_data[input_offset] == input_data[input_offset] && abs(input_data[input_offset]) <= 3.402823466e+38));
 #else
   out_data[output_offset] = apply_unary(input_data[input_offset]);
+#endif
 #endif
 #endif
 }

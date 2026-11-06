@@ -185,11 +185,11 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
     const bool rhs_wrapped_number = rhs.device().is_cpu() && rhs.dim() == 0 &&
                                     rhs.unsafeGetTensorImpl()->is_wrapped_number();
     if (!lhs_wrapped_number && !rhs_wrapped_number) {
-        const bool broadcast_mul =
-            operation == PointwiseOperation::Mul &&
+        const bool broadcast_f32 =
+            (operation == PointwiseOperation::Mul || operation == PointwiseOperation::Div) &&
             lhs.scalar_type() == at::kFloat && rhs.scalar_type() == at::kFloat;
-        validate(lhs, rhs, alpha, operation, operation_name, broadcast_mul);
-        const at::DimVector output_sizes = broadcast_mul
+        validate(lhs, rhs, alpha, operation, operation_name, broadcast_f32);
+        const at::DimVector output_sizes = broadcast_f32
             ? at::infer_size_dimvector(lhs.sizes(), rhs.sizes())
             : at::DimVector(lhs.sizes());
         TORCH_CHECK(output_sizes.size() <= 8, "Vulkan ", operation_name,
@@ -290,6 +290,8 @@ at::Tensor add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
 }
 
 at::Tensor div_tensor(const at::Tensor &lhs, const at::Tensor &rhs) {
+    if (rhs.device().type() == c10::DeviceType::PrivateUse1)
+        return pointwise_tensor_operands(lhs, rhs, 1, PointwiseOperation::Div, "div");
     TORCH_CHECK(rhs.device().is_cpu() && rhs.dim() == 0,
                 "Vulkan div supports only a Python scalar denominator");
     return pointwise_tensor_scalar(lhs, rhs.item(), PointwiseOperation::Div, false,

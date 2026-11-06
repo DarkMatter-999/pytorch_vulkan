@@ -33,6 +33,14 @@ class VulkanLabelAllocationGuard {
     VulkanLabelAllocationGuard(const VulkanLabelAllocationGuard &) = delete;
 };
 
+// Only reduction-produced scalar counts; never validated NLL targets/indices.
+class VulkanCountAllocationGuard {
+  public:
+    VulkanCountAllocationGuard();
+    ~VulkanCountAllocationGuard();
+    VulkanCountAllocationGuard(const VulkanCountAllocationGuard &) = delete;
+};
+
 // These accessors borrow objects owned by the DataPtr.  The DataPtr must remain
 // alive for the duration of every use of either returned object.
 void validate_allocation(const at::DataPtr &data, VkDeviceSize required_bytes,
@@ -44,6 +52,9 @@ const VulkanPlatform &allocation_platform(const at::DataPtr &data);
 // Metadata-only lookup, including zero-byte allocations with no platform.
 VulkanRuntimeLifecycle* allocation_runtime(const at::DataPtr &data);
 bool is_validated_label_allocation(const at::DataPtr &data);
+bool is_produced_count_allocation(const at::DataPtr &data);
+// Includes zero-byte coordinate results; never authorizes NLL targets.
+bool is_produced_index_allocation(const at::DataPtr &data);
 void mark_validated_label_allocation(const at::DataPtr &data);
 
 } // namespace pytorch_vulkan

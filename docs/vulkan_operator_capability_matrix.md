@@ -5,6 +5,60 @@ separates **metadata construction** from **consuming-operator execution**: a
 successful view operation guarantees valid metadata and storage range, not
 universal operator support.
 
+## Reduction expansion: implemented, pending capability promotion (2026-11-06)
+
+**No new published support entries or roadmap promotions.** The checked-in
+`vulkan_capabilities.json` remains the previous published artifact (207 entries:
+123 supported, 76 deferred, 8 rejected). Current runtime qualification is separate:
+94 additive `reductions-expansion.*` records in `vulkan_coverage.json`, the
+unpublished `REDUCTION_QUALIFICATION_CASES` registry in `vulkan_conformance.py`,
+and `test_vulkan_reduction_qualification.py` plus the focused family suites.
+These records do not authorize unchecked manifest generation. All 738 previous
+coverage members are unchanged. Source-pin validation currently blocks generation
+at `g1.dot.rank1.forward: source identity differs from current fixture/source`;
+validation independently rejects the historical `g2` add.cpp source pin. Historical
+captures were not refreshed and validators were not relaxed.
+
+Reference: PyTorch 2.4.0+cpu, revision
+`e4ee3be4063b7c430974252fdf7db42273388d86`. Vulkan execution evidence is tiny,
+CPU-seeded **RADV Renoir iGPU only**. No scalability, stress or performance claim.
+
+| Exact runtime route (pending promotion) | Qualified slice and limits |
+| --- | --- |
+| `aten::max.default`, `aten::min.default` | F32, validated positive-stride/non-overlapping offset inputs, ranks 0–8 (each rank captured); fresh scalar, empty input rejects. Stock generated first reverse with ties/NaN masks and nonunit seeds; no custom global derivative. Existing formatter Double routing preserved. |
+| `aten::prod.default` | F32 default/explicit F32, ranks 0–8 (each captured), scalar independent copy, empty identity 1, offset/noncontiguous input. Generated `ProdBackward0`, zero-safe first reverse and requested first-gradient graphs, including one/multiple zeros. No general higher-order/transform claim. |
+| `aten::prod.out` | Stock **CompositeExplicitAutograd**, no direct Vulkan registration. Uses functional product plus resize/copy; supplied output identity, bounded F32 output layouts/resizing and qualified safe aliases. Python `torch.prod(x, out=...)` has no global binding in this version: exact global overload is `torch.ops.aten.prod.out`. Grad-enabled composite can succeed forward with a differentiable result, then raise its upstream NotImplemented derivative error at backward; not an immediate blanket out rejection. |
+| `aten::prod.Dimname_out` | Stock **CompositeImplicitAutograd** resolves names to existing `prod.int_out`; no direct named registration. CPU-named→Vulkan transfer, keepdim/wildcards/name propagation, conflict/missing-name and named-resize rejection. Integer/named out uses upstream immediate autograd checks (input or destination requiring grad), unlike global out. no_grad cases are separately qualified. |
+| `aten::prod.dim_Dimname` | Exact stock allocating named composite, not fictitious `aten::prod.Dimname`; named and integer allocating forward preserve reduction names. This is not broad named-autograd qualification. |
+| Helper leaves | F32 `isnan`; F32 scalar/broadcast Tensor equality and Scalar-out equality; Bool global `sum.default` produces a **real Long scalar**; F32 division by device Long scalar and bounded F32 Tensor broadcasting; F32 `masked_fill_.Tensor` with broadcast Bool mask/device scalar fill. These do not claim general Bool/Long arithmetic. Captured helper primary ranks are 0,1,2,8, not an inferred complete rank envelope. |
+| `aten::nonzero.default` | Bool/F32 validated inputs, stable logical coordinates in genuine Long output, separate index provenance (not labels/counts). Dynamic sizing explicitly copies one 8-byte count to CPU after synchronization; no CPU tensor mathematics. Scalar/empty/offset/transpose/rank8 tests are separate. |
+| `aten::cumprod.default`, `aten::flip.default` | F32 bounded scans/reverse copies; scalar/empty/strided fixtures. Cumprod uses software binary64 running state for pinned-CPU range recovery, without requiring shaderFloat64/Int64. Nontrivial scan backward remains blocked at `aten::any.all_out`. |
+
+**Numerics.** Extrema propagate NaN and use infinity identities. Signed-zero ties
+use **second operand wins in the fixed local/tree order**, not last logical
+element and not universal CPU sign-bit parity; both signs count equally backward.
+NaN payload/sign parity is unclaimed. Global product follows the pinned CPU
+**AVX2 F32 reduction order** with gradual-underflow F32 state, not the wider
+cumprod accumulator; cross-ISA/parallel-CPU bit parity is unclaimed.
+
+**Synchronization/AD/aliases.** Ordinary extrema backward reads one produced Bool
+NaN-control scalar; nonscalar product backward uses nonzero sizing metadata even
+without zeros. New captures record actual primary/secondary dtype/rank operands,
+device copies and explicit control/sizing transfers, with zero CPU fallbacks;
+generic conformance no-transfer assertions are unchanged. Bool scalar control and
+nonzero reject active private training recording before unsafe readback. The
+broader preexisting F32/Double presentation staging/recording issue is not fixed.
+Zero-product second reverse preserves the first-gradient graph but then explicitly
+blocks at `any.all_out`; no blanket higher-order, forward AD/JVP, vmap or transform
+support. Integer/named out rejects unsafe exact/partial/internal aliases and
+future-resize overlap before work; future dense destinations intersecting a gapped
+input's bounding span are conservatively unqualified. CPU-accepted incidental
+alias corruption is not emulated. Global-out safe exact aliases use its stock
+functional temporary. No arbitrary named, alias or dtype-promotion claim.
+
+The original published rows below retain their historical envelopes; they are
+not evidence that pending runtime expansions have passed publication gates.
+
 The machine-readable contract is `docs/vulkan_capabilities.json`. Its unique
 schema entries mirror the supported and deferred inventories below; constrained
 negative cases remain rejection boundaries of their supported schema rather
@@ -16,7 +70,7 @@ than duplicate schema entries.
 | `aten::mean` | F32 | F32 | strided, non-overlapping input; rank within the Vulkan limit; selected dimensions, `keepdim`, contiguous F32 `out=` | first-order | empty input produces a Vulkan-resident NaN result for `mean` |
 | `aten::argmax` | F32 | I64 | strided, non-overlapping input; optional dimension, `keepdim`, contiguous zero-offset I64 `out=` | not differentiable | explicitly rejected |
 | `aten::amax.out` / `aten::amin.out` | F32 | F32 | strided, non-overlapping input; rank ≤ 8; selected dimensions, `keepdim`, contiguous F32 `out=` | first-order reverse mode | empty reduced dimensions rejected |
-| `aten::prod.int_out` | F32 | F32 | strided, non-overlapping input; rank ≤ 8; selected dimension, `keepdim`, contiguous F32 `out=` | first-order reverse mode | empty reduced dimensions produce one |
+| `aten::prod.int_out` | F32 | F32 | historical published contiguous-out envelope; pending runtime resize/stride/name contracts are described above | generated out checks reject grad-enabled differentiable operands; allocating dimension product has separate first reverse | empty reduced dimensions produce one |
 | `aten::_softmax.out` / `aten::_log_softmax.out` | F32 | F32 | strided, non-overlapping input; rank ≤ 8; one non-empty dimension; `half_to_float=False`, contiguous F32 `out=` | first-order reverse mode | empty reduced dimensions rejected |
 | `aten::_softmax_backward_data.out` / `aten::_log_softmax_backward_data.out` | F32 | F32 | contiguous F32 grad/output tensors; rank ≤ 8; one supported dimension | first-order backward kernel | unsupported higher-order forms rejected |
 | public `F.mse_loss` / `nn.MSELoss`, numerical `aten::mse_loss` / `aten::mse_loss_backward` leaves | F32 | F32 | Finite scalar and rank-2 bases, reductions `none`, `sum`, `mean`; public unequal-shape broadcast and expanded upstream through stock composition. Numerical leaves require matching logical operand shapes and materialize supported readable layouts on device. | Generated input-only, target-only and both first reverses with connected history; selected second reverse at input, target and upstream with independent CPU FD | empty `sum` is zero, empty `mean` is named NaN, empty `none` is empty; no arbitrary higher/forward/transform/out claim |

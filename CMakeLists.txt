@@ -378,6 +378,8 @@ if(BUILD_PYTHON_EXTENSION)
            src/vulkan/operators/linear.h src/vulkan/operators/convolution.cpp
            src/vulkan/operators/convolution.h src/vulkan/operators/pooling.cpp
               src/vulkan/operators/pooling.h src/vulkan/operators/comparison.cpp
+              src/vulkan/operators/reduction_support.cpp src/vulkan/operators/reduction_support.h
+              src/vulkan/operators/scan.cpp src/vulkan/operators/scan.h
               src/vulkan/operators/interpolation.cpp src/vulkan/operators/interpolation.h
               src/vulkan/operators/nll_loss.cpp src/vulkan/operators/nll_loss.h
                src/vulkan/operators/comparison.h src/vulkan/operators/optimizer.h
@@ -624,6 +626,8 @@ if(BUILD_PYTHON_EXTENSION)
                     src/vulkan/operators/unary.cpp src/vulkan/operators/autograd.cpp
                      src/vulkan/operators/view.cpp src/vulkan/operators/reduction.cpp
                       src/vulkan/operators/indexing.cpp src/vulkan/operators/comparison.cpp
+                      src/vulkan/operators/reduction_support.cpp
+                      src/vulkan/operators/scan.cpp
                        src/vulkan/operators/linear.cpp src/vulkan/operators/convolution.cpp
                         src/vulkan/operators/f32_to_double.cpp
                         src/vulkan/operators/formatter_double.cpp

@@ -245,6 +245,12 @@ ENTRY_ORDER = (
     'aten::is_pinned.default',
 )
 
+# Include deliberate pending declarations, without adding them to supported
+# stock-composite routes or changing any historical validation gate.
+from tools.vulkan_capability_declarations import REDUCTION_PENDING_PUBLICATION
+ENTRY_ORDER += tuple(schema for schema in REDUCTION_PENDING_PUBLICATION if schema not in ENTRY_ORDER)
+
+
 def _case_index() -> dict[str, dict[str, object]]:
     """Schema -> the declaration fields its supported cases contribute."""
     from vulkan_conformance import ALL_CASES

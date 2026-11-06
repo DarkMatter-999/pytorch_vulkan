@@ -20,7 +20,9 @@ def test_shared_pointwise_modules_need_no_optional_arithmetic_capabilities():
     root = pathlib.Path(__file__).resolve().parents[2]
     header = (root / "src/vulkan/shaders/generated/pointwise_spv.h").read_text()
     modules = re.findall(r"uint32_t (\w+)\[\] = \{(.*?)\};", header, re.S)
-    assert len(modules) == 10
+    assert len(modules) == 13
+    assert 'kMaskedFillCode' in {name for name, _ in modules}
+    assert {'kBoolCountCode', 'kDivLongCode'} <= {name for name, _ in modules}
     for name, body in modules:
         words = [int(word, 16) for word in re.findall(r"0x([0-9a-f]+)U", body)]
         index = 5

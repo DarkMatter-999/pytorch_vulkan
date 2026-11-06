@@ -185,7 +185,7 @@ def test_prod_empty_reduced_dimension_matches_cpu(vulkan_backend):
     )
 
 
-@pytest.mark.parametrize("operation", [torch.amax, torch.amin, torch.prod])
+@pytest.mark.parametrize("operation", [torch.amax, torch.amin])
 def test_extended_reduction_out_requires_contiguous_expected_float32_output(
     vulkan_backend, operation
 ):
@@ -193,6 +193,17 @@ def test_extended_reduction_out_requires_contiguous_expected_float32_output(
     out = torch.empty((3, 2), dtype=torch.float32, device=vulkan_backend).t()
     with pytest.raises(RuntimeError, match="contiguous|shape|metadata|out"):
         operation(input, dim=2, out=out)
+
+
+def test_prod_out_preserves_transposed_output(vulkan_backend):
+    cpu = torch.arange(1., 25.).reshape(2, 3, 4)
+    expected = torch.empty((3, 2)).t()
+    actual = torch.empty((3, 2), device=vulkan_backend).t()
+    assert torch.prod(cpu, dim=2, out=expected) is expected
+    assert torch.prod(cpu.to(vulkan_backend), dim=2, out=actual) is actual
+    pytorch_vulkan._C.synchronize()
+    assert actual.stride() == expected.stride()
+    torch.testing.assert_close(actual.cpu(), expected)
 
 
 @pytest.mark.parametrize("logarithmic", [False, True])

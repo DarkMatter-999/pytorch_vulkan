@@ -192,6 +192,10 @@ def test_supported_case_matches_cpu_and_stays_vulkan(vulkan_backend, case):
             # materializes that target exactly once before shader dispatch.
             expected_copies = 1 if REQUIRED_CASES[case.name]["kind"] == "broadcast" else 0
             assert pytorch_vulkan._C.vulkan_copy_count() == expected_copies
+        elif case.declaration_id == "aten::prod.int_out":
+            # Qualified strided/offset out delivery reduces into fresh dense
+            # storage and copies once to the supplied destination on device.
+            assert pytorch_vulkan._C.vulkan_copy_count() == 1
         elif case.declaration_id in {
             "aten::nll_loss_forward.output", "aten::nll_loss_backward.grad_input"
         }:

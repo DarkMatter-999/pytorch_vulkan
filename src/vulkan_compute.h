@@ -85,9 +85,23 @@ class VulkanCompute final {
     void fill_alias(VkBuffer input, const VulkanTensorLayout &input_layout,
                     VkBuffer output, const VulkanTensorLayout &output_layout,
                     float scalar) const;
+    void reduction_masked_fill(VkBuffer mask, const VulkanTensorLayout &mask_layout,
+                               VkBuffer value, const VulkanTensorLayout &value_layout,
+                               VkBuffer output, const VulkanTensorLayout &output_layout) const;
+    void reduction_bool_count(VkBuffer input, const VulkanTensorLayout &input_layout,
+                               VkBuffer output, const VulkanTensorLayout &output_layout) const;
+    void scan_copy(VkBuffer input, const VulkanTensorLayout &input_layout,
+                   VkBuffer output, const VulkanTensorLayout &output_layout,
+                   uint32_t parameter, bool reverse) const;
+    void nonzero(VkBuffer input, const VulkanTensorLayout &input_layout,
+                 VkBuffer output, const VulkanTensorLayout &output_layout,
+                 bool coordinates) const;
+    void reduction_div_long(VkBuffer input, const VulkanTensorLayout &input_layout,
+                            VkBuffer divisor, const VulkanTensorLayout &divisor_layout,
+                            VkBuffer output, const VulkanTensorLayout &output_layout) const;
     void comparison_scalar(VkBuffer input, const VulkanTensorLayout &input_layout,
                            VkBuffer output, const VulkanTensorLayout &output_layout,
-                           float scalar) const;
+                           float scalar, bool equal = false) const;
     void comparison_tensor(VkBuffer lhs, const VulkanTensorLayout &lhs_layout,
                            VkBuffer rhs, const VulkanTensorLayout &rhs_layout,
                            VkBuffer output, const VulkanTensorLayout &output_layout,
@@ -386,10 +400,10 @@ class VulkanCompute final {
     std::unique_ptr<DescriptorArena> descriptor_arena_;
     VkQueue queue_ = VK_NULL_HANDLE;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout descriptor_set_layouts_[10]{};
-    VkPipelineLayout pipeline_layouts_[10]{};
-    VkShaderModule shader_modules_[10]{};
-    VkPipeline pipelines_[10]{};
+    VkDescriptorSetLayout descriptor_set_layouts_[11]{};
+    VkPipelineLayout pipeline_layouts_[11]{};
+    VkShaderModule shader_modules_[11]{};
+    VkPipeline pipelines_[11]{};
     VkDescriptorSetLayout compound_descriptor_layouts_[2]{};
     VkPipelineLayout compound_pipeline_layouts_[2]{};
     VkShaderModule compound_shader_modules_[2]{};

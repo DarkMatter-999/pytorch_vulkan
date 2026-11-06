@@ -421,6 +421,18 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
             vulkan_pointwise_shader::kUnaryCodeSize,
             vulkan_pointwise_shader::kUnaryCode};
+        const VkShaderModuleCreateInfo masked_fill_shader{
+            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
+            vulkan_pointwise_shader::kMaskedFillCodeSize,
+            vulkan_pointwise_shader::kMaskedFillCode};
+        const VkShaderModuleCreateInfo bool_count_shader{
+            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
+            vulkan_pointwise_shader::kBoolCountCodeSize,
+            vulkan_pointwise_shader::kBoolCountCode};
+        const VkShaderModuleCreateInfo div_long_shader{
+            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
+            vulkan_pointwise_shader::kDivLongCodeSize,
+            vulkan_pointwise_shader::kDivLongCode};
         const VkShaderModuleCreateInfo bool_tensor_tensor_shader{
             VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
             vulkan_pointwise_shader::kBoolTensorTensorCodeSize,
@@ -477,7 +489,11 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         create_mode(2, "pointwise_scalar_tensor", tensor_tensor_bindings, 4,
                     scalar_tensor_shader);
         create_mode(3, "pointwise_unary", tensor_tensor_bindings, 4, unary_shader);
+        create_mode(10, "pointwise_div_long", tensor_tensor_bindings, 4, div_long_shader);
         if (platform.supports_bool_pointwise()) {
+            create_mode(9, "pointwise_bool_count", tensor_tensor_bindings, 4, bool_count_shader);
+            create_mode(8, "pointwise_masked_fill", tensor_tensor_bindings, 4,
+                        masked_fill_shader);
             create_mode(4, "pointwise_bool_tensor_tensor", tensor_tensor_bindings, 4,
                         bool_tensor_tensor_shader);
             create_mode(5, "pointwise_bool_output_tensor_scalar",
@@ -522,7 +538,10 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         create_pipeline(1, "pointwise_tensor_scalar", tensor_scalar_shader);
         create_pipeline(2, "pointwise_scalar_tensor", scalar_tensor_shader);
         create_pipeline(3, "pointwise_unary", unary_shader);
+        create_pipeline(10, "pointwise_div_long", div_long_shader);
         if (platform.supports_bool_pointwise()) {
+            create_pipeline(9, "pointwise_bool_count", bool_count_shader);
+            create_pipeline(8, "pointwise_masked_fill", masked_fill_shader);
             create_pipeline(4, "pointwise_bool_tensor_tensor",
                             bool_tensor_tensor_shader);
             create_pipeline(5, "pointwise_bool_output_tensor_scalar",
@@ -1084,8 +1103,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         gemm_pipeline_layout_ = VK_NULL_HANDLE;
         rnn_pipeline_layout_ = VK_NULL_HANDLE;
         platform_.pipeline_cache().destroy_all();
-        for (uint32_t mode = 0; mode < 8; ++mode)
-            shader_modules_[mode] = VK_NULL_HANDLE;
+        for (auto &module : shader_modules_)
+            module = VK_NULL_HANDLE;
         compound_shader_modules_[0] = VK_NULL_HANDLE;
         compound_shader_modules_[1] = VK_NULL_HANDLE;
         reduction_shader_ = VK_NULL_HANDLE;
@@ -1350,8 +1369,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, rnn_pipeline_, nullptr);
     if (cat_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, cat_pipeline_, nullptr);
-    for (uint32_t mode = 0; mode < 8; ++mode)
-        shader_modules_[mode] = VK_NULL_HANDLE;
+    for (auto &module : shader_modules_)
+        module = VK_NULL_HANDLE;
     compound_shader_modules_[0] = VK_NULL_HANDLE;
     compound_shader_modules_[1] = VK_NULL_HANDLE;
     reduction_shader_ = VK_NULL_HANDLE;
@@ -1611,13 +1630,54 @@ void VulkanCompute::fill_alias(VkBuffer input, const VulkanTensorLayout &input_l
              scalar, 11, true, false);
 }
 
+void VulkanCompute::reduction_masked_fill(
+    VkBuffer mask, const VulkanTensorLayout &mask_layout, VkBuffer value,
+    const VulkanTensorLayout &value_layout, VkBuffer output,
+    const VulkanTensorLayout &output_layout) const {
+    // Operation 30 uses the mixed Bool/F32/F32 storage shader, not arithmetic.
+    dispatch(0, mask, &mask_layout, value, &value_layout, output, output_layout,
+             0.0F, 30, false, false);
+}
+
+void VulkanCompute::reduction_bool_count(
+    VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer output,
+    const VulkanTensorLayout &output_layout) const {
+    dispatch(0, input, &input_layout, input, &input_layout, output, output_layout,
+             0.0F, 31, false, false);
+}
+
+void VulkanCompute::reduction_div_long(
+    VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer divisor,
+    const VulkanTensorLayout &divisor_layout, VkBuffer output,
+    const VulkanTensorLayout &output_layout) const {
+    dispatch(0, input, &input_layout, divisor, &divisor_layout, output, output_layout,
+             0.0F, 32, false, false);
+}
+
+void VulkanCompute::scan_copy(VkBuffer input, const VulkanTensorLayout &input_layout,
+                              VkBuffer output, const VulkanTensorLayout &output_layout,
+                              uint32_t parameter, bool reverse) const {
+    // Reuse F32 metadata/descriptors and their lifecycle/barriers. Parameter is
+    // an axis <=7 or an eight-bit flip mask, exactly representable as float.
+    dispatch(0, input, &input_layout, input, &input_layout, output, output_layout,
+             static_cast<float>(parameter), reverse ? 36 : 35, false, false);
+}
+
+void VulkanCompute::nonzero(VkBuffer input, const VulkanTensorLayout &input_layout,
+                             VkBuffer output, const VulkanTensorLayout &output_layout,
+                             bool coordinates) const {
+    dispatch(0, input, &input_layout, input, &input_layout, output, output_layout,
+             static_cast<float>(input_layout.element_bytes), coordinates ? 34 : 33,
+             false, false);
+}
+
 void VulkanCompute::comparison_scalar(VkBuffer input,
                                       const VulkanTensorLayout &input_layout,
                                       VkBuffer output,
                                       const VulkanTensorLayout &output_layout,
-                                      float scalar) const {
+                                      float scalar, bool equal) const {
     dispatch(1, input, &input_layout, VK_NULL_HANDLE, nullptr, output, output_layout,
-             scalar, 8, false, false, true);
+             scalar, equal ? 37 : 8, false, false, true);
 }
 
 void VulkanCompute::comparison_tensor(
@@ -3457,7 +3517,12 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         (mode != 0 && ((lhs == VK_NULL_HANDLE) == (rhs == VK_NULL_HANDLE)))) {
         throw std::invalid_argument("Vulkan compute pointwise requires valid buffers");
     }
-    if ((bool_dtype || bool_output) && !platform_.supports_bool_pointwise()) {
+    const bool masked_fill = operation == 30;
+    // Count and ordered nonzero share the byte-input/Long-output pipeline and
+    // input-sized metadata, unlike ordinary shape-preserving pointwise math.
+    const bool nonzero = operation == 33 || operation == 34;
+    const bool bool_count = operation == 31 || nonzero;
+    if ((bool_dtype || bool_output || masked_fill || bool_count) && !platform_.supports_bool_pointwise()) {
         throw std::invalid_argument("Vulkan compute bool pointwise is unavailable");
     }
     if (exact_alias && ((mode == 0 && output != lhs && output != rhs) ||
@@ -3466,11 +3531,11 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         throw std::invalid_argument(
             "Vulkan compute exact alias does not match an input buffer");
     }
-    const uint64_t element_count = static_cast<uint64_t>(output_layout.numel);
+    const uint64_t element_count = static_cast<uint64_t>(bool_count ? lhs_layout->numel : output_layout.numel);
     if (element_count > std::numeric_limits<uint32_t>::max() ||
         output_layout.rank > static_cast<int64_t>(kMaxPointwiseRank) ||
-        (lhs_layout && lhs_layout->numel != output_layout.numel) ||
-        (rhs_layout && rhs_layout->numel != output_layout.numel))
+        (!bool_count && lhs_layout && lhs_layout->numel != output_layout.numel) ||
+        (!bool_count && rhs_layout && rhs_layout->numel != output_layout.numel))
         throw std::invalid_argument(
             "Vulkan compute pointwise has invalid layout metadata");
     PointwiseMetadata metadata{};
@@ -3491,8 +3556,8 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
     write_metadata(2, output_layout);
     const std::size_t element_bytes = bool_dtype ? sizeof(bool) : sizeof(float);
     const VkDeviceSize output_bytes =
-        element_count * (bool_output ? sizeof(bool) : element_bytes);
-    const VkDeviceSize input_bytes = element_count * element_bytes;
+        bool_count ? static_cast<VkDeviceSize>(output_layout.numel) * sizeof(int64_t) : element_count * (bool_output ? sizeof(bool) : element_bytes);
+    const VkDeviceSize input_bytes = bool_count ? lhs_layout->allocation_bytes : element_count * element_bytes;
     if (!input_bytes || !output_bytes || output_bytes > max_storage_buffer_range_ ||
         (lhs_layout && lhs_layout->allocation_bytes > max_storage_buffer_range_) ||
         (rhs_layout && rhs_layout->allocation_bytes > max_storage_buffer_range_) ||
@@ -3500,7 +3565,7 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         throw std::invalid_argument(
             "Vulkan compute pointwise has an invalid byte range");
     const uint32_t elements = static_cast<uint32_t>(element_count);
-    const uint32_t groups = (elements + kWorkgroupSize - 1) / kWorkgroupSize;
+    const uint32_t groups = bool_count ? 1U : (elements - 1) / kWorkgroupSize + 1;
     if (groups > max_compute_workgroup_count_x_)
         throw std::invalid_argument("Vulkan compute pointwise exceeds workgroup limit");
 
@@ -3528,7 +3593,7 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
             platform_, sizeof(metadata),
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         metadata_holder->write(&metadata, sizeof(metadata));
-        const uint32_t pipeline_mode = bool_output
+        const uint32_t pipeline_mode = bool_count ? 9U : operation == 32 ? 10U : masked_fill ? 8U : bool_output
                                            ? (mode == 0 ? 7U : (mode == 1 ? 5U : 6U))
                                            : mode + (bool_dtype ? 4 : 0);
         const uint32_t descriptor_count = 4;

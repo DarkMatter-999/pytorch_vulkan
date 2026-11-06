@@ -149,6 +149,19 @@ def load_operator_cases(root: Path) -> dict:
         entries.append(
             {"schema": schema, "family": _family(schema), "status": status, "reason": reason}
         )
+    # Runtime-qualified reductions cannot be promoted while historical source
+    # pins reject generation. Keep these exact declared registrations visible
+    # but non-comparable; neither invent benchmark adapters nor accept arbitrary
+    # undeclared registrations as benchmarkable.
+    from tools.vulkan_capability_declarations import REDUCTION_PENDING_PUBLICATION
+    published = {entry['schema'] for entry in entries}
+    source, _ = _source_registration_inventory(root)
+    for schema in sorted((set(REDUCTION_PENDING_PUBLICATION) & source) - published):
+        entries.append({
+            'schema': schema, 'family': _family(schema),
+            'status': 'non_comparable',
+            'reason': 'runtime qualification pending capability promotion; no benchmark adapter',
+        })
     for schema in sorted(_custom_registration_inventory(root)):
         if schema not in {entry["schema"] for entry in entries}:
             measurable = schema in _CASE_SCHEMAS

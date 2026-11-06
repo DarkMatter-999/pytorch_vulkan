@@ -37,6 +37,8 @@ struct VulkanAllocation {
     std::shared_ptr<VulkanPlatform> platform;
     std::unique_ptr<VulkanBuffer> buffer;
     bool validated_label = false;
+    bool produced_count = false;
+    bool produced_index = false;
     bool counted = false;
 };
 
@@ -115,6 +117,7 @@ VulkanAllocator allocator;
 thread_local c10::optional<c10::Device> allocation_device_override;
 thread_local bool allow_index_output_allocation = false;
 thread_local bool allow_label_allocation = false;
+thread_local bool allow_count_allocation = false;
 
 struct AllocationDeviceOverrideGuard {
     const c10::optional<c10::Device> previous;
@@ -146,7 +149,7 @@ std::size_t vulkan_storage_bytes(c10::ScalarType dtype) {
 }
 
 VulkanIndexOutputAllocationGuard::VulkanIndexOutputAllocationGuard() {
-    TORCH_CHECK(!allow_index_output_allocation,
+    TORCH_CHECK(!allow_index_output_allocation && !allow_count_allocation && !allow_label_allocation,
                 "Vulkan index output allocation guard cannot be nested");
     allow_index_output_allocation = true;
 }
@@ -156,13 +159,23 @@ VulkanIndexOutputAllocationGuard::~VulkanIndexOutputAllocationGuard() {
 }
 
 VulkanLabelAllocationGuard::VulkanLabelAllocationGuard() {
-    TORCH_CHECK(!allow_label_allocation,
+    TORCH_CHECK(!allow_label_allocation && !allow_count_allocation && !allow_index_output_allocation,
                 "Vulkan label allocation guard cannot be nested");
     allow_label_allocation = true;
 }
 
 VulkanLabelAllocationGuard::~VulkanLabelAllocationGuard() {
     allow_label_allocation = false;
+}
+
+VulkanCountAllocationGuard::VulkanCountAllocationGuard() {
+    TORCH_CHECK(!allow_count_allocation && !allow_label_allocation &&
+                    !allow_index_output_allocation,
+                "Vulkan count allocation guard cannot overlap integer guards");
+    allow_count_allocation = true;
+}
+VulkanCountAllocationGuard::~VulkanCountAllocationGuard() {
+    allow_count_allocation = false;
 }
 
 void validate_allocation(const at::DataPtr &data, VkDeviceSize required_bytes,
@@ -223,6 +236,14 @@ bool is_validated_label_allocation(const at::DataPtr &data) {
     return allocation_core(data)->validated_label;
 }
 
+bool is_produced_count_allocation(const at::DataPtr &data) {
+    return is_vulkan_allocation(data) && allocation_core(data)->produced_count;
+}
+
+bool is_produced_index_allocation(const at::DataPtr &data) {
+    return is_vulkan_allocation(data) && allocation_core(data)->produced_index;
+}
+
 void mark_validated_label_allocation(const at::DataPtr &data) {
     TORCH_CHECK(is_vulkan_allocation(data),
                 "cannot mark a non-Vulkan allocation as a validated label");
@@ -232,6 +253,8 @@ void mark_validated_label_allocation(const at::DataPtr &data) {
 } // namespace pytorch_vulkan
 
 at::DataPtr VulkanAllocator::allocate(size_t nbytes) {
+    TORCH_CHECK(!allow_count_allocation || nbytes == sizeof(int64_t),
+                "Vulkan produced count allocation requires exactly eight bytes");
     const c10::Device device =
         allocation_device_override.value_or(pytorch_vulkan::current_device());
     const std::string context = allocation_context(device, nbytes);
@@ -247,6 +270,7 @@ at::DataPtr VulkanAllocator::allocate(size_t nbytes) {
     }
     if (nbytes == 0) {
         auto allocation = std::make_unique<VulkanAllocation>();
+        allocation->produced_index = allow_index_output_allocation;
         try {
             auto core = std::shared_ptr<VulkanAllocation>(allocation.release(), delete_allocation_core);
             auto *handle = new VulkanAllocationHandle{std::move(core)};
@@ -272,6 +296,8 @@ at::DataPtr VulkanAllocator::allocate(size_t nbytes) {
         allocation->platform->record_allocation_created();
         allocation->counted = true;
         allocation->validated_label = allow_label_allocation;
+        allocation->produced_count = allow_count_allocation;
+        allocation->produced_index = allow_index_output_allocation;
     } catch (const VulkanUnavailable &error) {
         throw VulkanUnavailable("Vulkan allocation failed (" + context +
                                 "): " + error.what());
@@ -309,10 +335,13 @@ at::Tensor vulkan_empty(c10::SymIntArrayRef size, c10::optional<at::ScalarType> 
     check_device(target);
     const auto allocation_dtype =
         dtype.value_or(c10::get_default_dtype_as_scalartype());
+    TORCH_CHECK(!allow_count_allocation ||
+                    (allocation_dtype == at::kLong && size.empty()),
+                "Vulkan produced count allocation requires a Long scalar");
     TORCH_CHECK((allocation_dtype == at::kLong &&
-                 (allow_index_output_allocation || allow_label_allocation)) ||
+                 (allow_index_output_allocation || allow_label_allocation || allow_count_allocation)) ||
                     allocation_dtype != at::kLong,
-                "Vulkan allocation dtype int64 is limited to indices and labels; "
+                "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
                 "supports only float32 and bool tensors, got Long");
     if (allocation_dtype != at::kLong)
         pytorch_vulkan::validate_vulkan_dtype(allocation_dtype, "allocation");
@@ -341,10 +370,12 @@ at::Tensor vulkan_empty_strided(c10::SymIntArrayRef size, c10::SymIntArrayRef st
     check_device(target);
     const auto allocation_dtype =
         dtype.value_or(c10::get_default_dtype_as_scalartype());
+    TORCH_CHECK(!allow_count_allocation,
+                "Vulkan produced count allocation does not allow empty_strided");
     TORCH_CHECK((allocation_dtype == at::kLong &&
                  (allow_index_output_allocation || allow_label_allocation)) ||
                     allocation_dtype != at::kLong,
-                "Vulkan allocation dtype int64 is limited to indices and labels; "
+                "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
                 "supports only float32 and bool tensors, got Long");
     if (allocation_dtype != at::kLong)
         pytorch_vulkan::validate_vulkan_dtype(allocation_dtype, "allocation");

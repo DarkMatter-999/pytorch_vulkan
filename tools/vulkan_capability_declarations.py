@@ -14,6 +14,40 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+# These routes have current runtime qualification, NOT published support.  The
+# immutable historical source-pin gates still apply to any future promotion.
+# In particular this is not an addition to STOCK_COMPOSITE_ROUTES, whose
+# supported-route validator must not be bypassed for pending declarations.
+REDUCTION_PENDING_PUBLICATION = {}
+for _schema, _signature, _dispatch, _leaves in (
+    ("aten::max.default", "aten::max(Tensor self) -> Tensor", "PrivateUse1", ["aten::isnan.default", "aten::eq.Tensor_out", "aten::sum.default", "aten::div.Tensor", "aten::masked_fill_.Tensor"]),
+    ("aten::min.default", "aten::min(Tensor self) -> Tensor", "PrivateUse1", ["aten::isnan.default", "aten::eq.Tensor_out", "aten::sum.default", "aten::div.Tensor", "aten::masked_fill_.Tensor"]),
+    ("aten::prod.default", "aten::prod(Tensor self, *, ScalarType? dtype=None) -> Tensor", "PrivateUse1", ["aten::eq.Scalar_out", "aten::nonzero.default", "aten::cumprod.default", "aten::flip.default"]),
+    ("aten::prod.out", "aten::prod.out(Tensor self, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)", "CompositeExplicitAutograd", ["aten::prod.default", "aten::resize_.default", "aten::copy_.default"]),
+    ("aten::prod.dim_Dimname", "aten::prod.dim_Dimname(Tensor self, str dim, bool keepdim=False, *, ScalarType? dtype=None) -> Tensor", "CompositeImplicitAutograd", ["aten::prod.dim_int"]),
+    ("aten::prod.Dimname_out", "aten::prod.Dimname_out(Tensor self, str dim, bool keepdim=False, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)", "CompositeImplicitAutograd", ["aten::prod.int_out"]),
+    ("aten::isnan.default", "aten::isnan(Tensor self) -> Tensor", "PrivateUse1", []),
+    ("aten::masked_fill_.Tensor", "aten::masked_fill_.Tensor(Tensor(a!) self, Tensor mask, Tensor value) -> Tensor(a!)", "PrivateUse1", []),
+    ("aten::nonzero.default", "aten::nonzero(Tensor self) -> Tensor", "PrivateUse1", []),
+    ("aten::cumprod.default", "aten::cumprod(Tensor self, int dim, *, ScalarType? dtype=None) -> Tensor", "PrivateUse1", []),
+    ("aten::flip.default", "aten::flip(Tensor self, int[] dims) -> Tensor", "PrivateUse1", []),
+):
+    REDUCTION_PENDING_PUBLICATION[_schema] = {
+        "schema_signature": _signature, "dispatch": _dispatch,
+        "reference": "PyTorch 2.4.0 e4ee3be4063b7c430974252fdf7db42273388d86",
+        "source": ("aten/src/ATen/native/ReduceOps.cpp" if "prod" in _schema
+                   else "aten/src/ATen/native/ReduceAllOps.cpp"),
+        "leaves": _leaves, "publication": "pending_source_pin_validation",
+    }
+for _schema, _source in {
+    "aten::isnan.default": "aten/src/ATen/native/TensorCompare.cpp::isnan",
+    "aten::masked_fill_.Tensor": "aten/src/ATen/native/TensorAdvancedIndexing.cpp::masked_fill_",
+    "aten::nonzero.default": "aten/src/ATen/native/TensorAdvancedIndexing.cpp::nonzero",
+    "aten::flip.default": "aten/src/ATen/native/TensorTransformations.cpp::flip",
+    "aten::prod.out": "aten/src/ATen/native/native_functions.yaml::prod.out",
+}.items():
+    REDUCTION_PENDING_PUBLICATION[_schema]["source"] = _source
+
 # Explicit PyTorch composite route qualified through its Vulkan leaves. This is
 # intentionally separate from the direct PrivateUse1 source inventory.
 STOCK_COMPOSITE_ROUTE_CONTRACT = {
@@ -7072,4 +7106,16 @@ DECLARATIONS["aten::div_.Scalar"] = deepcopy(DECLARATIONS["aten::mul_.Scalar"])
 DECLARATIONS["aten::div_.Scalar"].update(
     autograd="not_applicable", ranks={"min": 0, "max": 2})
 
-__all__ = ["DECLARATIONS"]
+# Deliberately declare new exact schemas as deferred until checked generation
+# can publish. Do not turn runtime-only evidence into unchecked supported rows.
+for _schema in REDUCTION_PENDING_PUBLICATION:
+    if _schema not in DECLARATIONS:
+        DECLARATIONS[_schema] = deepcopy(DECLARATIONS["aten::max.default"])
+        if _schema == "aten::isnan.default":
+            DECLARATIONS[_schema]["dtypes"]["outputs"] = ["bool"]
+        elif _schema == "aten::nonzero.default":
+            DECLARATIONS[_schema]["dtypes"] = {"inputs": ["bool", "float32"], "outputs": ["int64"]}
+        elif _schema == "aten::masked_fill_.Tensor":
+            DECLARATIONS[_schema]["dtypes"]["inputs"] = ["float32", "bool"]
+
+__all__ = ["DECLARATIONS", "REDUCTION_PENDING_PUBLICATION"]

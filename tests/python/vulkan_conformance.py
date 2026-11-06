@@ -104,7 +104,8 @@ def record_coverage(
         from mse_capability_evidence import capture_mse_case
         _COVERAGE[case.name] = capture_mse_case(case.name)
         return
-    schema = _MANIFEST_CASES[case.name][0]
+    schema = (case.declaration_id if case.name.startswith("reductions-expansion.")
+              else _MANIFEST_CASES[case.name][0])
     def walk(value, path):
         if isinstance(value, torch.Tensor):
             return [(value, path)]
@@ -6607,3 +6608,164 @@ def _mse_autograd_conformance_cases():
 ALL_CASES += _mse_autograd_conformance_cases()
 MANIFEST_CASE_NAMES = frozenset(_MANIFEST_CASES)
 SUPPORTED_CASES = tuple(case for case in ALL_CASES if case.supported)
+
+
+def _reduction_qualification_cases():
+    """Unpublished runtime registry: never included in ALL_CASES/manifest claims."""
+    cases = []
+
+    def add(label, schema, operation, tensors, *, backward=False, setup=None):
+        def inputs(*, requires_grad=False):
+            return tuple(t.clone().requires_grad_(requires_grad and t.is_floating_point()) for t in tensors)
+        cases.append(ConformanceCase(
+            name="reductions-expansion." + label, family="reductions-expansion",
+            declaration_id=schema, operation=operation, cpu_reference=operation,
+            input_factory=inputs, setup_inputs=setup, check_gradients=backward))
+
+    for name, op in (("max", torch.max), ("min", torch.min), ("prod", torch.prod)):
+        for rank in range(9):
+            shape = () if rank == 0 else (2,) + (1,) * (rank - 1)
+            x = torch.tensor(2.) if not rank else torch.tensor([2., 3.]).reshape(shape)
+            add(f"{name}.rank{rank}", f"aten::{name}.default", op, (x,))
+        for label, x in (("scalar", torch.tensor(2.)), ("ties", torch.tensor([[2., 2.], [2., 2.]])),
+                         ("nozero", torch.tensor([2., -3., 4.])),
+                         ("onezero", torch.tensor([2., 0., -3.])),
+                         ("multizero", torch.tensor([[0., 2.], [0., -3.]]))):
+            add(f"{name}.backward.{label}", f"aten::{name}.default", op, (x,), backward=True)
+        if name == "prod":
+            add("prod.empty", "aten::prod.default", op, (torch.empty(0),), backward=True)
+            for label, value in (("nozero", [2., -3., 4.]), ("onezero", [2., 0., -3.]),
+                                 ("multizero", [0., 2., 0.])):
+                add(f"prod.graph.{label}", "aten::prod.default", op,
+                    (torch.tensor(value),), backward=True)
+        else:
+            add(f"{name}.backward.nan", f"aten::{name}.default", op,
+                (torch.tensor([float('nan'), 1., float('nan')]),), backward=True)
+
+    for rank in (0, 1, 2, 8):
+        shape = () if rank == 0 else (2,) + (1,) * (rank - 1)
+        x = torch.tensor(2.) if not rank else torch.tensor([2., 0.]).reshape(shape)
+        mask = x == 0
+        add(f"isnan.rank{rank}", "aten::isnan.default", torch.isnan, (x,))
+        add(f"count.rank{rank}", "aten::sum.default", torch.sum, (mask,))
+        for dtype, value in (("bool", mask), ("float32", x)):
+            add(f"nonzero.{dtype}.rank{rank}", "aten::nonzero.default", torch.nonzero, (value,))
+        add(f"eq.rank{rank}", "aten::eq.Tensor_out", lambda a, b: torch.eq(a, b, out=torch.empty_like(a, dtype=torch.bool)), (x, torch.tensor(0.)))
+        add(f"eq-scalar.rank{rank}", "aten::eq.Scalar_out", lambda a: torch.eq(a, 0., out=torch.empty_like(a, dtype=torch.bool)), (x,))
+        add(f"divide-count.rank{rank}", "aten::div.Tensor", torch.div, (x, torch.tensor(2, dtype=torch.long)))
+        add(f"masked-fill.rank{rank}", "aten::masked_fill_.Tensor", lambda a, b, c: a.masked_fill_(b, c), (x, mask, torch.tensor(3.)))
+        add(f"flip.rank{rank}", "aten::flip.default", lambda a: torch.flip(a, [] if not a.ndim else [0]), (x,))
+        add(f"cumprod.rank{rank}", "aten::cumprod.default", lambda a: torch.cumprod(a, 0), (x,))
+
+    def out_global(x, out):
+        result = torch.ops.aten.prod.out(x, out=out)
+        assert result is out
+        return result
+
+    for rank in (0, 1, 2, 8):
+        x = torch.tensor(2.) if not rank else torch.tensor([2., 3.]).reshape((2,) + (1,) * (rank - 1))
+        add(f"prod-out.rank{rank}", "aten::prod.out", out_global, (x, torch.empty(0)))
+
+    def named_setup(inputs, device):
+        # Transfer CPU-named tensors through the ordinary API, not a private
+        # wrapper. Names are metadata and are retained on outputs/readback.
+        return tuple(t.refine_names('row', 'column') if i == 0 else t for i, t in enumerate(inputs))
+
+    def named(x):
+        result = torch.prod(x, 'column')
+        assert result.names == ('row',)
+        return result
+
+    def named_out(x, out):
+        result = torch.prod(x, 'column', out=out)
+        assert result is out and result.names == ('row',)
+        return result
+
+    x = torch.tensor([[2., 3.], [4., 5.]])
+    add("prod-named", "aten::prod.dim_Dimname", named, (x,), setup=named_setup)
+    add("prod-named-out", "aten::prod.Dimname_out", named_out, (x, torch.empty(0)), setup=named_setup)
+    return tuple(cases)
+
+
+REDUCTION_QUALIFICATION_CASES = _reduction_qualification_cases()
+
+
+def run_reduction_qualification_case(case: ConformanceCase, device="vk:0"):
+    """Strict control-only readback accounting without changing generic gates."""
+    if not COVERAGE_RECORDING:
+        raise RuntimeError("reduction qualification requires coverage_recording()")
+    if case not in REDUCTION_QUALIFICATION_CASES:
+        raise ValueError("not a pending reduction qualification case")
+    cpu = case.inputs()
+    if case.setup_inputs:
+        cpu = case.setup_inputs(cpu, "cpu")
+    # Unlike the legacy general harness all scalar tensor operands are real
+    # device tensors, including Long divisors and F32 fill values.
+    inputs = tuple(t.detach().to(device).requires_grad_(t.requires_grad) for t in cpu)
+    # Snapshot BEFORE out= resize/in-place work. Post-operation metadata cannot
+    # witness the rank/shape of a supplied empty destination at call entry.
+    operand_geometry = [
+        {"role": "primary_input" if i == 0 else "operand",
+         "dtype": str(t.dtype).removeprefix("torch."), "rank": t.ndim,
+         "shape": list(t.shape), "stride": list(t.stride()),
+         "storage_offset": t.storage_offset(), "names": list(t.names)}
+        for i, t in enumerate(inputs)
+    ]
+    expected = case.cpu_reference(*cpu)
+    cpu_grad = None
+    if case.check_gradients:
+        cpu_grad = torch.autograd.grad(expected, cpu[0], torch.tensor(2.),
+                                       create_graph=".graph." in case.name)[0]
+    seed = torch.tensor(2.).to(device)
+    pytorch_vulkan._C.synchronize()
+    pytorch_vulkan._C.reset_execution_counters()
+    result = case.operation(*inputs)
+    gradient = (torch.autograd.grad(result, inputs[0], seed,
+                                   create_graph=".graph." in case.name)[0]
+                if case.check_gradients else None)
+    pytorch_vulkan._C.synchronize()
+    dispatches, copies, transfers, fallbacks = pytorch_vulkan._C.execution_counter_snapshot()
+    # Each nonempty nonzero sizes its output using exactly one 8-byte Long
+    # count copy. Each ordinary extrema backward reads one Bool NaN control.
+    sizing = int(case.declaration_id == "aten::nonzero.default" and inputs[0].numel() > 0)
+    boolean = int(case.check_gradients and case.declaration_id in {"aten::max.default", "aten::min.default"})
+    if case.check_gradients and case.declaration_id == "aten::prod.default" and inputs[0].ndim > 0 and inputs[0].numel() > 0:
+        sizing = 1
+    assert transfers == sizing + boolean, (case.name, transfers, sizing, boolean)
+    assert fallbacks == 0, (case.name, fallbacks)
+    for tensor in (result, gradient):
+        if tensor is not None:
+            assert tensor.device == torch.device(device)
+    assert result.dtype == expected.dtype and result.shape == expected.shape
+    assert result.names == expected.names
+    torch.testing.assert_close(result.rename(None).cpu(), expected.rename(None), equal_nan=True)
+    if gradient is not None:
+        torch.testing.assert_close(gradient.cpu(), cpu_grad, equal_nan=True)
+        assert gradient.requires_grad == cpu_grad.requires_grad
+    mark_executed(case.name)
+    record_coverage(case, inputs, result, gradients=gradient is not None, parity=True)
+    _COVERAGE[case.name].update({
+        "publication": "pending_source_pin_validation",
+        "operand_geometry_before": operand_geometry,
+        "operands": [{k: item[k] for k in ("role", "dtype", "rank")} for item in operand_geometry],
+        "input_dtypes": sorted({item["dtype"] for item in operand_geometry}),
+        "input_ranks": sorted({item["rank"] for item in operand_geometry}),
+        "input_shapes": sorted({"x".join(map(str, item["shape"]))
+                                for item in operand_geometry if item["rank"]}),
+        "execution": {"compute_dispatches": dispatches, "vulkan_copies": copies,
+                      "explicit_transfers": transfers, "fallbacks": fallbacks},
+        "control_readback": {"bool_scalars": boolean, "sizing_long_scalars": sizing,
+                             "sizing_bytes": sizing * 8, "bool_bytes": boolean,
+                             "synchronized_before_read": True},
+        "output_names": list(result.names),
+    })
+    if ".graph." in case.name:
+        assert gradient.requires_grad and gradient.grad_fn is not None
+        _COVERAGE[case.name]["first_gradient_graph_preserved"] = True
+    from tools.vulkan_capability_declarations import REDUCTION_PENDING_PUBLICATION
+    route = REDUCTION_PENDING_PUBLICATION.get(case.declaration_id)
+    if route and route["dispatch"].startswith("Composite"):
+        assert not torch._C._dispatch_has_kernel_for_dispatch_key(case.declaration_id, "PrivateUse1")
+        assert torch._C._dispatch_has_kernel_for_dispatch_key(case.declaration_id, route["dispatch"])
+        _COVERAGE[case.name]["stock_composite_route"] = dict(route)
+    return result

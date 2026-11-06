@@ -20,6 +20,20 @@ This file lists **every dispatcher schema and overload** in the project's suppor
 
 ## Status summary
 
+**2026-11-06 runtime qualification, publication blocked:** global F32 extrema,
+global product and stock global/named product-out routes plus their Bool/real-Long
+helpers have current tiny Renoir-only qualification, not manifest promotion.
+See [implemented, pending capability promotion](vulkan_operator_capability_matrix.md#reduction-expansion-implemented-pending-capability-promotion-2026-11-06)
+for exact schemas, numerical policy, autograd timing, aliases and readbacks.
+All 738 historical coverage records and the published manifest are preserved;
+94 new records are explicitly marked pending source-pin validation. Generation
+fails at the historical vector source identity and validation at the historical
+general-matmul source identity. No unchecked manifest was emitted. The table's
+status categories/counts below still describe the **published** inventory, not
+these pending expansions (including rows still called Deferred/Unreviewed).
+Recounted live rows: 3563; published manifest: 207 (123 supported, 76 deferred,
+8 rejected); actual promotions in this expansion: **0**.
+
 | Status | Rows |
 |---|---:|
 | Supported (scoped) | 78 |
