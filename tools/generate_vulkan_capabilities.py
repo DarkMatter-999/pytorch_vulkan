@@ -356,11 +356,14 @@ def _build_manifest() -> dict:
 
 
 def load_coverage_record() -> dict[str, dict]:
-    return json.loads(COVERAGE_RECORD.read_text())
+    """Eligible current evidence from the epoch; generation fails closed without one."""
+    return load_coverage_evidence(ROOT)
 
 
 def build_manifest() -> dict:
-    return build_coverage_manifest(load_coverage_record())
+    manifest = build_coverage_manifest(load_coverage_record())
+    _attach_evidence_basis(manifest)
+    return manifest
 
 
 def _witnesses_by_schema(coverage: dict[str, dict]) -> dict[str, dict[str, list]]:
@@ -463,6 +466,27 @@ def build_coverage_manifest(coverage: dict[str, dict]) -> dict:
     return manifest
 
 
+def _attach_evidence_basis(manifest: dict) -> None:
+    """Cite the eligible current epoch per entry; modes come only from each entry's own basis."""
+    from tools import vulkan_epoch
+    from tools.vulkan_evidence_common import file_sha
+    from tools.vulkan_evidence_ledger import LEDGER
+
+    epoch = vulkan_epoch.load_epoch(ROOT)
+    if epoch is None:
+        raise ValueError("no current qualification epoch exists; generation fails closed")
+    manifest["evidence_epoch"] = {
+        "epoch_id": epoch["epoch_id"], "environment": epoch["environment"],
+        "ledger_sha256": file_sha(ROOT / LEDGER),
+        "build_receipt_digest": epoch["build_receipt"]["digest"],
+        "modes": sorted(epoch["modes"]),
+    }
+    for entry in manifest["entries"]:
+        cases = entry["witnesses"].get("cases", [])
+        if cases:
+            entry["evidence_basis"], entry["evidence_modes"] = vulkan_epoch.evidence_basis(ROOT, cases)
+
+
 def render(manifest: dict) -> str:
     return json.dumps(manifest, indent=2, sort_keys=True) + "\n"
 
@@ -511,7 +535,7 @@ def _roadmap_schemas() -> set[str]:
     validate_stock_composite_routes(
         STOCK_COMPOSITE_ROUTES,
         _build_manifest()["entries"],
-        load_coverage_evidence(ROOT),
+        load_coverage_evidence(ROOT, legacy=True),
         registrations,
         rejected,
     )

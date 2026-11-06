@@ -40,7 +40,9 @@ def test_pending_runtime_registrations_are_not_benchmark_promotions():
     for schema in ('aten::prod.default', 'aten::isnan.default', 'aten::nonzero.default',
                    'aten::masked_fill_.Tensor', 'aten::cumprod.default', 'aten::flip.default'):
         assert catalog[schema]['status'] == 'non_comparable'
-        assert 'pending' in catalog[schema]['reason']
+        # Once the registration is published as a deferred entry the catalog reports its
+        # deferred contract; before publication it reports the pending-promotion reason.
+        assert 'pending' in catalog[schema]['reason'] or 'deferred' in catalog[schema]['reason']
 
 
 def test_new_qualification_requires_recording():

@@ -49,7 +49,7 @@ REQUIRED_ENTRY_KEYS = frozenset(
     }
 )
 STATUSES = frozenset({"supported", "rejected", "deferred"})
-ENTRY_KEYS = REQUIRED_ENTRY_KEYS
+ENTRY_KEYS = REQUIRED_ENTRY_KEYS | {"evidence_basis", "evidence_modes"}
 KNOWN_DTYPES = frozenset({"float16", "float32", "float64", "int64", "bool"})
 KNOWN_LAYOUTS = frozenset(
     {"strided", "contiguous", "transposed-contiguous", "non-overlapping", "zero-offset"}
@@ -123,7 +123,23 @@ def schema_exists(schema: str) -> bool:
         return False
 
 
-def load_coverage_evidence(root: Path) -> dict[str, Any]:
+def load_coverage_evidence(root: Path, *, legacy: bool = False) -> dict[str, Any]:
+    """Current evidence for publication.
+
+    When a qualification epoch exists it is the only source: historical records
+    (docs/vulkan_coverage.json) are authenticated by the ledger and can never be
+    cited as current. Publication (the default) FAILS CLOSED without an epoch.
+    ``legacy=True`` is an explicit opt-in for synthetic fixture roots and
+    pre-epoch tooling; it is never used by the publication CLIs.
+    """
+    from tools import vulkan_epoch
+
+    try:
+        current = vulkan_epoch.current_coverage(root, required=not legacy)
+    except vulkan_epoch.EpochError as error:
+        raise ValueError(f"current evidence is not eligible: {error}") from error
+    if current is not None:
+        return current
     try:
         coverage = json.loads((root / "docs/vulkan_coverage.json").read_text())
     except (OSError, json.JSONDecodeError) as error:
@@ -1378,7 +1394,7 @@ def _source_registration_inventory(root: Path) -> tuple[set[str], set[str]]:
     }
 
 
-def validate_manifest_data(data: dict[str, Any], root: Path) -> None:
+def validate_manifest_data(data: dict[str, Any], root: Path, *, legacy_evidence: bool = False) -> None:
     if data.get("version") != 1:
         raise ValueError("version: expected 1")
     entries = data.get("entries")
@@ -1390,7 +1406,7 @@ def validate_manifest_data(data: dict[str, Any], root: Path) -> None:
     def coverage_evidence() -> dict[str, Any]:
         nonlocal coverage_cache
         if coverage_cache is None:
-            coverage_cache = load_coverage_evidence(root)
+            coverage_cache = load_coverage_evidence(root, legacy=legacy_evidence)
         return coverage_cache
 
     schemas: set[str] = set()
@@ -1696,7 +1712,11 @@ def validate_manifest_data(data: dict[str, Any], root: Path) -> None:
         from mse_capability_evidence import validate_mse_evidence, validate_mse_manifest_bindings
         validate_mse_evidence(coverage, root, require_complete=True)
         validate_mse_manifest_bindings(entries, coverage)
-        sync_mse = json.loads((root / "docs/vulkan_mse_sync_coverage.json").read_text())
+        from tools import vulkan_epoch
+
+        sync_mse = vulkan_epoch.sync_records(root, "mse", required=not legacy_evidence)
+        if sync_mse is None:
+            sync_mse = json.loads((root / "docs/vulkan_mse_sync_coverage.json").read_text())
         validate_mse_evidence(sync_mse, root, require_complete=True)
         for name, record in sync_mse.items():
             if name.startswith("mse-ad.") and record["mse_autograd_evidence"]["runtime_identity"]["execution_mode"] != "sync":
@@ -1728,6 +1748,7 @@ def validate_manifest_data(data: dict[str, Any], root: Path) -> None:
             expected_witnesses["reverse_second_order_cases"] = reverse
         if entry.get("witnesses") != expected_witnesses:
             raise ValueError("aten::cat.default manifest witnesses differ from validated TensorList records")
+    validate_evidence_basis(data, entries, root, legacy=legacy_evidence)
     composite = set(STOCK_COMPOSITE_ROUTES)
     if composite & source:
         raise ValueError(f"stock-composite schemas have duplicate direct registrations: {sorted(composite & source)}")
@@ -1746,6 +1767,44 @@ def validate_manifest_data(data: dict[str, Any], root: Path) -> None:
         raise ValueError("manifest supported schemas drift from source registrations")
     if not composite <= supported:
         raise ValueError(f"manifest omits declared stock-composite routes: {sorted(composite - supported)}")
+
+
+def validate_evidence_basis(data: dict[str, Any], entries: list[dict[str, Any]], root: Path,
+                            legacy: bool = False) -> None:
+    """Per-entry evidence basis must cite only eligible current-epoch records.
+
+    Reported modes derive solely from an entry's own basis (the modes common to all
+    its cited cases), never from other families' bundles in the same environment.
+    """
+    from tools import vulkan_epoch
+    from tools.vulkan_evidence_common import file_sha
+    from tools.vulkan_evidence_ledger import LEDGER
+
+    epoch = vulkan_epoch.load_epoch(root)
+    if epoch is None:
+        if not legacy:
+            raise ValueError("no current qualification epoch exists; publication fails closed")
+        if "evidence_epoch" in data or any("evidence_basis" in e or "evidence_modes" in e for e in entries):
+            raise ValueError("manifest cites an evidence epoch that does not exist")
+        return
+    expected_epoch = {"epoch_id": epoch["epoch_id"], "environment": epoch["environment"],
+                      "ledger_sha256": file_sha(root / LEDGER),
+                      "build_receipt_digest": epoch["build_receipt"]["digest"],
+                      "modes": sorted(epoch["modes"])}
+    if data.get("evidence_epoch") != expected_epoch:
+        raise ValueError("manifest evidence_epoch does not match the current qualification epoch")
+    for entry in entries:
+        cases = entry["witnesses"].get("cases", []) if isinstance(entry.get("witnesses"), dict) else []
+        if not cases:
+            if "evidence_basis" in entry or "evidence_modes" in entry:
+                raise ValueError(f"{entry['schema']}: evidence basis without witness cases")
+            continue
+        try:
+            basis, modes = vulkan_epoch.evidence_basis(root, cases)
+        except vulkan_epoch.EpochError as error:
+            raise ValueError(f"{entry['schema']}: {error}") from error
+        if entry.get("evidence_basis") != basis or entry.get("evidence_modes") != modes:
+            raise ValueError(f"{entry['schema']}: evidence basis/modes differ from the eligible epoch records")
 
 
 def validate(root: Path) -> None:

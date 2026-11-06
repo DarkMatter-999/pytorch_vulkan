@@ -9,9 +9,18 @@ from mse_capability_evidence import validate_mse_evidence, REQUIRED_CASES
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _current_coverage():
+    """Eligible current-epoch coverage; historical records are lineage and cannot be current."""
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from tools import vulkan_epoch
+
+    return vulkan_epoch.current_coverage(ROOT)
+
+
 @pytest.fixture(scope="module")
 def coverage():
-    return json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    return _current_coverage()
 
 
 def test_complete(coverage):

@@ -18,6 +18,17 @@ from tools.vulkan_capability_declarations import DECLARATIONS
 
 ROOT = Path(__file__).parents[2]
 
+# Tests that validate synthetic fixture roots pass legacy_evidence=True: publication itself
+# (the default) fails closed without a current epoch, covered in test_vulkan_epoch_lifecycle.py.
+
+
+def _current_coverage():
+    """Eligible current-epoch coverage; historical records are lineage and cannot be current."""
+    from tools import vulkan_epoch
+
+    return vulkan_epoch.current_coverage(ROOT)
+
+
 
 def test_convolution_autograd_manifest_claims_only_source_required_cases():
     import vulkan_conformance as vc
@@ -123,7 +134,7 @@ def test_matrix_graph_autograd_rejects_reference_contract_mutations(
 ):
     import vulkan_conformance as vc
 
-    coverage = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    coverage = _current_coverage()
     record = copy.deepcopy(coverage[case_name])
     results = record["graph_autograd"]["derivative_results"]
     if mutation.startswith("first_detached"):
@@ -177,7 +188,7 @@ def test_addmm_graph_validator_rejects_malformed_counter_fields_in_both_phases(
 ):
     import vulkan_conformance as vc
 
-    coverage = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    coverage = _current_coverage()
     record = copy.deepcopy(coverage["matrix.graph.addmm.generated"])
     counters = record["graph_autograd"]["execution"][phase]
     if mutation == "missing_field":
@@ -197,11 +208,11 @@ def test_addmm_graph_validator_rejects_malformed_counter_fields_in_both_phases(
 def test_overrideable_backward_source_owned_case_cannot_be_jointly_deleted(monkeypatch):
     from tools import generate_vulkan_capabilities as generator
 
-    coverage = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    coverage = _current_coverage()
     name = "convolution.backward-overrideable.bias-present.mask-111"
     del coverage[name]
     manifest = copy.deepcopy(load_manifest(ROOT / "docs/vulkan_capabilities.json"))
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="overrideable backward requires"):
         validate_manifest_data(manifest, ROOT)
 
@@ -367,7 +378,7 @@ def test_graph_autograd_rejects_currently_accepted_source_contract_violations(mu
     fixture_name = "convolution.graph.grouped.ggI-ggW-ggb"
     if mutation == "undefined_bias_trainable":
         fixture_name = "convolution.graph.depthwise.selected-third"
-        fixture = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())[fixture_name]
+        fixture = _current_coverage()[fixture_name]
     else:
         fixture = _valid_grouped_combined_coverage_fixture()
     graph = fixture["graph_autograd"]
@@ -428,7 +439,7 @@ def test_graph_autograd_source_forbids_cpu_rejected_t_selected_next_direction():
 
 def test_graph_autograd_manifest_validation_rejects_joint_record_and_link_deletion(monkeypatch):
     import vulkan_conformance as vc
-    coverage = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    coverage = _current_coverage()
     for name in vc.GRAPH_AUTOGRAD_REQUIRED_CASES:
         coverage.pop(name)
     manifest = copy.deepcopy(load_manifest(ROOT / "docs/vulkan_capabilities.json"))
@@ -444,7 +455,7 @@ def test_graph_autograd_manifest_validation_rejects_joint_record_and_link_deleti
                                               if name not in vc.GRAPH_AUTOGRAD_REQUIRED_CASES]
                 if not entry["witnesses"][field]:
                     del entry["witnesses"][field]
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="reverse_first_order_graph_cases"):
         validate_manifest_data(manifest, ROOT)
 
@@ -453,7 +464,7 @@ def test_generator_and_validator_require_graph_witnesses_from_source_inventory(m
     import vulkan_conformance as vc
     from tools import generate_vulkan_capabilities as generator
 
-    coverage = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    coverage = _current_coverage()
     manifest = copy.deepcopy(load_manifest(ROOT / "docs/vulkan_capabilities.json"))
     for name in vc.GRAPH_AUTOGRAD_REQUIRED_CASES:
         coverage.pop(name)
@@ -472,7 +483,7 @@ def test_generator_and_validator_require_graph_witnesses_from_source_inventory(m
 
     with pytest.raises(ValueError, match="required graph autograd witness"):
         generator.build_coverage_manifest(coverage)
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="reverse_first_order_graph_cases"):
         validate_manifest_data(manifest, ROOT)
 
@@ -535,7 +546,7 @@ def _make_transposed_manifest_factory():
         if baseline is None:
             coverage = _complete_convolution_fixture()
             with pytest.MonkeyPatch.context() as patch:
-                patch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+                patch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
                 data = generator.build_coverage_manifest(coverage)
             baseline = copy.deepcopy((data, coverage))
         data, coverage = baseline
@@ -551,7 +562,7 @@ def transposed_manifest_factory():
 
 def _transposed_manifest_fixture(monkeypatch, factory):
     data, coverage = factory()
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     return data, coverage
 
 
@@ -584,6 +595,10 @@ def test_transposed_manifest_factory_does_not_share_source_monkeypatches(monkeyp
         patch.setattr(generator, "build_coverage_manifest", lambda coverage: {"source": "patched"})
         patched = _make_transposed_manifest_factory()
         assert patched()[0] == {"source": "patched"}
+    # Synthetic fixture manifests do not cite a real epoch; evidence-basis enforcement
+    # is covered separately in test_vulkan_epoch_lifecycle.py.
+    monkeypatch.setattr(__import__("tools.validate_vulkan_capabilities", fromlist=["x"]),
+                        "validate_evidence_basis", lambda *args, **kwargs: None)
     fresh = _make_transposed_manifest_factory()
     data, coverage = _transposed_manifest_fixture(monkeypatch, fresh)
     assert "entries" in data
@@ -602,6 +617,10 @@ def _rewrite_transposed_mask(record):
 
 
 def test_manifest_accepts_complete_transposed_convolution_runtime_fixture(monkeypatch, transposed_manifest_factory):
+    # Synthetic fixture manifests do not cite a real epoch; evidence-basis enforcement
+    # is covered separately in test_vulkan_epoch_lifecycle.py.
+    monkeypatch.setattr(__import__("tools.validate_vulkan_capabilities", fromlist=["x"]),
+                        "validate_evidence_basis", lambda *args, **kwargs: None)
     data, _ = _transposed_manifest_fixture(monkeypatch, transposed_manifest_factory)
     validate_manifest_data(data, ROOT)
 
@@ -805,7 +824,7 @@ def test_manifest_rejects_unproven_reverse_case_links(tmp_path, monkeypatch, met
         lambda _source: ({"aten::abs.default"}, set()),
     )
     with pytest.raises(ValueError, match="lacks matching executed reverse evidence"):
-        validate_manifest_data(data, tmp_path)
+        validate_manifest_data(data, tmp_path, legacy_evidence=True)
 
 
 def test_manifest_rejects_shape_token_naming_a_phantom_constraint():
@@ -875,12 +894,12 @@ def test_manifest_accepts_aliasing_inplace_with_same_storage_alias(tmp_path, mon
     )
     monkeypatch.setattr(capability_validator, "STOCK_COMPOSITE_ROUTES", {})
 
-    validate_manifest_data(data, tmp_path)
+    validate_manifest_data(data, tmp_path, legacy_evidence=True)
 
 
 def test_manifest_validation_does_not_require_capability_matrix(tmp_path, monkeypatch):
     monkeypatch.setattr(capability_validator, "STOCK_COMPOSITE_ROUTES", {})
-    validate_manifest_data({"version": 1, "entries": []}, tmp_path)
+    validate_manifest_data({"version": 1, "entries": []}, tmp_path, legacy_evidence=True)
 
 
 def test_manifest_case_references_are_typed_and_unique():
@@ -965,7 +984,7 @@ def test_stock_linear_composite_route_is_source_owned_and_finite():
 
 def _stock_route_inputs():
     manifest = load_manifest(ROOT / "docs/vulkan_capabilities.json")
-    coverage = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    coverage = _current_coverage()
     source, rejected = _source_registration_inventory(ROOT / "src")
     return manifest["entries"], coverage, source, rejected
 
@@ -1051,7 +1070,7 @@ def test_stock_linear_route_requires_durable_measured_case_records():
 
 
 def _linear_route_coverage():
-    return json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    return _current_coverage()
 
 
 def test_stock_linear_records_are_durable_and_self_contained():

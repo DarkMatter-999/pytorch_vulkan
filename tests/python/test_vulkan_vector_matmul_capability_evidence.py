@@ -15,8 +15,17 @@ ROOT = Path(__file__).parents[2]
 COVERAGE = ROOT / "docs/vulkan_coverage.json"
 
 
+def _current_coverage():
+    """Eligible current-epoch coverage; historical records are lineage and cannot be current."""
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from tools import vulkan_epoch
+
+    return vulkan_epoch.current_coverage(ROOT)
+
+
 def _coverage():
-    return json.loads(COVERAGE.read_text())
+    return _current_coverage()
 
 
 def test_vector_matmul_source_owned_evidence_is_complete_and_current():

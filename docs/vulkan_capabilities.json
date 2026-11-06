@@ -16,6 +16,32 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "attention.bmm.forward_backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        },
+        {
+          "cases": [
+            "matrix.graph.bmm.generated"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async",
+            "sync"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -94,6 +120,22 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "aten._adaptive_avg_pool2d.global",
+            "aten._adaptive_avg_pool2d.global.strided"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -168,6 +210,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "aten._adaptive_avg_pool2d.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -233,6 +290,21 @@
         ]
       },
       "empty": "zero_size_noop",
+      "evidence_basis": [
+        {
+          "cases": [
+            "transfer.copy_from.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_copy",
       "inplace": "not_applicable",
       "layouts": [
@@ -298,6 +370,23 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.log-softmax.default",
+            "reduction.log-softmax.default.rank1",
+            "reduction.log-softmax.default.wide"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -379,6 +468,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.log-softmax.dim"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -444,6 +548,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.log-softmax.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -509,6 +628,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "view.reshape-alias.metadata"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "metadata_only",
       "inplace": "not_applicable",
       "layouts": [
@@ -574,6 +708,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.softmax.default"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -639,6 +788,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.softmax.dim"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -704,6 +868,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.softmax.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -769,6 +948,21 @@
         ]
       },
       "empty": "zero_size_noop",
+      "evidence_basis": [
+        {
+          "cases": [
+            "transfer.to_copy.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_copy",
       "inplace": "not_applicable",
       "layouts": [
@@ -834,6 +1028,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.abs.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -899,6 +1108,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "arithmetic.autograd.add-scalar",
+            "scalar.add.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -972,6 +1197,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.add.scalar.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1037,6 +1277,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "arithmetic.autograd.add-tensor",
+            "binary.add.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1122,6 +1378,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.add.tensor.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1187,6 +1458,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.add.inplace"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -1252,6 +1538,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.addcdiv.inplace"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -1317,6 +1618,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.addcmul.inplace"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -1382,6 +1698,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "addmm.forward",
+            "matrix.graph.addmm.generated"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1466,6 +1798,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "addmm.out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1532,6 +1879,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.amax.default"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1597,6 +1959,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.amax.dim"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1662,6 +2039,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.amin.default"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1727,6 +2119,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.amin.dim"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1792,6 +2199,23 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "indexing.argmax.dim",
+            "indexing.argmax.optional-dim.keepdim",
+            "indexing.argmax.strided"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -1867,6 +2291,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "view.as-strided.metadata"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "metadata_only",
       "inplace": "not_applicable",
       "layouts": [
@@ -1932,6 +2371,42 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "convolution.cnn.forward",
+            "convolution.forward",
+            "convolution.forward.bias-absent",
+            "convolution.forward.bias-present",
+            "convolution.forward.strided",
+            "convolution.general.forward",
+            "convolution.general.kernel-1x1",
+            "convolution.general.kernel-5x5",
+            "convolution.graph.depthwise.selected-third",
+            "convolution.graph.grouped.ggI-ggW-ggb",
+            "convolution.graph.grouped.selected-third",
+            "convolution.graph.transposed.second",
+            "convolution.groups.2.forward",
+            "convolution.groups.4.forward",
+            "convolution.groups.depthwise.forward",
+            "convolution.parameters.combined",
+            "convolution.parameters.dilation-2",
+            "convolution.parameters.output-padding.ignored",
+            "convolution.parameters.padding-0",
+            "convolution.parameters.stride-2",
+            "convolution.transposed.forward.bias-absent",
+            "convolution.transposed.forward.bias-present"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -2141,6 +2616,68 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "convolution.backward",
+            "convolution.backward.bias-absent.mask-000",
+            "convolution.backward.bias-absent.mask-001",
+            "convolution.backward.bias-absent.mask-010",
+            "convolution.backward.bias-absent.mask-011",
+            "convolution.backward.bias-absent.mask-100",
+            "convolution.backward.bias-absent.mask-101",
+            "convolution.backward.bias-absent.mask-110",
+            "convolution.backward.bias-absent.mask-111",
+            "convolution.backward.bias-present.mask-000",
+            "convolution.backward.bias-present.mask-001",
+            "convolution.backward.bias-present.mask-010",
+            "convolution.backward.bias-present.mask-011",
+            "convolution.backward.bias-present.mask-100",
+            "convolution.backward.bias-present.mask-101",
+            "convolution.backward.bias-present.mask-110",
+            "convolution.backward.bias-present.mask-111",
+            "convolution.backward.general.grad-bias",
+            "convolution.backward.general.grad-input",
+            "convolution.backward.kernel-1x1.grad-weight",
+            "convolution.groups.2.grad-bias",
+            "convolution.groups.2.grad-input",
+            "convolution.groups.2.grad-weight",
+            "convolution.groups.4.grad-bias",
+            "convolution.groups.4.grad-input",
+            "convolution.groups.4.grad-weight",
+            "convolution.groups.depthwise.grad-bias",
+            "convolution.groups.depthwise.grad-input",
+            "convolution.groups.depthwise.grad-weight",
+            "convolution.parameters.dilation-2.grad-bias",
+            "convolution.parameters.stride-2.grad-input",
+            "convolution.parameters.stride-2.grad-weight",
+            "convolution.transposed.backward.bias-absent.mask-000",
+            "convolution.transposed.backward.bias-absent.mask-001",
+            "convolution.transposed.backward.bias-absent.mask-010",
+            "convolution.transposed.backward.bias-absent.mask-011",
+            "convolution.transposed.backward.bias-absent.mask-100",
+            "convolution.transposed.backward.bias-absent.mask-101",
+            "convolution.transposed.backward.bias-absent.mask-110",
+            "convolution.transposed.backward.bias-absent.mask-111",
+            "convolution.transposed.backward.bias-present.mask-000",
+            "convolution.transposed.backward.bias-present.mask-001",
+            "convolution.transposed.backward.bias-present.mask-010",
+            "convolution.transposed.backward.bias-present.mask-011",
+            "convolution.transposed.backward.bias-present.mask-100",
+            "convolution.transposed.backward.bias-present.mask-101",
+            "convolution.transposed.backward.bias-present.mask-110",
+            "convolution.transposed.backward.bias-present.mask-111"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -2452,6 +2989,21 @@
         ]
       },
       "empty": "zero_size_noop",
+      "evidence_basis": [
+        {
+          "cases": [
+            "transfer.copy.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_copy",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -2517,6 +3069,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.div.scalar"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -2582,6 +3149,23 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "scalar-division.rank0",
+            "scalar-division.rank1",
+            "scalar-division.rank2"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -2668,6 +3252,21 @@
         ]
       },
       "empty": "zero_size_noop",
+      "evidence_basis": [
+        {
+          "cases": [
+            "transfer.empty.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_copy",
       "inplace": "not_applicable",
       "layouts": [
@@ -2733,6 +3332,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "transfer.empty_strided.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -2798,6 +3412,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.gelu.tanh.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -2863,6 +3492,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.gelu.tanh.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -2928,6 +3572,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.lerp.out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -2993,6 +3652,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.lerp.inplace"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -3058,6 +3732,116 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "linear.attention.3d",
+            "linear.forward",
+            "linear.forward.strided"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        },
+        {
+          "cases": [
+            "linear.rank1.contiguous.bias-absent.frozen-weight",
+            "linear.rank1.contiguous.bias-absent.no-grad",
+            "linear.rank1.contiguous.bias-absent.trainable",
+            "linear.rank1.contiguous.bias-present.frozen-weight",
+            "linear.rank1.contiguous.bias-present.no-grad",
+            "linear.rank1.contiguous.bias-present.trainable",
+            "linear.rank2.contiguous.bias-absent.frozen-weight",
+            "linear.rank2.contiguous.bias-absent.no-grad",
+            "linear.rank2.contiguous.bias-absent.trainable",
+            "linear.rank2.contiguous.bias-present.frozen-weight",
+            "linear.rank2.contiguous.bias-present.no-grad",
+            "linear.rank2.contiguous.bias-present.trainable",
+            "linear.rank3.contiguous.bias-absent.frozen-weight",
+            "linear.rank3.contiguous.bias-absent.no-grad",
+            "linear.rank3.contiguous.bias-absent.trainable",
+            "linear.rank3.contiguous.bias-present.frozen-weight",
+            "linear.rank3.contiguous.bias-present.no-grad",
+            "linear.rank3.contiguous.bias-present.trainable",
+            "linear.rank3.offset-transposed.bias-absent.frozen-weight",
+            "linear.rank3.offset-transposed.bias-absent.no-grad",
+            "linear.rank3.offset-transposed.bias-absent.trainable",
+            "linear.rank3.offset-transposed.bias-present.frozen-weight",
+            "linear.rank3.offset-transposed.bias-present.no-grad",
+            "linear.rank3.offset-transposed.bias-present.trainable",
+            "linear.rank4.contiguous.bias-absent.frozen-weight",
+            "linear.rank4.contiguous.bias-absent.no-grad",
+            "linear.rank4.contiguous.bias-absent.trainable",
+            "linear.rank4.contiguous.bias-present.frozen-weight",
+            "linear.rank4.contiguous.bias-present.no-grad",
+            "linear.rank4.contiguous.bias-present.trainable",
+            "linear.rank4.offset-transposed.bias-absent.frozen-weight",
+            "linear.rank4.offset-transposed.bias-absent.no-grad",
+            "linear.rank4.offset-transposed.bias-absent.trainable",
+            "linear.rank4.offset-transposed.bias-present.frozen-weight",
+            "linear.rank4.offset-transposed.bias-present.no-grad",
+            "linear.rank4.offset-transposed.bias-present.trainable",
+            "linear.rank5.contiguous.bias-absent.frozen-weight",
+            "linear.rank5.contiguous.bias-absent.no-grad",
+            "linear.rank5.contiguous.bias-absent.trainable",
+            "linear.rank5.contiguous.bias-present.frozen-weight",
+            "linear.rank5.contiguous.bias-present.no-grad",
+            "linear.rank5.contiguous.bias-present.trainable",
+            "linear.rank5.offset-transposed.bias-absent.frozen-weight",
+            "linear.rank5.offset-transposed.bias-absent.no-grad",
+            "linear.rank5.offset-transposed.bias-absent.trainable",
+            "linear.rank5.offset-transposed.bias-present.frozen-weight",
+            "linear.rank5.offset-transposed.bias-present.no-grad",
+            "linear.rank5.offset-transposed.bias-present.trainable",
+            "linear.rank6.contiguous.bias-absent.frozen-weight",
+            "linear.rank6.contiguous.bias-absent.no-grad",
+            "linear.rank6.contiguous.bias-absent.trainable",
+            "linear.rank6.contiguous.bias-present.frozen-weight",
+            "linear.rank6.contiguous.bias-present.no-grad",
+            "linear.rank6.contiguous.bias-present.trainable",
+            "linear.rank6.offset-transposed.bias-absent.frozen-weight",
+            "linear.rank6.offset-transposed.bias-absent.no-grad",
+            "linear.rank6.offset-transposed.bias-absent.trainable",
+            "linear.rank6.offset-transposed.bias-present.frozen-weight",
+            "linear.rank6.offset-transposed.bias-present.no-grad",
+            "linear.rank6.offset-transposed.bias-present.trainable",
+            "linear.rank7.contiguous.bias-absent.frozen-weight",
+            "linear.rank7.contiguous.bias-absent.no-grad",
+            "linear.rank7.contiguous.bias-absent.trainable",
+            "linear.rank7.contiguous.bias-present.frozen-weight",
+            "linear.rank7.contiguous.bias-present.no-grad",
+            "linear.rank7.contiguous.bias-present.trainable",
+            "linear.rank7.offset-transposed.bias-absent.frozen-weight",
+            "linear.rank7.offset-transposed.bias-absent.no-grad",
+            "linear.rank7.offset-transposed.bias-absent.trainable",
+            "linear.rank7.offset-transposed.bias-present.frozen-weight",
+            "linear.rank7.offset-transposed.bias-present.no-grad",
+            "linear.rank7.offset-transposed.bias-present.trainable",
+            "linear.rank8.contiguous.bias-absent.frozen-weight",
+            "linear.rank8.contiguous.bias-absent.no-grad",
+            "linear.rank8.contiguous.bias-absent.trainable",
+            "linear.rank8.contiguous.bias-present.frozen-weight",
+            "linear.rank8.contiguous.bias-present.no-grad",
+            "linear.rank8.contiguous.bias-present.trainable",
+            "linear.rank8.offset-transposed.bias-absent.frozen-weight",
+            "linear.rank8.offset-transposed.bias-absent.no-grad",
+            "linear.rank8.offset-transposed.bias-absent.trainable",
+            "linear.rank8.offset-transposed.bias-present.frozen-weight",
+            "linear.rank8.offset-transposed.bias-present.no-grad",
+            "linear.rank8.offset-transposed.bias-present.trainable"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "stock_linear",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -3590,6 +4374,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "masked-select.bool-mask",
+            "masked-select.strided-value-view"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_copy_then_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -3667,6 +4467,23 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.mean.dim",
+            "reduction.mean.empty-dim",
+            "reduction.mean.optional-dim"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -3742,6 +4559,32 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "mm.forward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        },
+        {
+          "cases": [
+            "matrix.graph.mm.generated"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async",
+            "sync"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -3820,6 +4663,254 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "g1.matmul.mv.at",
+            "g1.matmul.mv.torch-matmul",
+            "g1.matmul.vm.at",
+            "g1.matmul.vm.torch-matmul",
+            "g1.matmul.vv.at",
+            "g1.matmul.vv.torch-matmul"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "g1",
+          "modes": [
+            "async"
+          ]
+        },
+        {
+          "cases": [
+            "g2.batch-matrix.a.grad-mode.@",
+            "g2.batch-matrix.a.grad-mode.matmul",
+            "g2.batch-matrix.b.grad-mode.@",
+            "g2.batch-matrix.b.grad-mode.matmul",
+            "g2.batch-matrix.both.grad-mode.@",
+            "g2.batch-matrix.both.grad-mode.matmul",
+            "g2.batch-matrix.both.no-grad.@",
+            "g2.batch-matrix.both.no-grad.matmul",
+            "g2.batch-matrix.none.grad-mode.@",
+            "g2.batch-matrix.none.grad-mode.matmul",
+            "g2.batch-vector.a.grad-mode.@",
+            "g2.batch-vector.a.grad-mode.matmul",
+            "g2.batch-vector.b.grad-mode.@",
+            "g2.batch-vector.b.grad-mode.matmul",
+            "g2.batch-vector.both.grad-mode.@",
+            "g2.batch-vector.both.grad-mode.matmul",
+            "g2.batch-vector.both.no-grad.@",
+            "g2.batch-vector.both.no-grad.matmul",
+            "g2.batch-vector.none.grad-mode.@",
+            "g2.batch-vector.none.grad-mode.matmul",
+            "g2.cross-broadcast.a.grad-mode.@",
+            "g2.cross-broadcast.a.grad-mode.matmul",
+            "g2.cross-broadcast.b.grad-mode.@",
+            "g2.cross-broadcast.b.grad-mode.matmul",
+            "g2.cross-broadcast.both.grad-mode.@",
+            "g2.cross-broadcast.both.grad-mode.matmul",
+            "g2.cross-broadcast.both.no-grad.@",
+            "g2.cross-broadcast.both.no-grad.matmul",
+            "g2.cross-broadcast.none.grad-mode.@",
+            "g2.cross-broadcast.none.grad-mode.matmul",
+            "g2.cross-transposed.both.grad-mode.@",
+            "g2.cross-transposed.both.grad-mode.matmul",
+            "g2.cross-transposed.both.no-grad.@",
+            "g2.cross-transposed.both.no-grad.matmul",
+            "g2.cross-transposed.none.grad-mode.@",
+            "g2.cross-transposed.none.grad-mode.matmul",
+            "g2.cross-zero.both.grad-mode.@",
+            "g2.cross-zero.both.grad-mode.matmul",
+            "g2.cross-zero.both.no-grad.@",
+            "g2.cross-zero.both.no-grad.matmul",
+            "g2.cross-zero.none.grad-mode.@",
+            "g2.cross-zero.none.grad-mode.matmul",
+            "g2.empty-K.both.grad-mode.@",
+            "g2.empty-K.both.grad-mode.matmul",
+            "g2.empty-K.both.no-grad.@",
+            "g2.empty-K.both.no-grad.matmul",
+            "g2.empty-K.none.grad-mode.@",
+            "g2.empty-K.none.grad-mode.matmul",
+            "g2.empty-M.both.grad-mode.@",
+            "g2.empty-M.both.grad-mode.matmul",
+            "g2.empty-M.both.no-grad.@",
+            "g2.empty-M.both.no-grad.matmul",
+            "g2.empty-M.none.grad-mode.@",
+            "g2.empty-M.none.grad-mode.matmul",
+            "g2.empty-N.both.grad-mode.@",
+            "g2.empty-N.both.grad-mode.matmul",
+            "g2.empty-N.both.no-grad.@",
+            "g2.empty-N.both.no-grad.matmul",
+            "g2.empty-N.none.grad-mode.@",
+            "g2.empty-N.none.grad-mode.matmul",
+            "g2.equal-batch.both.grad-mode.@",
+            "g2.equal-batch.both.grad-mode.matmul",
+            "g2.equal-batch.both.no-grad.@",
+            "g2.equal-batch.both.no-grad.matmul",
+            "g2.equal-batch.none.grad-mode.@",
+            "g2.equal-batch.none.grad-mode.matmul",
+            "g2.expanded.a.grad-mode.@",
+            "g2.expanded.a.grad-mode.matmul",
+            "g2.expanded.b.grad-mode.@",
+            "g2.expanded.b.grad-mode.matmul",
+            "g2.expanded.both.grad-mode.@",
+            "g2.expanded.both.grad-mode.matmul",
+            "g2.expanded.both.no-grad.@",
+            "g2.expanded.both.no-grad.matmul",
+            "g2.expanded.none.grad-mode.@",
+            "g2.expanded.none.grad-mode.matmul",
+            "g2.matrix-batch.a.grad-mode.@",
+            "g2.matrix-batch.a.grad-mode.matmul",
+            "g2.matrix-batch.b.grad-mode.@",
+            "g2.matrix-batch.b.grad-mode.matmul",
+            "g2.matrix-batch.both.grad-mode.@",
+            "g2.matrix-batch.both.grad-mode.matmul",
+            "g2.matrix-batch.both.no-grad.@",
+            "g2.matrix-batch.both.no-grad.matmul",
+            "g2.matrix-batch.none.grad-mode.@",
+            "g2.matrix-batch.none.grad-mode.matmul",
+            "g2.nonfoldable-vector.a.grad-mode.@",
+            "g2.nonfoldable-vector.a.grad-mode.matmul",
+            "g2.nonfoldable-vector.b.grad-mode.@",
+            "g2.nonfoldable-vector.b.grad-mode.matmul",
+            "g2.nonfoldable-vector.both.grad-mode.@",
+            "g2.nonfoldable-vector.both.grad-mode.matmul",
+            "g2.nonfoldable-vector.both.no-grad.@",
+            "g2.nonfoldable-vector.both.no-grad.matmul",
+            "g2.nonfoldable-vector.none.grad-mode.@",
+            "g2.nonfoldable-vector.none.grad-mode.matmul",
+            "g2.nonfoldable.a.grad-mode.@",
+            "g2.nonfoldable.a.grad-mode.matmul",
+            "g2.nonfoldable.b.grad-mode.@",
+            "g2.nonfoldable.b.grad-mode.matmul",
+            "g2.nonfoldable.both.grad-mode.@",
+            "g2.nonfoldable.both.grad-mode.matmul",
+            "g2.nonfoldable.both.no-grad.@",
+            "g2.nonfoldable.both.no-grad.matmul",
+            "g2.nonfoldable.none.grad-mode.@",
+            "g2.nonfoldable.none.grad-mode.matmul",
+            "g2.offset-fold.both.grad-mode.@",
+            "g2.offset-fold.both.grad-mode.matmul",
+            "g2.offset-fold.both.no-grad.@",
+            "g2.offset-fold.both.no-grad.matmul",
+            "g2.offset-fold.none.grad-mode.@",
+            "g2.offset-fold.none.grad-mode.matmul",
+            "g2.rank-4.both.grad-mode.@",
+            "g2.rank-4.both.grad-mode.matmul",
+            "g2.rank-4.both.no-grad.@",
+            "g2.rank-4.both.no-grad.matmul",
+            "g2.rank-4.none.grad-mode.@",
+            "g2.rank-4.none.grad-mode.matmul",
+            "g2.rank-5.both.grad-mode.@",
+            "g2.rank-5.both.grad-mode.matmul",
+            "g2.rank-5.both.no-grad.@",
+            "g2.rank-5.both.no-grad.matmul",
+            "g2.rank-5.none.grad-mode.@",
+            "g2.rank-5.none.grad-mode.matmul",
+            "g2.rank-6.both.grad-mode.@",
+            "g2.rank-6.both.grad-mode.matmul",
+            "g2.rank-6.both.no-grad.@",
+            "g2.rank-6.both.no-grad.matmul",
+            "g2.rank-6.none.grad-mode.@",
+            "g2.rank-6.none.grad-mode.matmul",
+            "g2.rank-7.both.grad-mode.@",
+            "g2.rank-7.both.grad-mode.matmul",
+            "g2.rank-7.both.no-grad.@",
+            "g2.rank-7.both.no-grad.matmul",
+            "g2.rank-7.none.grad-mode.@",
+            "g2.rank-7.none.grad-mode.matmul",
+            "g2.rank-8.both.grad-mode.@",
+            "g2.rank-8.both.grad-mode.matmul",
+            "g2.rank-8.both.no-grad.@",
+            "g2.rank-8.both.no-grad.matmul",
+            "g2.rank-8.none.grad-mode.@",
+            "g2.rank-8.none.grad-mode.matmul",
+            "g2.rank3-rank8.both.grad-mode.@",
+            "g2.rank3-rank8.both.grad-mode.matmul",
+            "g2.rank3-rank8.both.no-grad.@",
+            "g2.rank3-rank8.both.no-grad.matmul",
+            "g2.rank3-rank8.none.grad-mode.@",
+            "g2.rank3-rank8.none.grad-mode.matmul",
+            "g2.rank8-rank3.both.grad-mode.@",
+            "g2.rank8-rank3.both.grad-mode.matmul",
+            "g2.rank8-rank3.both.no-grad.@",
+            "g2.rank8-rank3.both.no-grad.matmul",
+            "g2.rank8-rank3.none.grad-mode.@",
+            "g2.rank8-rank3.none.grad-mode.matmul",
+            "g2.rank8-vector.both.grad-mode.@",
+            "g2.rank8-vector.both.grad-mode.matmul",
+            "g2.rank8-vector.both.no-grad.@",
+            "g2.rank8-vector.both.no-grad.matmul",
+            "g2.rank8-vector.none.grad-mode.@",
+            "g2.rank8-vector.none.grad-mode.matmul",
+            "g2.singleton-left.a.grad-mode.@",
+            "g2.singleton-left.a.grad-mode.matmul",
+            "g2.singleton-left.b.grad-mode.@",
+            "g2.singleton-left.b.grad-mode.matmul",
+            "g2.singleton-left.both.grad-mode.@",
+            "g2.singleton-left.both.grad-mode.matmul",
+            "g2.singleton-left.both.no-grad.@",
+            "g2.singleton-left.both.no-grad.matmul",
+            "g2.singleton-left.none.grad-mode.@",
+            "g2.singleton-left.none.grad-mode.matmul",
+            "g2.singleton-right.a.grad-mode.@",
+            "g2.singleton-right.a.grad-mode.matmul",
+            "g2.singleton-right.b.grad-mode.@",
+            "g2.singleton-right.b.grad-mode.matmul",
+            "g2.singleton-right.both.grad-mode.@",
+            "g2.singleton-right.both.grad-mode.matmul",
+            "g2.singleton-right.both.no-grad.@",
+            "g2.singleton-right.both.no-grad.matmul",
+            "g2.singleton-right.none.grad-mode.@",
+            "g2.singleton-right.none.grad-mode.matmul",
+            "g2.transpose-matrix.a.grad-mode.@",
+            "g2.transpose-matrix.a.grad-mode.matmul",
+            "g2.transpose-matrix.b.grad-mode.@",
+            "g2.transpose-matrix.b.grad-mode.matmul",
+            "g2.transpose-matrix.both.grad-mode.@",
+            "g2.transpose-matrix.both.grad-mode.matmul",
+            "g2.transpose-matrix.both.no-grad.@",
+            "g2.transpose-matrix.both.no-grad.matmul",
+            "g2.transpose-matrix.none.grad-mode.@",
+            "g2.transpose-matrix.none.grad-mode.matmul",
+            "g2.unequal-rank.both.grad-mode.@",
+            "g2.unequal-rank.both.grad-mode.matmul",
+            "g2.unequal-rank.both.no-grad.@",
+            "g2.unequal-rank.both.no-grad.matmul",
+            "g2.unequal-rank.none.grad-mode.@",
+            "g2.unequal-rank.none.grad-mode.matmul",
+            "g2.vector-batch.a.grad-mode.@",
+            "g2.vector-batch.a.grad-mode.matmul",
+            "g2.vector-batch.b.grad-mode.@",
+            "g2.vector-batch.b.grad-mode.matmul",
+            "g2.vector-batch.both.grad-mode.@",
+            "g2.vector-batch.both.grad-mode.matmul",
+            "g2.vector-batch.both.no-grad.@",
+            "g2.vector-batch.both.no-grad.matmul",
+            "g2.vector-batch.none.grad-mode.@",
+            "g2.vector-batch.none.grad-mode.matmul",
+            "g2.vector-rank8.both.grad-mode.@",
+            "g2.vector-rank8.both.grad-mode.matmul",
+            "g2.vector-rank8.both.no-grad.@",
+            "g2.vector-rank8.both.no-grad.matmul",
+            "g2.vector-rank8.none.grad-mode.@",
+            "g2.vector-rank8.none.grad-mode.matmul",
+            "g2.zero-batch.both.grad-mode.@",
+            "g2.zero-batch.both.grad-mode.matmul",
+            "g2.zero-batch.both.no-grad.@",
+            "g2.zero-batch.both.no-grad.matmul",
+            "g2.zero-batch.none.grad-mode.@",
+            "g2.zero-batch.none.grad-mode.matmul"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "g2",
+          "modes": [
+            "async",
+            "sync"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -5190,6 +6281,124 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "loss.mse.mean",
+            "loss.mse.none",
+            "loss.mse.rank1",
+            "loss.mse.sum"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        },
+        {
+          "cases": [
+            "mse-ad.broadcast-mean-both.functional",
+            "mse-ad.broadcast-mean-both.module",
+            "mse-ad.broadcast-mean-input.functional",
+            "mse-ad.broadcast-mean-input.module",
+            "mse-ad.broadcast-mean-target.functional",
+            "mse-ad.broadcast-mean-target.module",
+            "mse-ad.broadcast-none-both.functional",
+            "mse-ad.broadcast-none-both.module",
+            "mse-ad.broadcast-none-input.functional",
+            "mse-ad.broadcast-none-input.module",
+            "mse-ad.broadcast-none-target.functional",
+            "mse-ad.broadcast-none-target.module",
+            "mse-ad.broadcast-sum-both.functional",
+            "mse-ad.broadcast-sum-both.module",
+            "mse-ad.broadcast-sum-input.functional",
+            "mse-ad.broadcast-sum-input.module",
+            "mse-ad.broadcast-sum-target.functional",
+            "mse-ad.broadcast-sum-target.module",
+            "mse-ad.empty-mean-both.functional",
+            "mse-ad.empty-mean-both.module",
+            "mse-ad.empty-mean-input.functional",
+            "mse-ad.empty-mean-input.module",
+            "mse-ad.empty-mean-target.functional",
+            "mse-ad.empty-mean-target.module",
+            "mse-ad.empty-none-both.functional",
+            "mse-ad.empty-none-both.module",
+            "mse-ad.empty-none-input.functional",
+            "mse-ad.empty-none-input.module",
+            "mse-ad.empty-none-target.functional",
+            "mse-ad.empty-none-target.module",
+            "mse-ad.empty-sum-both.functional",
+            "mse-ad.empty-sum-both.module",
+            "mse-ad.empty-sum-input.functional",
+            "mse-ad.empty-sum-input.module",
+            "mse-ad.empty-sum-target.functional",
+            "mse-ad.empty-sum-target.module",
+            "mse-ad.expanded-upstream-mean-both.functional",
+            "mse-ad.expanded-upstream-mean-both.module",
+            "mse-ad.expanded-upstream-mean-input.functional",
+            "mse-ad.expanded-upstream-mean-input.module",
+            "mse-ad.expanded-upstream-mean-target.functional",
+            "mse-ad.expanded-upstream-mean-target.module",
+            "mse-ad.expanded-upstream-none-both.functional",
+            "mse-ad.expanded-upstream-none-both.module",
+            "mse-ad.expanded-upstream-none-input.functional",
+            "mse-ad.expanded-upstream-none-input.module",
+            "mse-ad.expanded-upstream-none-target.functional",
+            "mse-ad.expanded-upstream-none-target.module",
+            "mse-ad.expanded-upstream-sum-both.functional",
+            "mse-ad.expanded-upstream-sum-both.module",
+            "mse-ad.expanded-upstream-sum-input.functional",
+            "mse-ad.expanded-upstream-sum-input.module",
+            "mse-ad.expanded-upstream-sum-target.functional",
+            "mse-ad.expanded-upstream-sum-target.module",
+            "mse-ad.ordinary-mean-both.functional",
+            "mse-ad.ordinary-mean-both.module",
+            "mse-ad.ordinary-mean-input.functional",
+            "mse-ad.ordinary-mean-input.module",
+            "mse-ad.ordinary-mean-target.functional",
+            "mse-ad.ordinary-mean-target.module",
+            "mse-ad.ordinary-none-both.functional",
+            "mse-ad.ordinary-none-both.module",
+            "mse-ad.ordinary-none-input.functional",
+            "mse-ad.ordinary-none-input.module",
+            "mse-ad.ordinary-none-target.functional",
+            "mse-ad.ordinary-none-target.module",
+            "mse-ad.ordinary-sum-both.functional",
+            "mse-ad.ordinary-sum-both.module",
+            "mse-ad.ordinary-sum-input.functional",
+            "mse-ad.ordinary-sum-input.module",
+            "mse-ad.ordinary-sum-target.functional",
+            "mse-ad.ordinary-sum-target.module",
+            "mse-ad.scalar-mean-both.functional",
+            "mse-ad.scalar-mean-both.module",
+            "mse-ad.scalar-mean-input.functional",
+            "mse-ad.scalar-mean-input.module",
+            "mse-ad.scalar-mean-target.functional",
+            "mse-ad.scalar-mean-target.module",
+            "mse-ad.scalar-none-both.functional",
+            "mse-ad.scalar-none-both.module",
+            "mse-ad.scalar-none-input.functional",
+            "mse-ad.scalar-none-input.module",
+            "mse-ad.scalar-none-target.functional",
+            "mse-ad.scalar-none-target.module",
+            "mse-ad.scalar-sum-both.functional",
+            "mse-ad.scalar-sum-both.module",
+            "mse-ad.scalar-sum-input.functional",
+            "mse-ad.scalar-sum-input.module",
+            "mse-ad.scalar-sum-target.functional",
+            "mse-ad.scalar-sum-target.module"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "mse",
+          "modes": [
+            "async",
+            "sync"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -5919,6 +7128,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "loss.mse.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -5984,6 +7208,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "arithmetic.autograd.mul-scalar",
+            "scalar.mul.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6057,6 +7297,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.mul.scalar.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6122,6 +7377,34 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "arithmetic.autograd.mul-tensor",
+            "binary.mul.float32.empty"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        },
+        {
+          "cases": [
+            "g1.mul.broadcast.rank0-rank1",
+            "g1.mul.broadcast.rank2",
+            "g1.mul.broadcast.rank3-rank2"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "g1",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6227,6 +7510,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.mul.tensor.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6292,6 +7590,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.mul.scalar.inplace"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -6357,6 +7670,24 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "normalization.native-batch-norm",
+            "normalization.native-batch-norm.2d",
+            "normalization.native-batch-norm.4d",
+            "normalization.native-batch-norm.4d-single-channel"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6444,6 +7775,22 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "normalization.native-batch-norm-backward",
+            "normalization.native-batch-norm-backward.4d"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6519,6 +7866,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.neg.float32",
+            "unary.neg.float32.strided"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6602,6 +7965,29 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "classification.nll-backward",
+            "classification.nll-backward.ignore-index",
+            "classification.nll-backward.none",
+            "classification.nll-backward.sum",
+            "classification.nll-backward.unbatched",
+            "classification.nll-backward.weighted.mean",
+            "classification.nll-backward.weighted.none",
+            "classification.nll-backward.weighted.sum",
+            "classification.nll-backward.wide"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6710,6 +8096,26 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "classification.nll-backward-out.rank1.mean",
+            "classification.nll-backward-out.rank1.none",
+            "classification.nll-backward-out.rank1.sum",
+            "classification.nll-backward-out.rank2.mean",
+            "classification.nll-backward-out.rank2.none",
+            "classification.nll-backward-out.rank2.sum"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6807,6 +8213,30 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "classification.nll-forward",
+            "classification.nll-forward.ignore-index",
+            "classification.nll-forward.ignore-index.minus-one",
+            "classification.nll-forward.none.wide",
+            "classification.nll-forward.unbatched",
+            "classification.nll-forward.weighted.mean",
+            "classification.nll-forward.weighted.none",
+            "classification.nll-forward.weighted.sum",
+            "classification.nll-forward.weighted.total-weight",
+            "classification.nll-forward.wide"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -6929,6 +8359,26 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "classification.nll-forward-out.rank1.mean",
+            "classification.nll-forward-out.rank1.none",
+            "classification.nll-forward-out.rank1.sum",
+            "classification.nll-forward-out.rank2.mean",
+            "classification.nll-forward-out.rank2.none",
+            "classification.nll-forward-out.rank2.sum"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7026,6 +8476,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.prod.default"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7091,6 +8556,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.prod.dim"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7156,6 +8636,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.relu.float32.empty"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7221,6 +8716,23 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "view.reshape.copy.trainable-seed",
+            "view.reshape.float32",
+            "view.reshape.offset-copy.second-order"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_copy",
       "inplace": "not_applicable",
       "layouts": [
@@ -7301,6 +8813,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "scalar.rsub.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7366,6 +8893,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.rsub.scalar.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7431,6 +8973,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.sigmoid.float32",
+            "unary.sigmoid.float32.empty"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7506,6 +9064,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.sigmoid.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7571,6 +9144,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.sqrt.out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7636,6 +9224,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "scalar.sub.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7701,6 +9304,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.sub.scalar.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7766,6 +9384,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "binary.sub.float32.strided"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7831,6 +9464,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.sub.tensor.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7896,6 +9544,25 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "arithmetic.autograd.sum-dim",
+            "reduction.sum.dim",
+            "reduction.sum.empty-dim",
+            "reduction.sum.expanded-readable-input",
+            "reduction.sum.keepdim.strided"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -7993,6 +9660,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.tanh.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -8058,6 +9740,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.tanh.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -8123,6 +9820,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "view.view.metadata",
+            "view.view.trainable-seed"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "metadata_only",
       "inplace": "not_applicable",
       "layouts": [
@@ -8196,6 +9909,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "optimizer.zero.inplace"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -8597,6 +10325,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.interpolation.nearest-exact.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -8663,6 +10406,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.abs-out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -8728,6 +10486,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "inplace.add-scalar"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -8937,6 +10710,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "comparison.argmax-out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -9098,6 +10886,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.pool.avg.backward",
+            "out.pool.avg.backward.rank3"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -9369,6 +11173,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "comparison.bitwise-and-out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -9675,6 +11494,27 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "cat.channels-last.forward",
+            "cat.empty.reference",
+            "cat.offset.trainable-seed",
+            "cat.rank1.forward",
+            "cat.rank2.forward",
+            "cat.rank3.forward",
+            "cat.rank4.native-seed"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -9796,6 +11636,23 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.ceil.float32",
+            "unary.ceil.float32.empty",
+            "unary.ceil.float32.strided"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -9889,6 +11746,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.ceil-out",
+            "unary.ceil-out.empty"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -10060,6 +11933,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "convolution.backward-overrideable.bias-present.mask-111"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -10125,6 +12013,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "convolution.graph.overrideable.first"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -10241,6 +12144,23 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "g1.dot.rank1.forward",
+            "g1.dot.rank1.grad-a-wrt-b",
+            "g1.dot.rank1.grad-b-wrt-a"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "g1",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -10326,6 +12246,23 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "g1.mv.rank2-rank1.forward",
+            "g1.mv.rank2-rank1.grad-m-wrt-x",
+            "g1.mv.rank2-rank1.grad-x-wrt-m"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "g1",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -10460,6 +12397,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "comparison.eq-tensor-out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -10573,6 +12525,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "inplace.fill-scalar"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -10734,6 +12701,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.gelu-out",
+            "unary.gelu-out.empty"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -11341,6 +13324,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "comparison.isfinite"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -12127,6 +14125,33 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "pooling.max-pool2d",
+            "pooling.max-pool2d.ceil",
+            "pooling.max-pool2d.ceil.indices",
+            "pooling.max-pool2d.channels-last",
+            "pooling.max-pool2d.channels-last.indices",
+            "pooling.max-pool2d.dilation",
+            "pooling.max-pool2d.dilation.indices",
+            "pooling.max-pool2d.empty-batch",
+            "pooling.max-pool2d.empty-batch.indices",
+            "pooling.max-pool2d.gradients",
+            "pooling.max-pool2d.indices",
+            "pooling.max-pool2d.rank3",
+            "pooling.max-pool2d.rank3.indices"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -12314,6 +14339,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.mean.default"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -12379,6 +14419,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.mean.out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -12589,6 +14644,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "inplace.mul-tensor"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -12750,6 +14820,26 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "normalization.native-layer-norm",
+            "normalization.native-layer-norm.empty",
+            "normalization.native-layer-norm.gradients",
+            "normalization.native-layer-norm.multi-dim",
+            "normalization.native-layer-norm.non-affine",
+            "normalization.native-layer-norm.zero-width"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -12862,6 +14952,25 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "normalization.native-layer-norm-backward",
+            "normalization.native-layer-norm-backward.empty",
+            "normalization.native-layer-norm-backward.multi-dim",
+            "normalization.native-layer-norm-backward.non-affine",
+            "normalization.native-layer-norm-backward.zero-width"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -12965,6 +15074,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "comparison.ne-scalar-out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -13030,6 +15154,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "comparison.ne-tensor"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -13147,6 +15286,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.neg-out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -13364,6 +15518,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.relu-out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -13765,6 +15934,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.sigmoid-out",
+            "unary.sigmoid-out.empty"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -13984,6 +16169,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "inplace.sub-scalar"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -14049,6 +16249,21 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "inplace.sub-tensor"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
@@ -14114,6 +16329,21 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reduction.sum.intlist.out"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -14179,6 +16409,22 @@
         ]
       },
       "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "arithmetic.autograd.sum-default",
+            "reduction.sum.default"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -14252,6 +16498,22 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "unary.tanh-out",
+            "unary.tanh-out.empty"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -14519,6 +16781,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.interpolation.bilinear.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -14633,6 +16910,21 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "out.interpolation.nearest.backward"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -14944,6 +17236,26 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "pooling.avg-pool2d",
+            "pooling.avg-pool2d.ceil-count-exclude-pad",
+            "pooling.avg-pool2d.channels-last",
+            "pooling.avg-pool2d.divisor-override",
+            "pooling.avg-pool2d.empty-batch",
+            "pooling.avg-pool2d.rank3"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15052,6 +17364,24 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "pooling.avg-pool2d-backward",
+            "pooling.avg-pool2d-backward.ceil-divisor",
+            "pooling.avg-pool2d-backward.empty-batch",
+            "pooling.avg-pool2d-backward.rank3"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15144,6 +17474,24 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "pooling.max-pool2d-backward",
+            "pooling.max-pool2d-backward.dilation",
+            "pooling.max-pool2d-backward.empty-batch",
+            "pooling.max-pool2d-backward.rank3"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15236,6 +17584,27 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "interpolation.nearest",
+            "interpolation.nearest.channels-last",
+            "interpolation.nearest.double",
+            "interpolation.nearest.downsample",
+            "interpolation.nearest.empty-batch",
+            "interpolation.nearest.identity",
+            "interpolation.nearest.scale-hint"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15341,6 +17710,25 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "interpolation.nearest-backward",
+            "interpolation.nearest-backward.channels-last",
+            "interpolation.nearest-backward.downsample",
+            "interpolation.nearest-backward.empty-batch",
+            "interpolation.nearest-backward.scale-hint"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15433,6 +17821,27 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "interpolation.nearest-exact",
+            "interpolation.nearest-exact.channels-last",
+            "interpolation.nearest-exact.double",
+            "interpolation.nearest-exact.downsample",
+            "interpolation.nearest-exact.empty-batch",
+            "interpolation.nearest-exact.identity",
+            "interpolation.nearest-exact.scale-hint"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15534,6 +17943,25 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "interpolation.nearest-exact-backward",
+            "interpolation.nearest-exact-backward.channels-last",
+            "interpolation.nearest-exact-backward.downsample",
+            "interpolation.nearest-exact-backward.empty-batch",
+            "interpolation.nearest-exact-backward.scale-hint"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15622,6 +18050,27 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "interpolation.bilinear",
+            "interpolation.bilinear.align-corners",
+            "interpolation.bilinear.channels-last",
+            "interpolation.bilinear.downsample",
+            "interpolation.bilinear.empty-batch",
+            "interpolation.bilinear.identity",
+            "interpolation.bilinear.scale-hint"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15723,6 +18172,26 @@
         ]
       },
       "empty": "empty_output_supported",
+      "evidence_basis": [
+        {
+          "cases": [
+            "interpolation.bilinear-backward",
+            "interpolation.bilinear-backward.align-corners",
+            "interpolation.bilinear-backward.channels-last",
+            "interpolation.bilinear-backward.downsample",
+            "interpolation.bilinear-backward.empty-batch",
+            "interpolation.bilinear-backward.scale-hint"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
@@ -15816,6 +18285,21 @@
         ]
       },
       "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "sequence.stack.float32"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "vulkan_copy",
       "inplace": "not_applicable",
       "layouts": [
@@ -15881,6 +18365,23 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "pin.memory.f32.rank1",
+            "pin.memory.f32.rank2",
+            "pin.memory.f32.rank2.stride-holes"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "host_pinned_allocation",
       "inplace": "not_applicable",
       "layouts": [
@@ -15964,6 +18465,23 @@
         ]
       },
       "empty": "empty_deferred",
+      "evidence_basis": [
+        {
+          "cases": [
+            "pin.is-pinned.pageable-input",
+            "pin.is-pinned.pinned-input",
+            "pin.is-pinned.pinned-view"
+          ],
+          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "family": "conformance",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
       "execution_contract": "host_pinned_allocation",
       "inplace": "not_applicable",
       "layouts": [
@@ -16024,7 +18542,459 @@
           1
         ]
       }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::prod.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::prod.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::prod.dim_Dimname",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::prod.Dimname_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "bool"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::isnan.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32",
+          "bool"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::masked_fill_.Tensor",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "bool",
+          "float32"
+        ],
+        "outputs": [
+          "int64"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::nonzero.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::cumprod.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::flip.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
     }
   ],
+  "evidence_epoch": {
+    "build_receipt_digest": "c0e73cd3aa2bb56301124ef2bdefae21be769d313af88192a60a56bec4223b9f",
+    "environment": {
+      "device": "vk:0",
+      "driver": "radv Mesa 26.2.6-arch1.1",
+      "hardware": "AMD Radeon Graphics (RADV RENOIR)",
+      "pytorch_git_revision": "e4ee3be4063b7c430974252fdf7db42273388d86",
+      "pytorch_version": "2.4.0+cpu",
+      "vulkan_api_version": "1.4.354",
+      "vulkan_instance_version": "1.4.363"
+    },
+    "epoch_id": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+    "ledger_sha256": "16aece18fc3b2a1d930c1b6005f386345706d7b22e412948bfa40b973c559ea3",
+    "modes": [
+      "async",
+      "sync"
+    ]
+  },
   "version": 1
 }

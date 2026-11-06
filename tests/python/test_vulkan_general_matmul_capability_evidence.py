@@ -14,9 +14,18 @@ from general_matmul_capability_evidence import (
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _current_coverage():
+    """Eligible current-epoch coverage; historical records are lineage and cannot be current."""
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from tools import vulkan_epoch
+
+    return vulkan_epoch.current_coverage(ROOT)
+
+
 @pytest.fixture(scope="module")
 def records():
-    coverage = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
+    coverage = _current_coverage()
     return {name: coverage[name] for name in REQUIRED_CASES}
 
 

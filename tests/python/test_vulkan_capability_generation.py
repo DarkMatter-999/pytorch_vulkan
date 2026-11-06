@@ -18,7 +18,16 @@ from tools.validate_vulkan_capabilities import (
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMITTED = ROOT / "docs/vulkan_capabilities.json"
-COVERAGE_COMMITTED = ROOT / "docs/vulkan_coverage.json"
+COVERAGE_COMMITTED = ROOT / "docs/vulkan_coverage.json"  # historical lineage only
+
+
+def _current_coverage():
+    """Eligible current-epoch coverage; historical records are lineage and cannot be current."""
+    from tools import vulkan_epoch
+
+    return vulkan_epoch.current_coverage(ROOT)
+
+
 DERIVED_FIELDS = frozenset({"schema", "test_cases", "tests", "witnesses"})
 STAGE_F_NEW_CASES = {"convolution.parameters.output-padding.ignored",
                      "convolution.backward-overrideable.bias-present.mask-111",
@@ -296,7 +305,7 @@ def test_missing_declaration_names_the_registered_schema(monkeypatch):
     monkeypatch.setattr(
         generator,
         "_source_registration_inventory",
-        lambda _root: (set(generator.DECLARATIONS) | {"aten::nonexistent.default"}, set()),
+        lambda _root, **_legacy: (set(generator.DECLARATIONS) | {"aten::nonexistent.default"}, set()),
     )
     with pytest.raises(SystemExit, match="missing declarations for: aten::nonexistent"):
         generator._validate_declarations()
@@ -306,7 +315,7 @@ def test_declaration_with_a_typoed_key_is_rejected(monkeypatch):
     monkeypatch.setattr(
         generator,
         "_source_registration_inventory",
-        lambda _root: (set(generator.DECLARATIONS), set()),
+        lambda _root, **_legacy: (set(generator.DECLARATIONS), set()),
     )
     broken = dict(generator.DECLARATIONS["aten::nll_loss_forward.default"])
     broken["rank"] = broken.pop("ranks")
@@ -327,7 +336,10 @@ def test_unregistered_declarations_are_roadmap_not_errors():
     # ... and 72 -> 68 when the four pooling/interpolation backward out schemas
     # gained supported Vulkan routes.
     # ... and 68 -> 66 when both NLL out schemas gained supported Vulkan routes.
-    assert len(roadmap) == 66
+    # ... and 66 -> 68 when the reductions expansion declared its stock-composite product
+    # schemas (prod.out, prod.dim_Dimname, prod.Dimname_out) as deferred, unregistered entries.
+    assert len(roadmap) == 68
+    assert {"aten::prod.out", "aten::prod.dim_Dimname", "aten::prod.Dimname_out"} <= roadmap
     assert not {"aten::nll_loss_forward.output", "aten::nll_loss_backward.grad_input"} & roadmap
     assert "aten::concat.default" in roadmap
     assert "aten::reshape.default" not in roadmap
@@ -384,7 +396,7 @@ def test_matrix_graph_gradient_flag_exception_preserves_convolution_provenance()
     convolution_graph_cases = [case for case in vc.SUPPORTED_CASES
                                if case.name.startswith("convolution.graph.")]
     assert all(not case.check_gradients for case in convolution_graph_cases)
-    committed = json.loads(COVERAGE_COMMITTED.read_text())
+    committed = _current_coverage()
     assert all(committed[name]["gradients"] is True for name in MATRIX_GRAPH_GRADIENT_CASES)
     assert all(committed[case.name]["gradients"] is False for case in convolution_graph_cases)
 
@@ -482,7 +494,7 @@ def test_graph_autograd_outer_contract_rejects_source_metadata_mutations(field, 
     import vulkan_conformance as vc
 
     name = "convolution.graph.overrideable.first"
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     record = coverage[name]
     record[field] = value
 
@@ -496,7 +508,7 @@ def test_graph_autograd_outer_contract_rejects_source_metadata_mutations(field, 
                  if item["schema"] == "aten::convolution_overrideable.default")
     if field == "output_dtype":
         entry["dtypes"]["outputs"] = [value]
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="outer|parity|output"):
         capability_validator.validate_manifest_data(manifest, ROOT)
 
@@ -506,7 +518,7 @@ def test_overrideable_backward_witness_is_bound_to_its_fixed_source_contract(mut
     import copy
 
     name = "convolution.backward-overrideable.bias-present.mask-111"
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     record = coverage[name]
     if mutation == "dtype":
         record["input_dtypes"] = ["float64"]
@@ -536,14 +548,14 @@ def test_overrideable_backward_witness_is_bound_to_its_fixed_source_contract(mut
         entry["ranks"] = {"min": 2, "max": 2}
         entry["witnesses"]["ranks"] = [2]
         entry["witnesses"]["pairs"] = [["float32", 2]]
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="overrideable backward"):
         capability_validator.validate_manifest_data(manifest, ROOT)
 
 
 def test_graph_autograd_required_completeness_is_source_owned_after_joint_deletion():
     import vulkan_conformance as vc
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     for name in vc.GRAPH_AUTOGRAD_REQUIRED_CASES:
         coverage.pop(name, None)
     with pytest.raises(ValueError, match="required graph autograd witness"):
@@ -551,7 +563,7 @@ def test_graph_autograd_required_completeness_is_source_owned_after_joint_deleti
 
 
 def test_graph_autograd_generation_rejects_missing_source_required_records():
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     for name in vc.GRAPH_AUTOGRAD_REQUIRED_CASES:
         coverage.pop(name, None)
     with pytest.raises(ValueError, match="required graph autograd witness"):
@@ -559,7 +571,7 @@ def test_graph_autograd_generation_rejects_missing_source_required_records():
 
 
 def test_reverse_second_order_witness_reproduction_uses_case_specific_coverage():
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     witnessed = {
         name: record for name, record in coverage.items()
         if record.get("reverse_autograd") == {"order": 2, "graph_preserved": True}
@@ -586,7 +598,7 @@ def test_reverse_second_order_witness_reproduction_uses_case_specific_coverage()
 
 
 def test_cat_tensor_list_evidence_validator_binds_aggregates_to_members():
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     record = coverage["cat.rank2.forward"]
     validate_tensor_list_evidence({"cat.rank2.forward": record})
     changed = json.loads(json.dumps(record))
@@ -600,21 +612,21 @@ def test_cat_tensor_list_evidence_validator_binds_aggregates_to_members():
 
 
 def test_cat_tensor_list_validator_requires_exact_named_witnesses():
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     for name in list(coverage):
         if name.startswith("cat."):
             coverage[name].pop("tensor_lists", None)
     with pytest.raises(ValueError, match="required executed cat.default TensorList witness"):
         validate_tensor_list_evidence(coverage, require_complete=True)
 
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     coverage["cat.rank4.native-seed"] = json.loads(json.dumps(coverage["cat.rank2.forward"]))
     with pytest.raises(ValueError, match="named witness"):
         validate_tensor_list_evidence(coverage, require_complete=True)
 
 
 def test_cat_generation_refuses_missing_named_witness():
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     del coverage["cat.rank1.forward"]
     with pytest.raises(ValueError, match="required executed cat.default TensorList witness"):
         generator.build_coverage_manifest(coverage)
@@ -624,7 +636,7 @@ def test_cat_generation_refuses_missing_named_witness():
 def test_cat_float32_tensorlist_identity_is_mandatory_for_validation_and_generation(
     mutation, monkeypatch
 ):
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     record = coverage["cat.rank4.native-seed"]
     tensors = record["tensor_lists"][0]["tensors"]
     if mutation == "secondary_dtype":
@@ -644,7 +656,7 @@ def test_cat_float32_tensorlist_identity_is_mandatory_for_validation_and_generat
         validate_tensor_list_evidence(coverage, require_complete=True)
     with pytest.raises(ValueError, match="float32"):
         generator.build_coverage_manifest(coverage)
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="float32"):
         capability_validator.validate_manifest_data(load_manifest(COMMITTED), ROOT)
 
@@ -702,7 +714,7 @@ def test_convolution_evidence_validator_binds_case_identity_to_actual_metadata()
     from tools.validate_vulkan_capabilities import validate_convolution_evidence
 
     name = "convolution.backward.bias-absent.mask-000"
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     validate_convolution_evidence(coverage, require_complete=True)
     generator.build_coverage_manifest(coverage)
     record = coverage[name]
@@ -735,7 +747,7 @@ def test_convolution_evidence_rejects_consistent_looking_tampering(mutation, mon
         if mutation == "slot_dtype" else
         "convolution.backward.bias-absent.mask-000"
     )
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     record = coverage[name]
     if mutation == "missing":
         del coverage[name]
@@ -743,7 +755,7 @@ def test_convolution_evidence_rejects_consistent_looking_tampering(mutation, mon
             validate_convolution_evidence(coverage, require_complete=True)
         with pytest.raises(ValueError, match="required executed convolution witness"):
             generator.build_coverage_manifest(coverage)
-        monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+        monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
         with pytest.raises(ValueError, match="required executed convolution witness"):
             capability_validator.validate_manifest_data(load_manifest(COMMITTED), ROOT)
         return
@@ -786,7 +798,7 @@ def test_convolution_evidence_rejects_consistent_looking_tampering(mutation, mon
         validate_convolution_evidence(coverage)
     with pytest.raises(ValueError):
         generator.build_coverage_manifest(coverage)
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError):
         capability_validator.validate_manifest_data(load_manifest(COMMITTED), ROOT)
 
@@ -807,7 +819,7 @@ def test_convolution_evidence_rejects_consistent_looking_tampering(mutation, mon
     ],
 )
 def test_convolution_manifest_claims_are_bound_to_coverage(schema, case, mutation, monkeypatch):
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     manifest = load_manifest(COMMITTED)
     entry = next(item for item in manifest["entries"] if item["schema"] == schema)
     if mutation == "input_dtype":
@@ -826,13 +838,13 @@ def test_convolution_manifest_claims_are_bound_to_coverage(schema, case, mutatio
     else:
         next(item for item in entry["test_cases"] if item["name"] == case)["supported"] = False
 
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="convolution"):
         capability_validator.validate_manifest_data(manifest, ROOT)
 
 
 def test_convolution_manifest_cannot_erase_the_complete_forward_witness_set(monkeypatch):
-    coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    coverage = _current_coverage()
     manifest = load_manifest(COMMITTED)
     entry = next(
         item for item in manifest["entries"]
@@ -848,7 +860,7 @@ def test_convolution_manifest_cannot_erase_the_complete_forward_witness_set(monk
         case for case in entry["test_cases"] if case["name"] not in required
     ]
 
-    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root: coverage)
+    monkeypatch.setattr(capability_validator, "load_coverage_evidence", lambda _root, **_legacy: coverage)
     with pytest.raises(ValueError, match="required executed convolution witness"):
         capability_validator.validate_manifest_data(manifest, ROOT)
 
@@ -921,23 +933,21 @@ def test_committed_manifest_matches_regenerated_output():
     # retain the original HEAD/path/artifact/mode as provenance after a human
     # commit, rebuild, or relocation; offline validation never probes the GPU.
     capability_validator.qualify_vector_matmul_current_runtime(coverage, ROOT)
-    committed_coverage = json.loads(COVERAGE_COMMITTED.read_text())
+    committed_coverage = _current_coverage()
     capability_validator.validate_vector_matmul_evidence(
         committed_coverage, ROOT, require_complete=True
     )
     comparison_coverage = json.loads(json.dumps(coverage))
     validate_general_matmul_evidence(committed_coverage, ROOT, require_complete=True)
     mode = pytorch_vulkan._C.execution_mode()
-    mode_coverage = (committed_coverage if mode == "async" else json.loads(
-        (ROOT / "docs/vulkan_general_matmul_sync_coverage.json").read_text()))
+    mode_coverage = (committed_coverage if mode == "async" else __import__("tools.vulkan_epoch", fromlist=["x"]).sync_records(ROOT, "g2"))
     _assert_general_matmul_generation_matches(coverage, mode_coverage, ROOT)
     for name in coverage:
         if name.startswith("g2."):
             comparison_coverage[name] = committed_coverage[name]
     from mse_capability_evidence import qualify_mse_current_runtime, validate_mse_evidence
     qualify_mse_current_runtime(coverage, ROOT)
-    mode_mse = committed_coverage if mode == "async" else json.loads(
-        (ROOT / "docs/vulkan_mse_sync_coverage.json").read_text())
+    mode_mse = committed_coverage if mode == "async" else __import__("tools.vulkan_epoch", fromlist=["x"]).sync_records(ROOT, "mse")
     validate_mse_evidence(mode_mse, ROOT, require_complete=True)
     for name in coverage:
         if name.startswith("mse-ad."):
@@ -971,9 +981,9 @@ def test_committed_manifest_matches_regenerated_output():
     assert comparison_coverage == committed_coverage, _coverage_drift_message(
         committed_coverage, comparison_coverage
     )
-    assert COMMITTED.read_text() == generator.render(
-        generator.build_coverage_manifest(coverage)
-    )
+    regenerated = generator.build_coverage_manifest(coverage)
+    generator._attach_evidence_basis(regenerated)
+    assert COMMITTED.read_text() == generator.render(regenerated)
 
 
 @pytest.mark.parametrize(
@@ -986,7 +996,7 @@ def test_matrix_graph_runtime_mode_observations_are_source_bound(mutation):
     from copy import deepcopy
 
     name = "matrix.graph.mm.generated"
-    record = deepcopy(json.loads(COVERAGE_COMMITTED.read_text())[name])
+    record = deepcopy(_current_coverage()[name])
     payload = record["graph_autograd"]
     payload["execution_modes"] = [
         {"execution_mode": "async", "execution": deepcopy(payload["execution"])},
@@ -1031,7 +1041,7 @@ def test_matrix_graph_runtime_mode_observations_are_source_bound(mutation):
     "name", ["matrix.graph.mm.generated", "matrix.graph.bmm.generated"]
 )
 def test_matrix_graph_runtime_mode_observations_match_exact_measurements(name):
-    record = json.loads(COVERAGE_COMMITTED.read_text())[name]
+    record = _current_coverage()[name]
     assert vc.validate_graph_autograd_record(name, record)
 
 
@@ -1117,7 +1127,7 @@ def g2_generation_pair(monkeypatch):
 
     name = next(name for name, case in helper.REQUIRED_CASES.items() if case["mixed"])
     monkeypatch.setattr(helper, "REQUIRED_CASES", {name: helper.REQUIRED_CASES[name]})
-    historical = {name: json.loads(COVERAGE_COMMITTED.read_text())[name]}
+    historical = {name: _current_coverage()[name]}
     fresh = copy.deepcopy(historical)
     runtime = fresh[name]["general_matmul_evidence"]["runtime_identity"]
     runtime.update(driver="radv Mesa 26.2.4-arch1.1", vulkan_instance_version="1.4.363",

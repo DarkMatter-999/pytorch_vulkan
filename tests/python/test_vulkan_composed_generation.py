@@ -13,8 +13,9 @@ def test_fresh_composed_manifest_and_model_generation():
     import vulkan_conformance as vc
     from tools import generate_vulkan_capabilities as generator
     mode = pytorch_vulkan._C.execution_mode()
-    historical = json.loads((ROOT / "docs/vulkan_coverage.json").read_text())
-    expected_mode = historical if mode == "async" else json.loads((ROOT / "docs/vulkan_mse_sync_coverage.json").read_text())
+    from tools import vulkan_epoch
+    historical = vulkan_epoch.current_coverage(ROOT)
+    expected_mode = historical if mode == "async" else vulkan_epoch.sync_records(ROOT, "mse")
     fresh = capture_all_mse_cases()
     qualify_mse_current_runtime(fresh, ROOT)
     for name, record in fresh.items():
@@ -34,7 +35,9 @@ def test_fresh_composed_manifest_and_model_generation():
         fresh.update(vc.coverage_snapshot())
     candidate = {**historical, **fresh}
     assert all(candidate[k] == v for k, v in historical.items() if k not in fresh)
-    assert (ROOT / "docs/vulkan_capabilities.json").read_text() == generator.render(generator.build_coverage_manifest(candidate))
+    manifest = generator.build_coverage_manifest(candidate)
+    generator._attach_evidence_basis(manifest)
+    assert (ROOT / "docs/vulkan_capabilities.json").read_text() == generator.render(manifest)
     published = json.loads((ROOT / "docs/vulkan_composed_matmul_coverage.json").read_text())
     validate_composed_evidence(published, ROOT)
     for name, record in capture_composed_evidence()["records"].items():

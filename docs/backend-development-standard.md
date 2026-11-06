@@ -117,6 +117,11 @@ qualification. Verify the compiled extension and shader artifacts match source.
 Run device gates sequentially; repeat when changes, failures or unresolved
 intermittency justify it. Claims are scoped to executed hardware and versions.
 
+Capability publication follows the evidence lifecycle in
+[vulkan-evidence-lifecycle.md](vulkan-evidence-lifecycle.md): historical records are
+immutable lineage authenticated by a ledger, and only records recaptured against a
+receipt-owned build in the current epoch may support a published capability.
+
 ## Planning and integration
 
 When a workload hits a missing primitive, capture the failure and extend the
