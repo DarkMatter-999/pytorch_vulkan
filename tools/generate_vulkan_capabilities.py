@@ -13,6 +13,8 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
+import torch
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests/python"))
@@ -279,6 +281,19 @@ def _case_index() -> dict[str, dict[str, object]]:
         entry["tests"].add("tests/python/test_vulkan_conformance.py")
         for shape in case.declared_shapes:
             entry["shapes"].add(shape)
+    # Publication projection is separate from the authenticated capture inventory.
+    for case in vc.REDUCTION_PUBLICATION_CASES:
+        entry = index[case.declaration_id]
+        entry["test_cases"].append({"name": case.name, "supported": True})
+        entry["tests"].update({
+            "tests/python/test_vulkan_reduction_qualification.py",
+            "tests/python/test_vulkan_reduction_capability_evidence.py",
+            ("tests/python/test_vulkan_global_prod.py" if case.declaration_id == "aten::prod.default"
+             else "tests/python/test_vulkan_global_extrema.py"),
+        })
+        for tensor in case.inputs():
+            if isinstance(tensor, torch.Tensor) and tensor.ndim:
+                entry["shapes"].add("x".join(map(str, tensor.shape)))
     for schema in (
         "aten::avg_pool2d_backward.grad_input",
         "aten::upsample_bilinear2d_backward.grad_input",
@@ -463,6 +478,11 @@ def build_coverage_manifest(coverage: dict[str, dict]) -> dict:
                 f"were not exercised; observed {observed}"
             )
     validate_overrideable_backward_evidence(manifest["entries"], coverage)
+    from reduction_capability_evidence import validate_reduction_evidence, validate_reduction_entries
+    from tools.vulkan_reduction_publication import expected_publication_schemas
+    selected = {name: coverage[name] for name in expected_publication_schemas() if name in coverage}
+    validate_reduction_evidence(selected, scope="publication")
+    validate_reduction_entries(manifest["entries"], coverage)
     return manifest
 
 

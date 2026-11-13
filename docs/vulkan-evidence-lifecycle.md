@@ -55,8 +55,34 @@ on `PYTHONPATH`:
 ```sh
 PYTORCH_VULKAN_ASYNC_EXECUTION=1 PYTHONPATH=$BUILD:.:tests/python .venv/bin/python tools/capture_vulkan_epoch.py --mode async --receipt $RECEIPT --out $ASYNC
 PYTORCH_VULKAN_ASYNC_EXECUTION=0 PYTHONPATH=$BUILD:.:tests/python .venv/bin/python tools/capture_vulkan_epoch.py --mode sync  --receipt $RECEIPT --out $SYNC
-PYTHONPATH=.:tests/python .venv/bin/python tools/vulkan_epoch.py assemble --receipt $RECEIPT --async-bundle $ASYNC --sync-bundle $SYNC
 ```
+
+For an initial installation only, `tools/vulkan_epoch.py assemble` accepts those
+receipt/bundle arguments and refuses an existing current epoch. Replacement is a
+separate, explicitly approved operation; never remove the current epoch to evade
+that guard. Before capture/replacement, save the current raw bytes and SHA256 as
+the reviewed baseline, and keep the historical files/ledger immutable. After fresh
+captures against final controls, with the receipt-owned build first on `PYTHONPATH`:
+
+```sh
+PYTHONPATH=$BUILD:.:tests/python .venv/bin/python tools/vulkan_epoch_replace.py prepare --receipt $RECEIPT --async-bundle $ASYNC --sync-bundle $SYNC --out $CANDIDATE
+PYTHONPATH=$BUILD:.:tests/python .venv/bin/python tools/vulkan_epoch_replace.py install --candidate $CANDIDATE --expected-current-sha256 $BASELINE_SHA256 --archive-dir docs/vulkan_epoch_archive
+```
+
+`$CANDIDATE` must be a new path outside the current slot and archive subtree.
+Preparation performs full production release/history validation before an exclusive
+write. Installation requires the **saved baseline** SHA256, not a freshly substituted
+hash of whatever currently occupies the slot. It coordinates cooperating Linux
+writers with a lock, rejects symlinks/stale bytes, and exclusively archives the exact
+old bytes as `docs/vulkan_epoch_archive/<old-epoch-id>-<old-raw-sha256>.json` before
+atomically replacing and validating the current slot. Archive collisions, existing
+locks and cleanup failures require human review; do not overwrite/adopt an archive
+or blindly retry. After interruption, inspect the lock, archive and current bytes.
+This preserves a prior copy, not hostile-writer CAS or cross-file crash atomicity.
+Revalidate release and each live mode, then validate in-memory publication before
+writing the deterministic manifest through its Python API; the generator CLI is
+not a read-only check. No archive or historical record becomes fresh evidence by
+being copied or rebound.
 
 The runner rejects any imported extension that is not exactly the receipted output,
 gates every family on an exact case-name match with the ledger inventory (missing,
@@ -69,9 +95,21 @@ input, reverse-autograd) must equal history, so a recapture cannot narrow scope.
 
 A record is eligible only if the whole epoch validates (`tools/vulkan_epoch.py
 validate [--release]`). Any dependency change makes it stale; the failure names the
-changed paths and the recapture steps. Nothing is demoted automatically. Reduction
-records are validated and held in the epoch but stay out of publication until their
-promotion stage.
+changed paths and the recapture steps. Nothing is demoted automatically. All 94
+async reduction records are validated and retained. The 2026-11-13 promotion stage
+publishes only 48 schema-scoped witnesses: 15 `aten::max.default`, 15
+`aten::min.default`, and 18 `aten::prod.default`, with async-only evidence basis.
+The other 46 remain excluded from eligibility and basis: product out/named routes
+(6), `isnan`/`masked_fill_.Tensor`/`cumprod`/`flip`/`nonzero` (24), and additive
+`sum.default`/`eq.Tensor_out`/`eq.Scalar_out`/`div.Tensor` cases (16). Existing
+support from other families is neither erased nor broadened. Historical
+`publication` labels remain immutable payload facts; neither those labels nor the
+complete descriptor/capture registries are publication switches. Strict CPU recipe
+validation authenticates metadata, first-gradient facts and control-transfer accounting; it is not fresh
+Vulkan numerical execution. Requested product first-gradient graph preservation
+does not qualify second reverse (`aten::any.all_out` remains a dependency gap),
+forward AD or transforms. Unsafe training-recording control reads remain rejected;
+this stage makes no whole-training claim.
 
 Offline validation (what generation uses) claims "captured in mode M on environment E
 at epoch X"; it never claims a live device probe, and its summary reports the artifact

@@ -20,41 +20,47 @@ This file lists **every dispatcher schema and overload** in the project's suppor
 
 ## Status summary
 
-**2026-11-06 runtime qualification, publication blocked:** global F32 extrema,
-global product and stock global/named product-out routes plus their Bool/real-Long
-helpers have current tiny Renoir-only qualification, not manifest promotion.
-See [implemented, pending capability promotion](vulkan_operator_capability_matrix.md#reduction-expansion-implemented-pending-capability-promotion-2026-11-06)
-for exact schemas, numerical policy, autograd timing, aliases and readbacks.
-All 738 historical coverage records and the published manifest are preserved;
-94 new records are explicitly marked pending source-pin validation. Generation
-fails at the historical vector source identity and validation at the historical
-general-matmul source identity. No unchecked manifest was emitted. The table's
-status categories/counts below still describe the **published** inventory, not
-these pending expansions (including rows still called Deferred/Unreviewed).
-Recounted live rows: 3563; published manifest: 207 (123 supported, 76 deferred,
-8 rejected); actual promotions in this expansion: **0**.
+**2026-11-13 publication: exactly three allocating globals promoted.**
+`aten::max.default`, `aten::min.default`, and `aten::prod.default` now have scoped
+F32 `vk:0` rank-0–8 forward/first-reverse contracts. The manifest has **216 entries:
+126 supported, 82 deferred, 8 rejected**, versus the verified 216-entry baseline
+(123/85/8), not the obsolete 207-entry count. Fresh receipt-owned qualification
+captured all 94 reduction records; only 48 (15 max / 15 min / 18 product) support
+publication, **async only**. The other 46 do not broaden helper/out/named support.
+See [reduction promotion and pending routes](vulkan_operator_capability_matrix.md#reduction-expansion-three-allocating-globals-promoted-2026-11-13)
+for numerical policy, generated autograd, recording restrictions, aliases and
+control readbacks. Historical records and ledger remain byte-identical; isolated
+snapshot authentication plus the fresh epoch replaces the old live-source-pin
+blocker narrative. Bootstrap provenance remains an independent release blocker.
+
+Only the three exact rows are updated by this promotion. Recounted table labels
+are below; the eight still-pending declarations (`prod.out`, `prod.dim_Dimname`,
+`prod.Dimname_out`, `isnan`, `masked_fill_.Tensor`, `nonzero`, `cumprod`, `flip`)
+retain their prior **Unreviewed** table labels but are explicitly **deferred** in
+the authoritative manifest. Thus its 82 deferred declarations comprise 74 Deferred
+table rows plus those eight pending rows. This is not a support claim for them.
 
 | Status | Rows |
 |---|---:|
-| Supported (scoped) | 78 |
+| Supported (scoped) | 81 |
 | Partial | 45 |
-| Deferred | 76 |
+| Deferred | 74 |
 | Unsupported (verified) | 7 |
-| Unreviewed | 3357 |
+| Unreviewed | 3356 |
 | **Total** | **3563** |
 
 
-**`Unreviewed` is not a support claim and not a rejection claim.** It means no adequate source/dispatch/capability/test evidence has been recorded yet; it marks an open work item. Missing direct Vulkan registration is never, by itself, a reason for `Unsupported (verified)`.
+**`Unreviewed` is not a support claim and not a rejection claim.** It marks an open inventory-review work item, including the eight explicitly deferred pending routes above; a label does not erase their separate runtime evidence. Missing direct Vulkan registration is never, by itself, a reason for `Unsupported (verified)`.
 
 ## Status definitions and rules used
 
 - **Supported (scoped):** a documented Vulkan contract with direct or traced-composite evidence. The *scope* is always narrower than the schema: every such row is bound to F32 (unless the note says otherwise), the stated rank/layout limits, device `vk:0`, and the autograd level in its note. Higher-order, forward-mode and transform behavior is claimed only where a note names a witness.
 - **Partial:** the same, but the repository documents a restriction on the schema's own arguments, modes or fixed shape set (listed under *Subset* in the note), or the schema is covered only by a targeted acceptance row.
-- **Deferred:** the capability manifest declares the schema `deferred_contract` / `deferred_before_vulkan`. It is not a synonym for "not found".
+- **Deferred:** the capability manifest declares the schema `deferred_contract` / `deferred_before_vulkan`. Eight pending declarations retain their earlier Unreviewed table labels as accounted above. It is not a synonym for "not found".
 - **Unsupported (verified):** positive rejection evidence (a registered `reject_*` handler plus a rejection test). Seven dispatched in-place overloads qualify; the manifest also has one rejected declaration for `aten::isfinite.out`, which is absent from the PyTorch 2.4 dispatcher and is not counted as a schema row.
 - **Unreviewed:** everything else.
 
-Evidence sources: `docs/vulkan_capabilities.json` (207 entries: 123 supported, 76 deferred, and 8 rejected declarations; one rejected entry is the absent `aten::isfinite.out` schema), direct `PrivateUse1` registration inventory from `tools/validate_vulkan_capabilities.py`, the capability matrix, focused tests named in each manifest entry, and `git log` pickaxe history. These manifest totals are not the same categories as the full dispatcher-row inventory: supported declarations split into scoped-supported and partial rows, and rejected declarations include the absent schema.
+Evidence sources: `docs/vulkan_capabilities.json` (216 entries: 126 supported, 82 deferred, and 8 rejected declarations; one rejected entry is the absent `aten::isfinite.out` schema), direct `PrivateUse1` registration inventory from `tools/validate_vulkan_capabilities.py`, the capability matrix, focused tests named in each manifest entry, and `git log` pickaxe history. These manifest totals are not the same categories as the full dispatcher-row inventory: supported declarations split into scoped-supported and partial rows, eight deferred declarations retain Unreviewed labels, and rejected declarations include the absent schema.
 
 **Commit(s) are introduction points**, not a full change history. `registration` is the earliest commit adding the `m.impl("…")` line; `declaration` is the earliest commit adding the schema to the capability manifest. Later widening of a contract is not enumerated. Composite routes with no direct registration (`matmul`, `linear`, `reshape`) show the declaration commit only. A row with no implemented support shows `—`. Nothing here substitutes the current HEAD for an implementation commit.
 
@@ -2220,7 +2226,7 @@ _test::leaky_relu.default  _test::leaky_relu(Tensor self, float v=0.01) -> Tenso
 | `aten::matrix_exp_backward.default` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::matrix_power.default` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::matrix_power.out` | Unreviewed | — | Not yet audited for Vulkan. |
-| `aten::max.default` | Deferred | — | Deferred by capability declaration (`reason: deferred_contract`, `execution_contract: deferred_before_vulkan`), declared in `852df95`; direct PrivateUse1 registration present. Evidence: [`aten::max.default`](vulkan_capabilities.json); see [Deferred operator-expansion inventory](vulkan_operator_capability_matrix.md). A registration is source evidence only, not a support claim; it may serve a different documented slice. No runtime support claimed. |
+| `aten::max.default` | Supported (scoped) | `852df95` (declaration) | F32 `vk:0`, ranks 0–8 each witnessed; validated strided/non-overlapping offset inputs, fresh non-aliasing scalar, empty rejected. Stock generated `MaxBackward1` first reverse with ties/NaNs and nonunit seeds; `first_order_or_none`, not second-order/forward/transform or whole-training support. Exactly 15 async reduction witnesses; tests `test_vulkan_global_extrema.py`, `test_vulkan_reduction_qualification.py`. Signed-zero tree-order policy and synchronized Bool control read/recording rejection in [matrix](vulkan_operator_capability_matrix.md). Formatter Double route preserved, not generalized. Evidence: [`aten::max.default`](vulkan_capabilities.json). |
 | `aten::max.dim` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::max.dim_max` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::max.names_dim` | Unreviewed | — | Not yet audited for Vulkan. |
@@ -2261,7 +2267,7 @@ _test::leaky_relu.default  _test::leaky_relu(Tensor self, float v=0.01) -> Tenso
 | `aten::median.out` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::meshgrid.default` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::meshgrid.indexing` | Unreviewed | — | Not yet audited for Vulkan. |
-| `aten::min.default` | Deferred | — | Deferred by capability declaration (`reason: deferred_contract`, `execution_contract: deferred_before_vulkan`), declared in `852df95`; direct PrivateUse1 registration present. Evidence: [`aten::min.default`](vulkan_capabilities.json); see [Deferred operator-expansion inventory](vulkan_operator_capability_matrix.md). A registration is source evidence only, not a support claim; it may serve a different documented slice. No runtime support claimed. |
+| `aten::min.default` | Supported (scoped) | `852df95` (declaration) | F32 `vk:0`, ranks 0–8 each witnessed; validated strided/non-overlapping offset inputs, fresh non-aliasing scalar, empty rejected. Stock generated `MinBackward1` first reverse with ties/NaNs and nonunit seeds; `first_order_or_none`, not second-order/forward/transform or whole-training support. Exactly 15 async reduction witnesses; tests `test_vulkan_global_extrema.py`, `test_vulkan_reduction_qualification.py`. Signed-zero tree-order policy and synchronized Bool control read/recording rejection in [matrix](vulkan_operator_capability_matrix.md). Formatter Double route preserved, not generalized. Evidence: [`aten::min.default`](vulkan_capabilities.json). |
 | `aten::min.dim` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::min.dim_min` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::min.names_dim` | Unreviewed | — | Not yet audited for Vulkan. |
@@ -2536,7 +2542,7 @@ _test::leaky_relu.default  _test::leaky_relu(Tensor self, float v=0.01) -> Tenso
 | `aten::pow_.Tensor` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::prelu.default` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::prod.Dimname_out` | Unreviewed | — | Not yet audited for Vulkan. |
-| `aten::prod.default` | Unreviewed | — | Not yet audited for Vulkan. |
+| `aten::prod.default` | Supported (scoped) | — | Default/explicit F32 on `vk:0`, ranks 0–8 each witnessed; validated strided/non-overlapping offset input, fresh non-aliasing scalar/independent scalar copy, empty identity 1. Generated `ProdBackward0` zero-safe first reverse, including one/multiple zeros; `first_order_or_none`. Requested first-gradient graphs are retained observations, not second-order proof (`any.all_out` remains a gap), forward AD, transforms or whole-training support. Exactly 18 async reduction witnesses; tests `test_vulkan_global_prod.py`, `test_vulkan_reduction_qualification.py`. Pinned AVX2 F32 numerical policy, sizing readback and recording rejection in [matrix](vulkan_operator_capability_matrix.md). No out/named/helper promotion or `prod.int_out` expansion. Evidence: [`aten::prod.default`](vulkan_capabilities.json). |
 | `aten::prod.dim_Dimname` | Unreviewed | — | Not yet audited for Vulkan. |
 | `aten::prod.dim_int` | Supported (scoped) | `c8e8e39` (registration), `852df95` (declaration) | Scope: float32; rank 2; strided/non-overlapping; autograd `first_order_or_none`. Evidence: [`aten::prod.dim_int`](vulkan_capabilities.json), tests test_vulkan_conformance.py, test_vulkan_operator_capabilities.py; cases `reduction.prod.default`; contract in [matrix](vulkan_operator_capability_matrix.md). |
 | `aten::prod.int_out` | Supported (scoped) | `c8e8e39` (registration), `852df95` (declaration) | Scope: float32; rank 2; strided/non-overlapping; autograd `first_order_or_none`; out `contiguous_out_required`. Evidence: [`aten::prod.int_out`](vulkan_capabilities.json), tests test_vulkan_conformance.py, test_vulkan_operator_capabilities.py; cases `reduction.prod.dim`; contract in [matrix](vulkan_operator_capability_matrix.md). |

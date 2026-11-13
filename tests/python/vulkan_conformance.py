@@ -6689,6 +6689,12 @@ def _reduction_qualification_cases():
 
 REDUCTION_QUALIFICATION_CASES = _reduction_qualification_cases()
 
+from tools.vulkan_reduction_publication import publication_cases
+
+REDUCTION_PUBLICATION_CASES = publication_cases(REDUCTION_QUALIFICATION_CASES)
+PUBLICATION_MANIFEST_CASE_NAMES = MANIFEST_CASE_NAMES | frozenset(
+    case.name for case in REDUCTION_PUBLICATION_CASES)
+
 
 def run_reduction_qualification_case(case: ConformanceCase, device="vk:0"):
     """Strict control-only readback accounting without changing generic gates."""

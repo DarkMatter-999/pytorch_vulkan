@@ -9,11 +9,13 @@ import pytorch_vulkan
 import torch
 import vulkan_conformance as vc
 from tools import vulkan_capability_declarations as declarations
+from tools.vulkan_reduction_publication import PUBLISHED_REDUCTION_SCHEMAS
 
 
 def test_pending_declarations_do_not_promote_unchecked_support():
-    pending = declarations.REDUCTION_PENDING_PUBLICATION
-    assert {"aten::prod.default", "aten::prod.out", "aten::prod.dim_Dimname",
+    pending = {schema: route for schema, route in declarations.REDUCTION_PENDING_PUBLICATION.items()
+               if schema not in PUBLISHED_REDUCTION_SCHEMAS}
+    assert {"aten::prod.out", "aten::prod.dim_Dimname",
             "aten::prod.Dimname_out", "aten::nonzero.default"} <= set(pending)
     for schema, route in pending.items():
         assert declarations.DECLARATIONS[schema]["status"] == "deferred"
@@ -29,7 +31,11 @@ def test_pending_declarations_do_not_promote_unchecked_support():
 def test_current_qualification_registry_is_not_published_support():
     cases = vc.REDUCTION_QUALIFICATION_CASES
     assert cases and len({c.name for c in cases}) == len(cases)
-    assert not {c.name for c in cases} & vc.MANIFEST_CASE_NAMES
+    assert not {c.name for c in cases} & {c.name for c in vc.ALL_CASES}
+    assert len(cases) == 94
+    assert len(vc.REDUCTION_PUBLICATION_CASES) == 48
+    assert {c.name for c in cases if c.declaration_id not in PUBLISHED_REDUCTION_SCHEMAS}.isdisjoint(
+        vc.PUBLICATION_MANIFEST_CASE_NAMES)
     for schema in ("aten::max.default", "aten::min.default", "aten::prod.default"):
         assert {c.inputs()[0].ndim for c in cases if c.declaration_id == schema} == set(range(9))
 
@@ -37,12 +43,18 @@ def test_current_qualification_registry_is_not_published_support():
 def test_pending_runtime_registrations_are_not_benchmark_promotions():
     from tools.vulkan_operator_benchmark_cases import load_operator_cases
     catalog = {e['schema']: e for e in load_operator_cases(Path('.'))['entries']}
+    manifest = json.loads(Path('docs/vulkan_capabilities.json').read_text())
+    published = {e['schema']: e for e in manifest['entries']}
     for schema in ('aten::prod.default', 'aten::isnan.default', 'aten::nonzero.default',
                    'aten::masked_fill_.Tensor', 'aten::cumprod.default', 'aten::flip.default'):
         assert catalog[schema]['status'] == 'non_comparable'
-        # Once the registration is published as a deferred entry the catalog reports its
-        # deferred contract; before publication it reports the pending-promotion reason.
-        assert 'pending' in catalog[schema]['reason'] or 'deferred' in catalog[schema]['reason']
+        entry = published[schema]
+        expected = ("no standalone benchmark adapter for this registered overload"
+                    if entry['status'] == 'supported'
+                    else f"registration contract is {entry['execution_contract']}")
+        assert catalog[schema]['reason'] == expected
+        if schema != 'aten::prod.default':
+            assert entry['status'] == declarations.DECLARATIONS[schema]['status'] == 'deferred'
 
 
 def test_new_qualification_requires_recording():

@@ -7118,4 +7118,18 @@ for _schema in REDUCTION_PENDING_PUBLICATION:
         elif _schema == "aten::masked_fill_.Tensor":
             DECLARATIONS[_schema]["dtypes"]["inputs"] = ["float32", "bool"]
 
+# Apply only after cloning deferred helper templates: registration is not promotion.
+from tools.vulkan_reduction_publication import PUBLISHED_REDUCTION_SCHEMAS
+
+for _schema in PUBLISHED_REDUCTION_SCHEMAS:
+    DECLARATIONS[_schema].update(
+        status="supported", reason="supported_contract",
+        execution_contract="vulkan_compute", autograd="first_order_or_none",
+        aliasing="no_overlap", out="not_applicable", inplace="not_applicable",
+        empty=("reduction_identity_or_nan" if _schema == "aten::prod.default"
+               else "empty_rejected"),
+        dtypes={"inputs": ["float32"], "outputs": ["float32"]},
+        ranks={"min": 0, "max": 8},
+    )
+
 __all__ = ["DECLARATIONS", "REDUCTION_PENDING_PUBLICATION"]

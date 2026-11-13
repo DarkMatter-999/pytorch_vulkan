@@ -5,28 +5,35 @@ separates **metadata construction** from **consuming-operator execution**: a
 successful view operation guarantees valid metadata and storage range, not
 universal operator support.
 
-## Reduction expansion: implemented, pending capability promotion (2026-11-06)
+## Reduction expansion: three allocating globals promoted (2026-11-13)
 
-**No new published support entries or roadmap promotions.** The checked-in
-`vulkan_capabilities.json` remains the previous published artifact (207 entries:
-123 supported, 76 deferred, 8 rejected). Current runtime qualification is separate:
-94 additive `reductions-expansion.*` records in `vulkan_coverage.json`, the
-unpublished `REDUCTION_QUALIFICATION_CASES` registry in `vulkan_conformance.py`,
-and `test_vulkan_reduction_qualification.py` plus the focused family suites.
-These records do not authorize unchecked manifest generation. All 738 previous
-coverage members are unchanged. Source-pin validation currently blocks generation
-at `g1.dot.rank1.forward: source identity differs from current fixture/source`;
-validation independently rejects the historical `g2` add.cpp source pin. Historical
-captures were not refreshed and validators were not relaxed.
+**Only `aten::max.default`, `aten::min.default`, and `aten::prod.default` gain
+published support.** `vulkan_capabilities.json` contains 216 entries: 126 supported,
+82 deferred, 8 rejected (baseline: 216, 123/85/8). The current receipt-owned epoch
+`c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5`
+captures all 94 `reductions-expansion.*` records; exactly 48 are published, with
+15 max, 15 min and 18 product witnesses, **async only**. The other 46 stay excluded
+from publication and evidence basis. `REDUCTION_QUALIFICATION_CASES` remains the
+complete dedicated capture registry; `REDUCTION_PUBLICATION_CASES` is its disjoint
+48-case manifest projection, not an addition to ordinary conformance traversal.
+
+Fresh qualification on the final controls passed 838 focused regression tests,
+full async/sync capture, release validation and each live mode validation. These
+are 2026-11-13 recorded runs; deterministic publication and CPU-only validation
+do not themselves execute Vulkan. Historical coverage and its authenticated ledger
+remain byte-identical. Their old source pins are authenticated through isolated
+historical snapshots, not compared to the live tree or waived. The former
+207-entry/source-pin-blocked publication narrative no longer describes the current
+lifecycle. Bootstrap-provenance migration remains an independent release blocker.
 
 Reference: PyTorch 2.4.0+cpu, revision
 `e4ee3be4063b7c430974252fdf7db42273388d86`. Vulkan execution evidence is tiny,
 CPU-seeded **RADV Renoir iGPU only**. No scalability, stress or performance claim.
 
-| Exact runtime route (pending promotion) | Qualified slice and limits |
+| Exact runtime route / publication status | Qualified slice and limits |
 | --- | --- |
-| `aten::max.default`, `aten::min.default` | F32, validated positive-stride/non-overlapping offset inputs, ranks 0–8 (each rank captured); fresh scalar, empty input rejects. Stock generated first reverse with ties/NaN masks and nonunit seeds; no custom global derivative. Existing formatter Double routing preserved. |
-| `aten::prod.default` | F32 default/explicit F32, ranks 0–8 (each captured), scalar independent copy, empty identity 1, offset/noncontiguous input. Generated `ProdBackward0`, zero-safe first reverse and requested first-gradient graphs, including one/multiple zeros. No general higher-order/transform claim. |
+| `aten::max.default`, `aten::min.default` — promoted | F32, `vk:0`, validated positive-stride/non-overlapping offset inputs, ranks 0–8 (each rank captured); fresh non-aliasing scalar, empty input rejects. Stock generated `MaxBackward1` / `MinBackward1` first reverse with ties/NaN masks and nonunit seeds; no custom global derivative. Existing formatter Double routing preserved, not promoted as general Double support. |
+| `aten::prod.default` — promoted | F32 default/explicit F32, `vk:0`, ranks 0–8 (each captured), fresh non-aliasing scalar/independent scalar copy, empty identity 1, validated non-overlapping offset/noncontiguous input. Generated `ProdBackward0`, zero-safe first reverse and requested first-gradient graphs, including one/multiple zeros. Manifest autograd remains `first_order_or_none`; no general higher-order/transform claim. |
 | `aten::prod.out` | Stock **CompositeExplicitAutograd**, no direct Vulkan registration. Uses functional product plus resize/copy; supplied output identity, bounded F32 output layouts/resizing and qualified safe aliases. Python `torch.prod(x, out=...)` has no global binding in this version: exact global overload is `torch.ops.aten.prod.out`. Grad-enabled composite can succeed forward with a differentiable result, then raise its upstream NotImplemented derivative error at backward; not an immediate blanket out rejection. |
 | `aten::prod.Dimname_out` | Stock **CompositeImplicitAutograd** resolves names to existing `prod.int_out`; no direct named registration. CPU-named→Vulkan transfer, keepdim/wildcards/name propagation, conflict/missing-name and named-resize rejection. Integer/named out uses upstream immediate autograd checks (input or destination requiring grad), unlike global out. no_grad cases are separately qualified. |
 | `aten::prod.dim_Dimname` | Exact stock allocating named composite, not fictitious `aten::prod.Dimname`; named and integer allocating forward preserve reduction names. This is not broad named-autograd qualification. |
@@ -56,8 +63,12 @@ input's bounding span are conservatively unqualified. CPU-accepted incidental
 alias corruption is not emulated. Global-out safe exact aliases use its stock
 functional temporary. No arbitrary named, alias or dtype-promotion claim.
 
-The original published rows below retain their historical envelopes; they are
-not evidence that pending runtime expansions have passed publication gates.
+The remaining 46 captured cases cover global/named product-out and allocating
+named product (6), `isnan`/`masked_fill_.Tensor`/`cumprod`/`flip`/`nonzero` (24),
+and additive `sum.default`/`eq.Tensor_out`/`eq.Scalar_out`/`div.Tensor` evidence
+(16). None expands an existing helper contract; out/named/helper APIs above remain
+pending. Other published rows below retain their existing envelopes, including
+`prod.int_out`; their pending runtime expansions have not passed publication gates.
 
 The machine-readable contract is `docs/vulkan_capabilities.json`. Its unique
 schema entries mirror the supported and deferred inventories below; constrained
@@ -375,7 +386,7 @@ are removed from this inventory.
 | Roadmap family | Deferred schemas |
 | --- | --- |
 | transfer/creation | `_copy_from_and_resize`, `resize_`, `set_` |
-| reductions/indexing | `max`, `min`, `prod.out`, `prod.Dimname_out` |
+| reductions/indexing | `prod.out`, `prod.dim_Dimname`, `prod.Dimname_out`, `isnan.default`, `masked_fill_.Tensor`, `nonzero.default`, `cumprod.default`, `flip.default` |
 
 The two NLL out overloads (`nll_loss_forward.output` and
 `nll_loss_backward.grad_input`) have left the deferred inventory. On `vk:0`
@@ -429,6 +440,7 @@ limits. It avoids hidden CPU fallback; the masked-select value-view contract
 permits intentional Vulkan-to-Vulkan value-view materialization and forbids hidden CPU payload materialization or readback. The final `.cpu()` comparison is an explicit presentation transfer, not fallback.
 
 <!-- Vulkan conformance supported schemas:
+ aten::max.default,aten::min.default,aten::prod.default,
  aten::sum.dim_IntList,aten::mean.dim,aten::argmax.default,aten::amax.default,aten::amax.out,
  aten::amin.default,aten::amin.out,aten::prod.dim_int,aten::prod.int_out,
  aten::_softmax.default,aten::_softmax.out,aten::_log_softmax.default,aten::_log_softmax.out,
@@ -494,8 +506,8 @@ aten::hardswish_backward.default,aten::hardtanh.default,aten::hardtanh_.default,
 aten::isfinite.out,aten::le.Scalar_out,aten::le.Tensor_out,aten::leaky_relu.out,
 aten::leaky_relu_backward.grad_input,aten::log.out,aten::log_sigmoid_backward.default,
 aten::log_sigmoid_backward.grad_input,aten::log_sigmoid_forward.default,aten::log_sigmoid_forward.output,
-aten::logit.default,aten::logit.out,aten::lt.Scalar,aten::lt.Scalar_out,aten::lt.Tensor_out,aten::max.default,
-aten::maximum.out,aten::mean.default,aten::mean.out,aten::min.default,
+aten::logit.default,aten::logit.out,aten::lt.Scalar,aten::lt.Scalar_out,aten::lt.Tensor_out,
+aten::maximum.out,aten::mean.default,aten::mean.out,
   aten::minimum.out,aten::mm.out,
 aten::native_dropout.default,aten::native_dropout_backward.default,
 aten::ne.Scalar_out,aten::ne.Tensor,aten::ne.Tensor_out,aten::neg.out,

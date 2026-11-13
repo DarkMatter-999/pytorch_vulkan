@@ -100,6 +100,10 @@ TEST_VALUES = frozenset(
         "tests/python/test_vulkan_pooling_out.py",
         "tests/python/test_vulkan_interpolation_out.py",
         "tests/python/test_vulkan_nll_loss_out.py",
+        "tests/python/test_vulkan_reduction_qualification.py",
+        "tests/python/test_vulkan_global_extrema.py",
+        "tests/python/test_vulkan_global_prod.py",
+        "tests/python/test_vulkan_reduction_capability_evidence.py",
     }
 )
 
@@ -1748,6 +1752,14 @@ def validate_manifest_data(data: dict[str, Any], root: Path, *, legacy_evidence:
             expected_witnesses["reverse_second_order_cases"] = reverse
         if entry.get("witnesses") != expected_witnesses:
             raise ValueError("aten::cat.default manifest witnesses differ from validated TensorList records")
+    from tools.vulkan_reduction_publication import PUBLISHED_REDUCTION_SCHEMAS, expected_publication_schemas
+    if any(e.get("schema") in PUBLISHED_REDUCTION_SCHEMAS and e.get("status") == "supported"
+           for e in entries):
+        from reduction_capability_evidence import validate_reduction_evidence, validate_reduction_entries
+        coverage = coverage_evidence()
+        selected = {name: coverage[name] for name in expected_publication_schemas() if name in coverage}
+        validate_reduction_evidence(selected, scope="publication")
+        validate_reduction_entries(entries, coverage)
     validate_evidence_basis(data, entries, root, legacy=legacy_evidence)
     composite = set(STOCK_COMPOSITE_ROUTES)
     if composite & source:

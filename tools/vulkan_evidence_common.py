@@ -107,7 +107,8 @@ def _harness_modules(root: Path) -> tuple[str, ...]:
 
 
 def family_controls(root: Path, family: str) -> list[str]:
-    declarations = ("tools/vulkan_capability_declarations.py",)
+    declarations = ("tools/vulkan_capability_declarations.py",
+                    "tools/vulkan_reduction_publication.py")
     if family == "g1":
         extra = _G1
     elif family == "g2":

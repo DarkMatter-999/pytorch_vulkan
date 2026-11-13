@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 from tools import vulkan_epoch  # noqa: E402
 from tools import vulkan_evidence_ledger as ledger_tool  # noqa: E402
 from tools.vulkan_evidence_common import digest  # noqa: E402
+from tools.vulkan_reduction_publication import record_is_publishable  # noqa: E402
 import tools.validate_vulkan_capabilities as validator  # noqa: E402
 
 BASELINE = "ca08d8c97279d994a0624f86f6f22e5e00bd6535"
@@ -86,11 +87,114 @@ def test_historical_records_cannot_be_current():
         validator.validate_vector_matmul_evidence(g1, ROOT, require_complete=True)
 
 
-def test_pending_reduction_records_are_not_eligible_for_publication(epoch):
+def test_only_approved_reduction_records_are_eligible_for_publication(epoch):
     eligible = vulkan_epoch.eligible_records(ROOT)
-    assert not any(name.startswith("reductions-expansion.") for name in eligible)
+    reductions = epoch["modes"]["async"]["families"]["reductions"]["records"]
+    assert set(eligible) & set(reductions) == {
+        name for name, record in reductions.items()
+        if record_is_publishable("reductions", name, record)}
+    assert sum(name.startswith("reductions-expansion.") for name in eligible) == 48
     pending = vulkan_epoch.eligible_records(ROOT, include_pending=True)
     assert sum(name.startswith("reductions-expansion.") for name in pending) == 94
+
+
+def test_current_epoch_reduction_tamper_reaches_strict_validator(epoch):
+    records = copy.deepcopy(epoch["modes"]["async"]["families"]["reductions"]["records"])
+    name = "reductions-expansion.prod.graph.onezero"
+    del records[name]["first_gradient_graph_preserved"]
+    with pytest.raises(vulkan_epoch.EpochError, match=name):
+        vulkan_epoch._validate_family("reductions", "async", records, ROOT, None, None, None)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("primary_input", {"dtype": "float32", "rank": 1}),
+    ("output_dtype", "float64"),
+    ("output_rank", 1),
+    ("output_names", ["forged"]),
+    ("control_readback", {"bool_scalars": 0, "sizing_long_scalars": 0,
+                          "bool_bytes": 0, "sizing_bytes": 0,
+                          "synchronized_before_read": True}),
+], ids=["primary-input", "output-dtype", "output-rank", "output-names", "control"])
+def test_current_epoch_reduction_metadata_tamper_reaches_strict_validator(epoch, field, value):
+    records = copy.deepcopy(epoch["modes"]["async"]["families"]["reductions"]["records"])
+    name = "reductions-expansion.max.backward.ties"
+    records[name][field] = value
+    with pytest.raises(vulkan_epoch.EpochError, match=name):
+        vulkan_epoch._validate_family("reductions", "async", records, ROOT, None, None, None)
+
+
+def test_current_epoch_reduction_family_validates_all_94_records(epoch):
+    records = copy.deepcopy(epoch["modes"]["async"]["families"]["reductions"]["records"])
+    vulkan_epoch._validate_family("reductions", "async", records, ROOT, None, None, None)
+    # Pending records are excluded from publication, not from family validation.
+    name = "reductions-expansion.prod-out.rank0"
+    records[name]["execution"]["fallbacks"] = 1
+    with pytest.raises(vulkan_epoch.EpochError, match=name):
+        vulkan_epoch._validate_family("reductions", "async", records, ROOT, None, None, None)
+
+
+@pytest.mark.parametrize("family", ["conformance", "stock_linear", "reductions"])
+def test_new_policy_and_oracle_are_capture_controls(family):
+    from tools.vulkan_evidence_common import family_controls
+
+    controls = family_controls(ROOT, family)
+    assert "tools/vulkan_reduction_publication.py" in controls
+    assert "tests/python/reduction_capability_evidence.py" in controls
+
+
+@pytest.mark.parametrize("receipt_inputs_current", [False, True], ids=["saved-inputs", "current-inputs"])
+def test_controls_and_receipt_fail_independently(epoch, monkeypatch, receipt_inputs_current):
+    from tools import vulkan_build_receipt as receipts
+    from tools.vulkan_evidence_common import build_closure, hashes
+
+    epoch = copy.deepcopy(epoch)
+    if receipt_inputs_current:
+        # Synthetic unit baseline only: exercise the post-recapture source-match state.
+        receipt = epoch["build_receipt"]
+        receipt["inputs"] = hashes(ROOT, build_closure(ROOT))
+        receipt["digest"] = digest({k: v for k, v in receipt.items() if k != "digest"})
+        for bundle in epoch["modes"].values():
+            bundle["receipt_digest"] = receipt["digest"]
+        _refresh(epoch)
+
+    candidate = copy.deepcopy(epoch)
+    family = sorted(candidate["modes"]["async"]["families"])[0]
+    controls = candidate["modes"]["async"]["families"][family]["controls"]
+    controls[sorted(controls)[0]] = "0" * 64
+    _refresh(candidate)
+    with monkeypatch.context() as patch:
+        patch.setattr(receipts, "validate_receipt", lambda *args, **kwargs: {"artifact": "verified"})
+        _fails(candidate, "capture controls changed")
+    # Introduce our own source drift, regardless of whether the saved receipt is current.
+    # Refresh integrity so real validation must reject the source closure, not its digest.
+    drifted_receipt = copy.deepcopy(epoch["build_receipt"])
+    drifted_receipt["inputs"]["tools/vulkan_evidence_common.py"] = "0" * 64
+    drifted_receipt["digest"] = digest(
+        {k: v for k, v in drifted_receipt.items() if k != "digest"})
+    with pytest.raises(ValueError, match="source closure changed:.*tools/vulkan_evidence_common.py"):
+        receipts.validate_receipt(drifted_receipt, ROOT)
+
+
+def test_policy_hash_drift_invalidates_cached_eligibility(epoch, monkeypatch):
+    """Non-evidence cache unit: prime the token, never vouch for stale controls."""
+    from tools import vulkan_build_receipt as receipts
+
+    monkeypatch.setattr(receipts, "validate_receipt", lambda *args, **kwargs: {"artifact": "verified"})
+    monkeypatch.setattr(vulkan_epoch, "_VALIDATED", {
+        str(ROOT.resolve()): vulkan_epoch._fingerprint(ROOT, epoch, False)})
+    vulkan_epoch.eligible_records(ROOT)
+    real_hashes = vulkan_epoch.hashes
+
+    def drifted(root, rels):
+        result = real_hashes(root, rels)
+        path = "tools/vulkan_reduction_publication.py"
+        if path in result:
+            result[path] = "0" * 64
+        return result
+
+    monkeypatch.setattr(vulkan_epoch, "hashes", drifted)
+    with pytest.raises(vulkan_epoch.EpochError, match="capture controls changed"):
+        vulkan_epoch.eligible_records(ROOT)
 
 
 def test_stale_dependency_names_the_path_and_recapture_command(epoch):
@@ -437,7 +541,7 @@ def test_eligibility_never_survives_a_changed_torch_library(epoch, monkeypatch):
 def _case_modes(epoch, name):
     modes = {m for m, b in epoch["modes"].items()
              for f, body in b["families"].items()
-             if name in body["records"] and f not in ("graph_modes", "reductions")}
+             if name in body["records"] and record_is_publishable(f, name, body["records"][name])}
     if name in vulkan_epoch.GRAPH_MODE_CASES:
         modes.add("sync")
     return sorted(modes)
@@ -619,19 +723,41 @@ def test_every_published_witness_resolves_to_an_eligible_epoch_record(manifest):
 
 
 def test_every_preexisting_capability_contract_is_unchanged_from_the_baseline(manifest):
-    """No promotions: every pre-existing entry (supported, deferred, rejected) equals the
-    baseline apart from the itemized provenance fields."""
+    """Only the three approved promotions may differ from historical contracts."""
+    from tools.vulkan_reduction_publication import PUBLISHED_REDUCTION_SCHEMAS, expected_publication_schemas
     baseline = json.loads(subprocess.check_output(
         ["git", "show", f"{BASELINE}:docs/vulkan_capabilities.json"], cwd=ROOT))
     current = {e["schema"]: e for e in manifest["entries"]}
     provenance = {"evidence_basis", "evidence_modes"}
     assert len(baseline["entries"]) == 207
+    promoted = {s for s in PUBLISHED_REDUCTION_SCHEMAS if current[s]['status'] == 'supported'}
+    assert promoted in (set(), set(PUBLISHED_REDUCTION_SCHEMAS))
     for old in baseline["entries"]:
+        if old['schema'] in promoted:
+            continue
         new = {k: v for k, v in current[old["schema"]].items() if k not in provenance}
         assert new == old, f"{old['schema']}: contract changed"
-    assert sum(e["status"] == "supported" for e in manifest["entries"]) == 123
+    for schema in promoted:
+        entry = current[schema]
+        assert entry['ranks'] == {'min': 0, 'max': 8}
+        assert entry['dtypes'] == {'inputs': ['float32'], 'outputs': ['float32']}
+        assert entry['autograd'] == 'first_order_or_none'
+        assert entry['aliasing'] == 'no_overlap'
+        assert entry['execution_contract'] == 'vulkan_compute'
+        assert entry['reason'] == 'supported_contract'
+        assert entry['out'] == entry['inplace'] == 'not_applicable'
+        assert entry['empty'] == ('reduction_identity_or_nan' if schema == 'aten::prod.default'
+                                  else 'empty_rejected')
+        assert {c['name'] for c in entry['test_cases'] if c['supported']} == {
+            n for n, s in expected_publication_schemas().items() if s == schema}
+    assert len(current) == 216
+    assert sum(e['status'] == 'supported' for e in current.values()) == 123 + len(promoted)
+    assert sum(e['status'] == 'deferred' for e in current.values()) == 85 - len(promoted)
+    assert sum(e['status'] == 'rejected' for e in current.values()) == 8
     added = set(current) - {e["schema"] for e in baseline["entries"]}
-    assert len(added) == 9 and all(current[s]["status"] == "deferred" for s in added)
+    assert len(added) == 9
+    assert all(current[s]['status'] == 'deferred' for s in added - {'aten::prod.default'})
+    assert current['aten::prod.default']['status'] == ('supported' if promoted else 'deferred')
 
 
 @pytest.mark.parametrize("name", ["view.reshape.copy.trainable-seed",

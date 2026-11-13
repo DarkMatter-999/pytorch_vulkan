@@ -1,6 +1,7 @@
 import os
 import re
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -83,11 +84,23 @@ def test_registry_cases_are_typed_and_have_cpu_references():
     assert all(isinstance(case, ConformanceCase) for case in ALL_CASES)
     assert all(case.cpu_reference is not None for case in ALL_CASES)
     stock_linear_route_names = {case["name"] for case in STOCK_LINEAR_ROUTE_CASES}
-    assert {case.name for case in ALL_CASES} == MANIFEST_CASE_NAMES - stock_linear_route_names
+    reduction_names = {case.name for case in vc.REDUCTION_PUBLICATION_CASES}
+    assert {case.name for case in ALL_CASES} == (
+        MANIFEST_CASE_NAMES - stock_linear_route_names - reduction_names)
+    assert {case.name for case in (*ALL_CASES, *vc.REDUCTION_PUBLICATION_CASES)} == (
+        vc.PUBLICATION_MANIFEST_CASE_NAMES - stock_linear_route_names)
+
+
+def test_registry_publication_names_match_committed_manifest():
+    from tools.validate_vulkan_capabilities import load_manifest
+    manifest = load_manifest(Path('docs/vulkan_capabilities.json'))
+    assert {c['name'] for entry in manifest['entries'] for c in entry['test_cases']} == (
+        vc.PUBLICATION_MANIFEST_CASE_NAMES)
 
 
 def test_registry_supported_and_deferred_schemas_match_manifest():
-    supported = {case.declaration_id for case in ALL_CASES if case.supported}
+    supported = {case.declaration_id for case in (*ALL_CASES, *vc.REDUCTION_PUBLICATION_CASES)
+                 if case.supported}
     assert supported == DECLARED_OPERATION_MANIFEST
     assert not supported & ROADMAP_DEFERRED_SCHEMAS
 

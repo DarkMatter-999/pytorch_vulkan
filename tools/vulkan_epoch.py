@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "tests/python"))
 from tools.vulkan_evidence_common import (  # noqa: E402
     build_closure, digest, family_controls, file_sha, hashes,
 )
+from tools.vulkan_reduction_publication import record_is_publishable  # noqa: E402
 
 EPOCH = "docs/vulkan_current_qualification.json"
 FAMILY_MODES = {
@@ -50,9 +51,6 @@ MODE_FAMILIES = {
     mode: tuple(f for f, modes in FAMILY_MODES.items() if mode in modes)
     for mode in ("async", "sync")
 }
-# Stage 1 publishes no new capabilities: reduction records are validated and kept
-# in the epoch but stay out of the manifest witness selection until Stage 2.
-PENDING_FAMILIES = frozenset({"reductions"})
 SEMANTIC_KEYS = ("schema", "input_dtypes", "input_ranks", "input_shapes", "operands",
                  "output_dtype", "output_rank", "gradients", "parity", "primary_input",
                  "reverse_autograd")
@@ -227,6 +225,10 @@ def _validate_family(family, mode, records, root, validator, validate_g2, valida
             validate_mse(records, root, require_complete=True)
         elif family == "stock_linear":
             validator.validate_stock_linear_route_evidence(records)
+        elif family == "reductions":
+            from reduction_capability_evidence import validate_reduction_evidence
+
+            validate_reduction_evidence(records, scope="family")
         elif family == "conformance":
             # The same strict domain contracts the generator applies to these witnesses.
             validator.validate_convolution_evidence(records, require_complete=True)
@@ -421,7 +423,9 @@ def _fingerprint(root: Path, epoch: dict, release: bool) -> str:
 def eligible_records(root: Path, *, mode: str = "async", include_pending: bool = False,
                      release: bool = False, required: bool = False) -> dict | None:
     """Selection boundary: records the manifest may cite. None when no epoch exists
-    (raises when ``required``: publication fails closed without current receipts)."""
+    (raises when ``required``: publication fails closed without current receipts).
+    ``include_pending`` exposes diagnostic records, not publication authorization.
+    """
     epoch = load_epoch(root)
     if epoch is None:
         if required:
@@ -444,9 +448,9 @@ def eligible_records(root: Path, *, mode: str = "async", include_pending: bool =
         _VALIDATED[str(Path(root).resolve())] = key
     merged: dict = {}
     for family, body in epoch["modes"][mode]["families"].items():
-        if family in PENDING_FAMILIES and not include_pending:
-            continue
-        merged.update(body["records"])
+        merged.update({name: record for name, record in body["records"].items()
+                       if (include_pending and family != "graph_modes")
+                       or record_is_publishable(family, name, record)})
     if mode == "async":
         merged.pop("graph_modes", None)
         return merge_graph_modes(epoch, merged)
@@ -482,12 +486,14 @@ def evidence_basis(root: Path, case_names) -> tuple[list[dict], list[str]]:
     epoch = load_epoch(root)
     if epoch is None:
         return [], []
+    eligible_records(root, required=True, release=release_requested())
     groups: dict[tuple, list[str]] = {}
     common: set[str] | None = None
     for name in sorted(case_names):
         found = [(mode, family) for mode, bundle in epoch["modes"].items()
                  for family, body in bundle["families"].items()
-                 if name in body["records"] and family not in PENDING_FAMILIES
+                 if name in body["records"]
+                 and record_is_publishable(family, name, body["records"][name])
                  and family != "graph_modes"]
         if name in GRAPH_MODE_CASES:
             found.append(("sync", "conformance"))  # the sync observation completes the record

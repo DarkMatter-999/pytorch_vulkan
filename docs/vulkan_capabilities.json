@@ -21,7 +21,7 @@
           "cases": [
             "attention.bmm.forward_backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -31,7 +31,7 @@
           "cases": [
             "matrix.graph.bmm.generated"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async",
@@ -126,7 +126,7 @@
             "aten._adaptive_avg_pool2d.global",
             "aten._adaptive_avg_pool2d.global.strided"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -215,7 +215,7 @@
           "cases": [
             "aten._adaptive_avg_pool2d.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -295,7 +295,7 @@
           "cases": [
             "transfer.copy_from.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -377,7 +377,7 @@
             "reduction.log-softmax.default.rank1",
             "reduction.log-softmax.default.wide"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -473,7 +473,7 @@
           "cases": [
             "reduction.log-softmax.dim"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -553,7 +553,7 @@
           "cases": [
             "reduction.log-softmax.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -633,7 +633,7 @@
           "cases": [
             "view.reshape-alias.metadata"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -713,7 +713,7 @@
           "cases": [
             "reduction.softmax.default"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -793,7 +793,7 @@
           "cases": [
             "reduction.softmax.dim"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -873,7 +873,7 @@
           "cases": [
             "reduction.softmax.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -953,7 +953,7 @@
           "cases": [
             "transfer.to_copy.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1033,7 +1033,7 @@
           "cases": [
             "unary.abs.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1114,7 +1114,7 @@
             "arithmetic.autograd.add-scalar",
             "scalar.add.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1202,7 +1202,7 @@
           "cases": [
             "out.add.scalar.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1283,7 +1283,7 @@
             "arithmetic.autograd.add-tensor",
             "binary.add.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1383,7 +1383,7 @@
           "cases": [
             "out.add.tensor.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1463,7 +1463,7 @@
           "cases": [
             "optimizer.add.inplace"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1543,7 +1543,7 @@
           "cases": [
             "optimizer.addcdiv.inplace"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1623,7 +1623,7 @@
           "cases": [
             "optimizer.addcmul.inplace"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1704,7 +1704,7 @@
             "addmm.forward",
             "matrix.graph.addmm.generated"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1803,7 +1803,7 @@
           "cases": [
             "addmm.out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1884,7 +1884,7 @@
           "cases": [
             "reduction.amax.default"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -1964,7 +1964,7 @@
           "cases": [
             "reduction.amax.dim"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -2044,7 +2044,7 @@
           "cases": [
             "reduction.amin.default"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -2124,7 +2124,7 @@
           "cases": [
             "reduction.amin.dim"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -2206,7 +2206,7 @@
             "indexing.argmax.optional-dim.keepdim",
             "indexing.argmax.strided"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -2296,7 +2296,7 @@
           "cases": [
             "view.as-strided.metadata"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -2397,7 +2397,7 @@
             "convolution.transposed.forward.bias-absent",
             "convolution.transposed.forward.bias-present"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -2668,7 +2668,7 @@
             "convolution.transposed.backward.bias-present.mask-110",
             "convolution.transposed.backward.bias-present.mask-111"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -2994,7 +2994,7 @@
           "cases": [
             "transfer.copy.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3074,7 +3074,7 @@
           "cases": [
             "optimizer.div.scalar"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3156,7 +3156,7 @@
             "scalar-division.rank1",
             "scalar-division.rank2"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3257,7 +3257,7 @@
           "cases": [
             "transfer.empty.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3337,7 +3337,7 @@
           "cases": [
             "transfer.empty_strided.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3417,7 +3417,7 @@
           "cases": [
             "unary.gelu.tanh.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3497,7 +3497,7 @@
           "cases": [
             "unary.gelu.tanh.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3577,7 +3577,7 @@
           "cases": [
             "optimizer.lerp.out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3657,7 +3657,7 @@
           "cases": [
             "optimizer.lerp.inplace"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3739,7 +3739,7 @@
             "linear.forward",
             "linear.forward.strided"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -3832,7 +3832,7 @@
             "linear.rank8.offset-transposed.bias-present.no-grad",
             "linear.rank8.offset-transposed.bias-present.trainable"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "stock_linear",
           "modes": [
             "async"
@@ -4380,7 +4380,7 @@
             "masked-select.bool-mask",
             "masked-select.strided-value-view"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -4474,7 +4474,7 @@
             "reduction.mean.empty-dim",
             "reduction.mean.optional-dim"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -4564,7 +4564,7 @@
           "cases": [
             "mm.forward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -4574,7 +4574,7 @@
           "cases": [
             "matrix.graph.mm.generated"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async",
@@ -4673,7 +4673,7 @@
             "g1.matmul.vv.at",
             "g1.matmul.vv.torch-matmul"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "g1",
           "modes": [
             "async"
@@ -4900,7 +4900,7 @@
             "g2.zero-batch.none.grad-mode.@",
             "g2.zero-batch.none.grad-mode.matmul"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "g2",
           "modes": [
             "async",
@@ -6289,7 +6289,7 @@
             "loss.mse.rank1",
             "loss.mse.sum"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -6388,7 +6388,7 @@
             "mse-ad.scalar-sum-target.functional",
             "mse-ad.scalar-sum-target.module"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "mse",
           "modes": [
             "async",
@@ -7133,7 +7133,7 @@
           "cases": [
             "loss.mse.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7214,7 +7214,7 @@
             "arithmetic.autograd.mul-scalar",
             "scalar.mul.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7302,7 +7302,7 @@
           "cases": [
             "out.mul.scalar.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7383,7 +7383,7 @@
             "arithmetic.autograd.mul-tensor",
             "binary.mul.float32.empty"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7395,7 +7395,7 @@
             "g1.mul.broadcast.rank2",
             "g1.mul.broadcast.rank3-rank2"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "g1",
           "modes": [
             "async"
@@ -7515,7 +7515,7 @@
           "cases": [
             "out.mul.tensor.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7595,7 +7595,7 @@
           "cases": [
             "optimizer.mul.scalar.inplace"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7678,7 +7678,7 @@
             "normalization.native-batch-norm.4d",
             "normalization.native-batch-norm.4d-single-channel"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7781,7 +7781,7 @@
             "normalization.native-batch-norm-backward",
             "normalization.native-batch-norm-backward.4d"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7872,7 +7872,7 @@
             "unary.neg.float32",
             "unary.neg.float32.strided"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -7978,7 +7978,7 @@
             "classification.nll-backward.weighted.sum",
             "classification.nll-backward.wide"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8106,7 +8106,7 @@
             "classification.nll-backward-out.rank2.none",
             "classification.nll-backward-out.rank2.sum"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8227,7 +8227,7 @@
             "classification.nll-forward.weighted.total-weight",
             "classification.nll-forward.wide"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8369,7 +8369,7 @@
             "classification.nll-forward-out.rank2.none",
             "classification.nll-forward-out.rank2.sum"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8481,7 +8481,7 @@
           "cases": [
             "reduction.prod.default"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8561,7 +8561,7 @@
           "cases": [
             "reduction.prod.dim"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8641,7 +8641,7 @@
           "cases": [
             "unary.relu.float32.empty"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8723,7 +8723,7 @@
             "view.reshape.float32",
             "view.reshape.offset-copy.second-order"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8818,7 +8818,7 @@
           "cases": [
             "scalar.rsub.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8898,7 +8898,7 @@
           "cases": [
             "out.rsub.scalar.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -8979,7 +8979,7 @@
             "unary.sigmoid.float32",
             "unary.sigmoid.float32.empty"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9069,7 +9069,7 @@
           "cases": [
             "unary.sigmoid.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9149,7 +9149,7 @@
           "cases": [
             "optimizer.sqrt.out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9229,7 +9229,7 @@
           "cases": [
             "scalar.sub.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9309,7 +9309,7 @@
           "cases": [
             "out.sub.scalar.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9389,7 +9389,7 @@
           "cases": [
             "binary.sub.float32.strided"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9469,7 +9469,7 @@
           "cases": [
             "out.sub.tensor.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9553,7 +9553,7 @@
             "reduction.sum.expanded-readable-input",
             "reduction.sum.keepdim.strided"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9665,7 +9665,7 @@
           "cases": [
             "unary.tanh.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9745,7 +9745,7 @@
           "cases": [
             "unary.tanh.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9826,7 +9826,7 @@
             "view.view.metadata",
             "view.view.trainable-seed"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -9914,7 +9914,7 @@
           "cases": [
             "optimizer.zero.inplace"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -10330,7 +10330,7 @@
           "cases": [
             "out.interpolation.nearest-exact.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -10411,7 +10411,7 @@
           "cases": [
             "unary.abs-out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -10491,7 +10491,7 @@
           "cases": [
             "inplace.add-scalar"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -10715,7 +10715,7 @@
           "cases": [
             "comparison.argmax-out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -10892,7 +10892,7 @@
             "out.pool.avg.backward",
             "out.pool.avg.backward.rank3"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -11178,7 +11178,7 @@
           "cases": [
             "comparison.bitwise-and-out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -11505,7 +11505,7 @@
             "cat.rank3.forward",
             "cat.rank4.native-seed"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -11643,7 +11643,7 @@
             "unary.ceil.float32.empty",
             "unary.ceil.float32.strided"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -11752,7 +11752,7 @@
             "unary.ceil-out",
             "unary.ceil-out.empty"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -11938,7 +11938,7 @@
           "cases": [
             "convolution.backward-overrideable.bias-present.mask-111"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -12018,7 +12018,7 @@
           "cases": [
             "convolution.graph.overrideable.first"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -12151,7 +12151,7 @@
             "g1.dot.rank1.grad-a-wrt-b",
             "g1.dot.rank1.grad-b-wrt-a"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "g1",
           "modes": [
             "async"
@@ -12253,7 +12253,7 @@
             "g1.mv.rank2-rank1.grad-m-wrt-x",
             "g1.mv.rank2-rank1.grad-x-wrt-m"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "g1",
           "modes": [
             "async"
@@ -12402,7 +12402,7 @@
           "cases": [
             "comparison.eq-tensor-out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -12530,7 +12530,7 @@
           "cases": [
             "inplace.fill-scalar"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -12707,7 +12707,7 @@
             "unary.gelu-out",
             "unary.gelu-out.empty"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -13329,7 +13329,7 @@
           "cases": [
             "comparison.isfinite"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -14062,7 +14062,7 @@
     },
     {
       "aliasing": "no_overlap",
-      "autograd": "not_applicable",
+      "autograd": "first_order_or_none",
       "device": {
         "index": 0,
         "type": "PrivateUse1"
@@ -14075,8 +14075,37 @@
           "float32"
         ]
       },
-      "empty": "empty_deferred",
-      "execution_contract": "deferred_before_vulkan",
+      "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reductions-expansion.max.backward.multizero",
+            "reductions-expansion.max.backward.nan",
+            "reductions-expansion.max.backward.nozero",
+            "reductions-expansion.max.backward.onezero",
+            "reductions-expansion.max.backward.scalar",
+            "reductions-expansion.max.backward.ties",
+            "reductions-expansion.max.rank0",
+            "reductions-expansion.max.rank1",
+            "reductions-expansion.max.rank2",
+            "reductions-expansion.max.rank3",
+            "reductions-expansion.max.rank4",
+            "reductions-expansion.max.rank5",
+            "reductions-expansion.max.rank6",
+            "reductions-expansion.max.rank7",
+            "reductions-expansion.max.rank8"
+          ],
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
+          "family": "reductions",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
+      "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
         "strided",
@@ -14087,25 +14116,163 @@
         "max": 8,
         "min": 0
       },
-      "reason": "deferred_contract",
+      "reason": "supported_contract",
       "required_vulkan_features": [],
       "scalar_constraints": [
         "none"
       ],
       "schema": "aten::max.default",
       "shape_constraints": [
-        "unwitnessed"
+        "2",
+        "2x1",
+        "2x1x1",
+        "2x1x1x1",
+        "2x1x1x1x1",
+        "2x1x1x1x1x1",
+        "2x1x1x1x1x1x1",
+        "2x1x1x1x1x1x1x1",
+        "2x2",
+        "3"
       ],
-      "status": "deferred",
-      "test_cases": [],
+      "status": "supported",
+      "test_cases": [
+        {
+          "name": "reductions-expansion.max.rank0",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank1",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank2",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank3",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank4",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank5",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank6",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank7",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.rank8",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.backward.scalar",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.backward.ties",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.backward.nozero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.backward.onezero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.backward.multizero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.max.backward.nan",
+          "supported": true
+        }
+      ],
       "tests": [
-        "tests/python/test_vulkan_operator_capabilities.py"
+        "tests/python/test_vulkan_global_extrema.py",
+        "tests/python/test_vulkan_operator_capabilities.py",
+        "tests/python/test_vulkan_reduction_capability_evidence.py",
+        "tests/python/test_vulkan_reduction_qualification.py"
       ],
       "witnesses": {
-        "cases": [],
-        "dtypes": [],
-        "pairs": [],
-        "ranks": []
+        "cases": [
+          "reductions-expansion.max.backward.multizero",
+          "reductions-expansion.max.backward.nan",
+          "reductions-expansion.max.backward.nozero",
+          "reductions-expansion.max.backward.onezero",
+          "reductions-expansion.max.backward.scalar",
+          "reductions-expansion.max.backward.ties",
+          "reductions-expansion.max.rank0",
+          "reductions-expansion.max.rank1",
+          "reductions-expansion.max.rank2",
+          "reductions-expansion.max.rank3",
+          "reductions-expansion.max.rank4",
+          "reductions-expansion.max.rank5",
+          "reductions-expansion.max.rank6",
+          "reductions-expansion.max.rank7",
+          "reductions-expansion.max.rank8"
+        ],
+        "dtypes": [
+          "float32"
+        ],
+        "pairs": [
+          [
+            "float32",
+            0
+          ],
+          [
+            "float32",
+            1
+          ],
+          [
+            "float32",
+            2
+          ],
+          [
+            "float32",
+            3
+          ],
+          [
+            "float32",
+            4
+          ],
+          [
+            "float32",
+            5
+          ],
+          [
+            "float32",
+            6
+          ],
+          [
+            "float32",
+            7
+          ],
+          [
+            "float32",
+            8
+          ]
+        ],
+        "ranks": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
       }
     },
     {
@@ -14142,7 +14309,7 @@
             "pooling.max-pool2d.rank3",
             "pooling.max-pool2d.rank3.indices"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -14344,7 +14511,7 @@
           "cases": [
             "reduction.mean.default"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -14424,7 +14591,7 @@
           "cases": [
             "reduction.mean.out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -14485,7 +14652,7 @@
     },
     {
       "aliasing": "no_overlap",
-      "autograd": "not_applicable",
+      "autograd": "first_order_or_none",
       "device": {
         "index": 0,
         "type": "PrivateUse1"
@@ -14498,8 +14665,37 @@
           "float32"
         ]
       },
-      "empty": "empty_deferred",
-      "execution_contract": "deferred_before_vulkan",
+      "empty": "empty_rejected",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reductions-expansion.min.backward.multizero",
+            "reductions-expansion.min.backward.nan",
+            "reductions-expansion.min.backward.nozero",
+            "reductions-expansion.min.backward.onezero",
+            "reductions-expansion.min.backward.scalar",
+            "reductions-expansion.min.backward.ties",
+            "reductions-expansion.min.rank0",
+            "reductions-expansion.min.rank1",
+            "reductions-expansion.min.rank2",
+            "reductions-expansion.min.rank3",
+            "reductions-expansion.min.rank4",
+            "reductions-expansion.min.rank5",
+            "reductions-expansion.min.rank6",
+            "reductions-expansion.min.rank7",
+            "reductions-expansion.min.rank8"
+          ],
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
+          "family": "reductions",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
+      "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
         "strided",
@@ -14510,25 +14706,163 @@
         "max": 8,
         "min": 0
       },
-      "reason": "deferred_contract",
+      "reason": "supported_contract",
       "required_vulkan_features": [],
       "scalar_constraints": [
         "none"
       ],
       "schema": "aten::min.default",
       "shape_constraints": [
-        "unwitnessed"
+        "2",
+        "2x1",
+        "2x1x1",
+        "2x1x1x1",
+        "2x1x1x1x1",
+        "2x1x1x1x1x1",
+        "2x1x1x1x1x1x1",
+        "2x1x1x1x1x1x1x1",
+        "2x2",
+        "3"
       ],
-      "status": "deferred",
-      "test_cases": [],
+      "status": "supported",
+      "test_cases": [
+        {
+          "name": "reductions-expansion.min.rank0",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank1",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank2",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank3",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank4",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank5",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank6",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank7",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.rank8",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.backward.scalar",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.backward.ties",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.backward.nozero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.backward.onezero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.backward.multizero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.min.backward.nan",
+          "supported": true
+        }
+      ],
       "tests": [
-        "tests/python/test_vulkan_operator_capabilities.py"
+        "tests/python/test_vulkan_global_extrema.py",
+        "tests/python/test_vulkan_operator_capabilities.py",
+        "tests/python/test_vulkan_reduction_capability_evidence.py",
+        "tests/python/test_vulkan_reduction_qualification.py"
       ],
       "witnesses": {
-        "cases": [],
-        "dtypes": [],
-        "pairs": [],
-        "ranks": []
+        "cases": [
+          "reductions-expansion.min.backward.multizero",
+          "reductions-expansion.min.backward.nan",
+          "reductions-expansion.min.backward.nozero",
+          "reductions-expansion.min.backward.onezero",
+          "reductions-expansion.min.backward.scalar",
+          "reductions-expansion.min.backward.ties",
+          "reductions-expansion.min.rank0",
+          "reductions-expansion.min.rank1",
+          "reductions-expansion.min.rank2",
+          "reductions-expansion.min.rank3",
+          "reductions-expansion.min.rank4",
+          "reductions-expansion.min.rank5",
+          "reductions-expansion.min.rank6",
+          "reductions-expansion.min.rank7",
+          "reductions-expansion.min.rank8"
+        ],
+        "dtypes": [
+          "float32"
+        ],
+        "pairs": [
+          [
+            "float32",
+            0
+          ],
+          [
+            "float32",
+            1
+          ],
+          [
+            "float32",
+            2
+          ],
+          [
+            "float32",
+            3
+          ],
+          [
+            "float32",
+            4
+          ],
+          [
+            "float32",
+            5
+          ],
+          [
+            "float32",
+            6
+          ],
+          [
+            "float32",
+            7
+          ],
+          [
+            "float32",
+            8
+          ]
+        ],
+        "ranks": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
       }
     },
     {
@@ -14649,7 +14983,7 @@
           "cases": [
             "inplace.mul-tensor"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -14830,7 +15164,7 @@
             "normalization.native-layer-norm.non-affine",
             "normalization.native-layer-norm.zero-width"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -14961,7 +15295,7 @@
             "normalization.native-layer-norm-backward.non-affine",
             "normalization.native-layer-norm-backward.zero-width"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -15079,7 +15413,7 @@
           "cases": [
             "comparison.ne-scalar-out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -15159,7 +15493,7 @@
           "cases": [
             "comparison.ne-tensor"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -15291,7 +15625,7 @@
           "cases": [
             "unary.neg-out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -15523,7 +15857,7 @@
           "cases": [
             "unary.relu-out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -15940,7 +16274,7 @@
             "unary.sigmoid-out",
             "unary.sigmoid-out.empty"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -16174,7 +16508,7 @@
           "cases": [
             "inplace.sub-scalar"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -16254,7 +16588,7 @@
           "cases": [
             "inplace.sub-tensor"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -16334,7 +16668,7 @@
           "cases": [
             "reduction.sum.intlist.out"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -16415,7 +16749,7 @@
             "arithmetic.autograd.sum-default",
             "reduction.sum.default"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -16504,7 +16838,7 @@
             "unary.tanh-out",
             "unary.tanh-out.empty"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -16786,7 +17120,7 @@
           "cases": [
             "out.interpolation.bilinear.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -16915,7 +17249,7 @@
           "cases": [
             "out.interpolation.nearest.backward"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -17246,7 +17580,7 @@
             "pooling.avg-pool2d.empty-batch",
             "pooling.avg-pool2d.rank3"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -17372,7 +17706,7 @@
             "pooling.avg-pool2d-backward.empty-batch",
             "pooling.avg-pool2d-backward.rank3"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -17482,7 +17816,7 @@
             "pooling.max-pool2d-backward.empty-batch",
             "pooling.max-pool2d-backward.rank3"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -17595,7 +17929,7 @@
             "interpolation.nearest.identity",
             "interpolation.nearest.scale-hint"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -17719,7 +18053,7 @@
             "interpolation.nearest-backward.empty-batch",
             "interpolation.nearest-backward.scale-hint"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -17832,7 +18166,7 @@
             "interpolation.nearest-exact.identity",
             "interpolation.nearest-exact.scale-hint"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -17952,7 +18286,7 @@
             "interpolation.nearest-exact-backward.empty-batch",
             "interpolation.nearest-exact-backward.scale-hint"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -18061,7 +18395,7 @@
             "interpolation.bilinear.identity",
             "interpolation.bilinear.scale-hint"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -18182,7 +18516,7 @@
             "interpolation.bilinear-backward.empty-batch",
             "interpolation.bilinear-backward.scale-hint"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -18290,7 +18624,7 @@
           "cases": [
             "sequence.stack.float32"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -18372,7 +18706,7 @@
             "pin.memory.f32.rank2",
             "pin.memory.f32.rank2.stride-holes"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -18472,7 +18806,7 @@
             "pin.is-pinned.pinned-input",
             "pin.is-pinned.pinned-view"
           ],
-          "epoch": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
           "family": "conformance",
           "modes": [
             "async"
@@ -18545,7 +18879,7 @@
     },
     {
       "aliasing": "no_overlap",
-      "autograd": "not_applicable",
+      "autograd": "first_order_or_none",
       "device": {
         "index": 0,
         "type": "PrivateUse1"
@@ -18558,8 +18892,40 @@
           "float32"
         ]
       },
-      "empty": "empty_deferred",
-      "execution_contract": "deferred_before_vulkan",
+      "empty": "reduction_identity_or_nan",
+      "evidence_basis": [
+        {
+          "cases": [
+            "reductions-expansion.prod.backward.multizero",
+            "reductions-expansion.prod.backward.nozero",
+            "reductions-expansion.prod.backward.onezero",
+            "reductions-expansion.prod.backward.scalar",
+            "reductions-expansion.prod.backward.ties",
+            "reductions-expansion.prod.empty",
+            "reductions-expansion.prod.graph.multizero",
+            "reductions-expansion.prod.graph.nozero",
+            "reductions-expansion.prod.graph.onezero",
+            "reductions-expansion.prod.rank0",
+            "reductions-expansion.prod.rank1",
+            "reductions-expansion.prod.rank2",
+            "reductions-expansion.prod.rank3",
+            "reductions-expansion.prod.rank4",
+            "reductions-expansion.prod.rank5",
+            "reductions-expansion.prod.rank6",
+            "reductions-expansion.prod.rank7",
+            "reductions-expansion.prod.rank8"
+          ],
+          "epoch": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
+          "family": "reductions",
+          "modes": [
+            "async"
+          ]
+        }
+      ],
+      "evidence_modes": [
+        "async"
+      ],
+      "execution_contract": "vulkan_compute",
       "inplace": "not_applicable",
       "layouts": [
         "strided",
@@ -18570,25 +18936,179 @@
         "max": 8,
         "min": 0
       },
-      "reason": "deferred_contract",
+      "reason": "supported_contract",
       "required_vulkan_features": [],
       "scalar_constraints": [
         "none"
       ],
       "schema": "aten::prod.default",
       "shape_constraints": [
-        "unwitnessed"
+        "0",
+        "2",
+        "2x1",
+        "2x1x1",
+        "2x1x1x1",
+        "2x1x1x1x1",
+        "2x1x1x1x1x1",
+        "2x1x1x1x1x1x1",
+        "2x1x1x1x1x1x1x1",
+        "2x2",
+        "3"
       ],
-      "status": "deferred",
-      "test_cases": [],
+      "status": "supported",
+      "test_cases": [
+        {
+          "name": "reductions-expansion.prod.rank0",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank1",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank2",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank3",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank4",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank5",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank6",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank7",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.rank8",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.backward.scalar",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.backward.ties",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.backward.nozero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.backward.onezero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.backward.multizero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.empty",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.graph.nozero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.graph.onezero",
+          "supported": true
+        },
+        {
+          "name": "reductions-expansion.prod.graph.multizero",
+          "supported": true
+        }
+      ],
       "tests": [
-        "tests/python/test_vulkan_operator_capabilities.py"
+        "tests/python/test_vulkan_global_prod.py",
+        "tests/python/test_vulkan_operator_capabilities.py",
+        "tests/python/test_vulkan_reduction_capability_evidence.py",
+        "tests/python/test_vulkan_reduction_qualification.py"
       ],
       "witnesses": {
-        "cases": [],
-        "dtypes": [],
-        "pairs": [],
-        "ranks": []
+        "cases": [
+          "reductions-expansion.prod.backward.multizero",
+          "reductions-expansion.prod.backward.nozero",
+          "reductions-expansion.prod.backward.onezero",
+          "reductions-expansion.prod.backward.scalar",
+          "reductions-expansion.prod.backward.ties",
+          "reductions-expansion.prod.empty",
+          "reductions-expansion.prod.graph.multizero",
+          "reductions-expansion.prod.graph.nozero",
+          "reductions-expansion.prod.graph.onezero",
+          "reductions-expansion.prod.rank0",
+          "reductions-expansion.prod.rank1",
+          "reductions-expansion.prod.rank2",
+          "reductions-expansion.prod.rank3",
+          "reductions-expansion.prod.rank4",
+          "reductions-expansion.prod.rank5",
+          "reductions-expansion.prod.rank6",
+          "reductions-expansion.prod.rank7",
+          "reductions-expansion.prod.rank8"
+        ],
+        "dtypes": [
+          "float32"
+        ],
+        "pairs": [
+          [
+            "float32",
+            0
+          ],
+          [
+            "float32",
+            1
+          ],
+          [
+            "float32",
+            2
+          ],
+          [
+            "float32",
+            3
+          ],
+          [
+            "float32",
+            4
+          ],
+          [
+            "float32",
+            5
+          ],
+          [
+            "float32",
+            6
+          ],
+          [
+            "float32",
+            7
+          ],
+          [
+            "float32",
+            8
+          ]
+        ],
+        "ranks": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
       }
     },
     {
@@ -18979,7 +19499,7 @@
     }
   ],
   "evidence_epoch": {
-    "build_receipt_digest": "c0e73cd3aa2bb56301124ef2bdefae21be769d313af88192a60a56bec4223b9f",
+    "build_receipt_digest": "9336b87f18f284186854ccc2532376fd4f52bda407f90603daaa62eed641dd3b",
     "environment": {
       "device": "vk:0",
       "driver": "radv Mesa 26.2.6-arch1.1",
@@ -18989,7 +19509,7 @@
       "vulkan_api_version": "1.4.354",
       "vulkan_instance_version": "1.4.363"
     },
-    "epoch_id": "f245acdd7eeab71e61ac2bc6d26af1f5d8f22f2ebcbf6393120f674dd0ccad05",
+    "epoch_id": "c45627301792e735d9641d12e4fa0260c6a30efabb38e35c5eac4fe4eb5eaab5",
     "ledger_sha256": "16aece18fc3b2a1d930c1b6005f386345706d7b22e412948bfa40b973c559ea3",
     "modes": [
       "async",
