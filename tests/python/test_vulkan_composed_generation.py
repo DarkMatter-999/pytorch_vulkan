@@ -1,9 +1,10 @@
 """Fresh composed generation compares captures; published history stays immutable."""
-import json
+import ast
 from pathlib import Path
 
 from composed_matmul_evidence import capture_composed_evidence, validate_composed_evidence
 from mse_capability_evidence import capture_all_mse_cases, qualify_mse_current_runtime
+from tools.vulkan_bootstrap_integrity import resolve_active_model
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,10 +39,37 @@ def test_fresh_composed_manifest_and_model_generation():
     manifest = generator.build_coverage_manifest(candidate)
     generator._attach_evidence_basis(manifest)
     assert (ROOT / "docs/vulkan_capabilities.json").read_text() == generator.render(manifest)
-    published = json.loads((ROOT / "docs/vulkan_composed_matmul_coverage.json").read_text())
+    # The ACTIVE schema-2 current model document: the historical schema-1 model
+    # file is lineage only and is never an expected-payload fallback.
+    published = resolve_active_model(ROOT)
     validate_composed_evidence(published, ROOT)
     for name, record in capture_composed_evidence()["records"].items():
         expected = published["records"][name]
         for key in ("checkout_head", "extension_path"):
             record["runtime_identity"][key] = expected["runtime_identity"][key]
         assert record == expected
+
+
+def test_generation_gate_uses_active_model_and_retains_every_comparison():
+    """CPU source audit of the separately authorized GPU gate above (never executes it)."""
+    source = Path(__file__).read_text()
+    tree = ast.parse(source)
+    gate = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                and n.name == "test_fresh_composed_manifest_and_model_generation")
+    body = ast.get_source_segment(source, gate)
+    calls = [n.func.id for n in ast.walk(gate) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+    # Model selection is the ACTIVE schema-2 pointer; history is never read here.
+    assert calls.count("resolve_active_model") == 1
+    assert "vulkan_composed_matmul_coverage.json" not in body and "json.loads" not in body
+    # Every original fresh-generation comparison remains.
+    for required in ("capture_all_mse_cases", "qualify_mse_current_runtime", "capture_composed_evidence",
+                     "validate_composed_evidence", "build_coverage_manifest", "_attach_evidence_basis",
+                     "vulkan_epoch.current_coverage", "vulkan_epoch.sync_records"):
+        assert required in body, required
+    assert body.count("assert record == expected") == 2
+    assert "assert all(candidate[k] == v for k, v in historical.items() if k not in fresh)" in body
+    assert 'assert (ROOT / "docs/vulkan_capabilities.json").read_text() == generator.render(manifest)' in body
+    # Only the existing informational runtime fields are normalized.
+    assert body.count('("checkout_head", "extension_path")') == 2
+    assert 'record["mse_autograd_evidence"]["runtime_identity"][key] = expected' in body
+    assert 'record["runtime_identity"][key] = expected["runtime_identity"][key]' in body

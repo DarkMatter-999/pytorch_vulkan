@@ -146,11 +146,75 @@ The oracle/control files pinned by g1/g2/MSE records and listed in
 capture without recapturing. Changing the receipt or capture tooling likewise starts a
 new epoch.
 
+## Bootstrap provenance and the composed-model envelope
+
+The bootstrap pointer `docs/vulkan_bootstrap_provenance.json` is a release-gate
+authority separate from the epoch. [vulkan-bootstrap-evidence.md](vulkan-bootstrap-evidence.md)
+is the operational guide; this section states the lifecycle rules.
+
+- **Schema 1 is history.** The legacy sidecar, its git tree (`44d2e83`) and the
+  historical model file `docs/vulkan_composed_matmul_coverage.json` are authenticated
+  lineage and stay byte-identical. They never become current evidence, and an
+  authentic schema-1 sidecar cannot satisfy a schema-2 requirement.
+- **Schema 2 is current selection.** It binds the raw epoch hash and ID, the receipt
+  digest, an immutable model envelope under `docs/vulkan_model_qualification/`,
+  the exact per-mode selections (90 MSE records per mode resolved from the epoch and
+  nine composed-model records per mode from the envelope) and the explicit capture
+  dependency map. The versioned scope is nine scenarios (lowercase `g3.*` keys) per
+  mode, not a permanent ceiling.
+- **Three validation levels stay separate.** Standalone integrity (CPU-only, no
+  Torch or backend; it needs the present receipt-owned artifacts and states what it
+  does not check), strict offline qualification (wrapper-first CPU replay with full
+  receipt, epoch, history, manifest and model semantics; no device workload) and
+  explicit per-mode live qualification (a GPU gate, one process per mode).
+- **Observations versus freshness.** The ledger and manifest raw hashes in
+  `publication_observations` are checked at preparation, installation and
+  immediately before activation, but are not standing equality pins. Current
+  ledger/history and manifest semantics are always revalidated strictly; epoch,
+  receipt, model, selection and capture-dependency bindings remain hard.
+- **Model freshness.** The model capture dependency map covers the new measured
+  entry point and module, the existing model source map and the direct hashing and
+  receipt-enforcement helpers. Administrative validators, the publisher and the
+  qualification runner are checkers, not capture freshness pins. A change to a
+  measured dependency makes the envelope stale and requires a new capture
+  generation; it is never repaired by updating a recorded hash.
+- **Publication** writes exactly three durable classes, the pointer last: the
+  predecessor archive `docs/vulkan_bootstrap_archive/<raw-sha256>.json`, the model
+  envelope `docs/vulkan_model_qualification/<content-id>.json` and the pointer. It
+  is a last-pointer activation protocol for a cooperating writer, not a
+  crash-atomic multi-file transaction; stale locks and interrupted installs need
+  human recovery, and restoring schema 1 is not release readiness.
+- **Missing required evidence is a failure.** A missing envelope, archive, git
+  history or receipt-owned artifact fails (never skips) and is reported distinctly
+  from numerical failure. A checkout without the original git objects cannot pass
+  the history-dependent tests.
+
+Changing the bootstrap validator or the release runner does not stale the epoch
+(they are not in its family controls), but it does stale MNIST training evidence
+whose validator pins them. See the guide for the MNIST hold.
+
 ## Known open items
 
-- `docs/vulkan_bootstrap_provenance.json` has been stale since `44d2e83` (control files
-  and output hashes). It remains an explicit release blocker pending an authenticated
-  migration; this lifecycle does not rewrite it.
+- **UNRESOLVED:** `docs/vulkan_bootstrap_provenance.json` is still the stale schema-1
+  sidecar (its control and output hashes have not matched since `44d2e83`; the legacy
+  validator reports `stale bootstrap source identity`). The schema-2 objects exist
+  only as reviewed tooling: no model-only capture, preparation, installation or live
+  check has been executed, so the blocker stays open until genuine captures, guarded
+  publication and the post-install gates succeed. Until then the expected failures are
+  38 composed-evidence tests that depend on the `document` fixture, five canonical
+  presence tests in `tests/python/test_vulkan_wrapper_tooling.py`, and the
+  separately authorized fresh-generation test, plus three inherited source-identity
+  failures in the legacy publication fixtures. An intermediate commit before
+  publication is not fully green; do not skip or weaken these, and do not treat
+  targeted fixture success as whole-suite success.
+- MNIST training evidence source provenance is stale because its validator pins the
+  bootstrap validator and release runner. It is not recaptured or relabeled and the
+  independent nested-process ownership hold remains. `_validate_conformance_skip` in
+  `tools/run_mnist_training_qualification.py` expects the old four-command
+  conformance inventory while the runner emits six; it needs a human decision before
+  any MNIST run.
+- `aten::any.all_out` remains a dependency gap for nontrivial `cumprod` backward and
+  the zero-product second reverse; schema 2 neither fixes nor masks it.
 - Records from earlier sync and async captures remain lineage only; legacy sync files
   are never current evidence.
 - Support for a different PyTorch revision needs a provisioned matching reference

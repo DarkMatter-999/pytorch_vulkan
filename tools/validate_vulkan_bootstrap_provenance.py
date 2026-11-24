@@ -2,7 +2,8 @@
 """CPU-only strict wrapper-first provenance and guarded evidence publication.
 
 This is a separate gate, not a substitute for the numerical evidence validators.
-No backend bootstrap is imported. Publication validates both actual capture
+Schema-1/integrity validation imports no backend. Explicit schema-2 offline
+validation bootstraps the receipt-owned wrapper before replay. Publication validates both actual capture
 receipts, semantic evidence and preservation before replacing any published file.
 Multi-file rollback handles Python exceptions; this is NOT crash-atomic.
 """
@@ -140,7 +141,55 @@ def load(path):
         raise ValueError(f"missing/invalid provenance input: {path}") from error
 
 
-def validate_file(path, root=ROOT, *, output_root=None):
+def validate_file(path, root=ROOT, *, output_root=None,
+                  require_schema: int | None = None, level: str = "integrity"):
+    if level not in ("integrity", "offline"):
+        raise ValueError("unknown validation level")
+    if require_schema is not None and (type(require_schema) is not int or require_schema not in (1, 2)):
+        raise ValueError("unsupported required schema")
+    # Preserve CWD-relative legacy meaning for every read. absolute(), unlike
+    # resolve(), retains symlinks for the candidate loader's rejection checks.
+    path = Path(path).absolute()
+    # Inspect only the top-level declarations, preserving duplicate pairs. Do
+    # not let ordinary last-wins loading downgrade a schema-2 trust boundary.
+    class Pairs(list):
+        pass
+    try:
+        raw = path.read_bytes()
+        pairs = json.loads(raw, object_pairs_hook=Pairs)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"missing/invalid provenance input: {path}") from error
+    if not isinstance(pairs, Pairs):
+        raise ValueError("unsupported provenance schema")
+    versions = [value for key, value in pairs if key == "schema_version"]
+    if any(type(v) is int and v == 2 for v in versions):
+        schema = 2
+    elif versions and all(type(v) is int and v == 1 for v in versions):
+        schema = 1
+    else:
+        raise ValueError("unsupported/ambiguous provenance schema")
+    if require_schema is not None and schema != require_schema:
+        raise ValueError(f"required schema {require_schema}, found schema {schema}")
+    if schema == 2:
+        # Schema 2 validates an immutable BootstrapCandidate, not a mutable
+        # output overlay. Compare lexical authority names, never symlink targets.
+        if output_root is not None and Path(output_root).absolute() != Path(root).absolute():
+            raise ValueError("schema 2 does not support a differing output_root")
+        # Direct-script invocation must also support the pure stdlib boundary.
+        original_path = sys.path[:]
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from tools.vulkan_bootstrap_integrity import strict_json, load_candidate, validate_integrity
+            strict_json(raw)
+            candidate = load_candidate(Path(root), path)
+            if level == "offline":
+                from tools.vulkan_model_qualification import validate_offline
+                return validate_offline(Path(root), candidate)
+            return validate_integrity(Path(root), candidate)
+        finally:
+            sys.path[:] = original_path
+    if level != "integrity":
+        raise ValueError("offline validation requires schema 2")
     output_root = output_root or root
     data = validate_document(load(path), root, output_root=output_root)
     # Independently bind the sidecar inventories and loaded extension to ACTUAL
@@ -239,6 +288,17 @@ def publication_paths(root, names, authority):
         raise ValueError("unsafe/missing publication destination parent or root") from error
 
 
+def _guard_legacy_write(root):
+    """No legacy writer may replace or archive the active schema-2 authority."""
+    path = Path(root) / SIDECAR
+    if not path.exists() and not path.is_symlink():
+        return  # Existing synthetic publication roots need not have a pointer.
+    from tools.vulkan_bootstrap_integrity import strict_json
+    document = strict_json(path.read_bytes())
+    if type(document.get("schema_version")) is int and document["schema_version"] == 2:
+        raise ValueError("schema-2 bootstrap authority forbids legacy publication/archive/transitions")
+
+
 def publish_bytes(root, payloads, validate):
     """Preflight the whole set; validate; stage; replace with guarded rollback.
 
@@ -247,9 +307,11 @@ def publish_bytes(root, payloads, validate):
     filesystem races. No crash-atomic claim. Failed rollback retains recovery
     bytes in the named staging directory, rather than writing through an alias.
     """
+    _guard_legacy_write(root)
     root, authority = publication_root(root)
     destinations = publication_paths(root, payloads, authority)
     validate()
+    _guard_legacy_write(root)
     destinations = publication_paths(root, payloads, authority)
     before = {name: path.read_bytes() if path.exists() else None for name, path in destinations.items()}
     staged = Path(tempfile.mkdtemp(prefix=".composed-publication-", dir=root))
@@ -277,15 +339,19 @@ def publish_bytes(root, payloads, validate):
         changed = []
         try:
             for name, index in indices.items():
+                _guard_legacy_write(root)
                 destinations = publication_paths(root, payloads, authority)
                 check_stage()
                 os.replace(staged / f"new-{index}", destinations[name])
                 changed.append(name)
-        except BaseException:
+        except BaseException as primary:
             try:
                 for name in reversed(changed):
+                    _guard_legacy_write(root)
                     destinations = publication_paths(root, payloads, authority)
                     check_stage()
+                    if destinations[name].read_bytes() != payloads[name]:
+                        raise ValueError(f"rollback refused: destination no longer contains installed bytes: {name}")
                     if before[name] is None:
                         destinations[name].unlink()
                     else:
@@ -297,12 +363,22 @@ def publish_bytes(root, payloads, validate):
                         os.replace(backup, destinations[name])
             except BaseException as error:
                 retain = True
-                raise RuntimeError(f"publication rollback failed; recovery retained at {staged}") from error
+                raise RuntimeError(f"publication rollback refused or failed: {error}; "
+                                   f"original failure: {primary}; recovery retained at {staged}") from error
             raise
     finally:
         if not retain:
-            check_stage()
-            shutil.rmtree(staged)
+            primary = sys.exc_info()[1]
+            try:
+                check_stage()
+                shutil.rmtree(staged)
+            except Exception as error:
+                message = (f"publication cleanup failed: {error}; original failure: {primary}; "
+                           f"recovery retained at {staged}")
+                if primary is not None and not isinstance(primary, Exception):
+                    primary.add_note(message)
+                    raise primary
+                raise RuntimeError(message) from error
 
 
 def read_attempt(path, mode, root=ROOT):
@@ -366,6 +442,7 @@ def validate_baseline_live_matches(archive, originals, root):
 
 def archive_baseline(destination, root=ROOT):
     """Create an exclusive byte-exact archive of the current published epoch."""
+    _guard_legacy_write(root)
     root = Path(root).resolve(strict=True)
     destination = Path(destination)
     if (not destination.is_absolute() or destination.exists()
@@ -412,6 +489,9 @@ def archive_baseline(destination, root=ROOT):
                                 "extension": extension,
                                 "source_identity": sidecar["source_identity"],
                                 "outputs": sidecar["outputs"]}}
+    _guard_legacy_write(root)
+    if (root / SIDECAR).read_bytes() != sidecar_bytes:
+        raise ValueError("bootstrap sidecar bytes changed before archive creation")
     destination.mkdir(parents=True)
     for name, payload in payloads.items():
         (destination / name).write_bytes(payload)
@@ -638,6 +718,7 @@ def validate_artifact_transition(transition, archive, originals, receipts, fresh
 def publish_attempts(async_attempt, sync_attempt, archive, root=ROOT, *, artifact_transition=None,
                      baseline_migration=None):
     """CPU validation only; publish a complete two-mode candidate or nothing."""
+    _guard_legacy_write(root)
     root, authority = publication_root(root)
     publication_paths(root, (*OUTPUT_PATHS, SIDECAR), authority)
     sys.path.insert(0, str(root))
@@ -753,6 +834,9 @@ def publish_attempts(async_attempt, sync_attempt, archive, root=ROOT, *, artifac
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provenance", type=Path, default=ROOT / SIDECAR)
+    parser.add_argument("--require-schema", type=int, choices=(2,))
+    parser.add_argument("--offline", action="store_true",
+                        help="strict schema-2 current release CPU replay (wrapper-first)")
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--async-attempt", type=Path)
     parser.add_argument("--sync-attempt", type=Path)
@@ -765,6 +849,11 @@ def main():
                         help="explicit approved fresh baseline epoch, bound to archive and both receipts")
     args = parser.parse_args()
     try:
+        if (args.publish or args.archive_baseline is not None
+                or args.artifact_transition is not None or args.baseline_migration is not None):
+            _guard_legacy_write(ROOT)
+        if (args.offline or args.require_schema is not None) and (args.publish or args.archive_baseline is not None):
+            parser.error("strict validation options cannot be combined with legacy publication/archive")
         if args.archive_baseline is not None:
             if args.publish or args.artifact_transition is not None or args.baseline_migration is not None:
                 parser.error("--archive-baseline cannot be combined with publication or transitions")
@@ -784,11 +873,15 @@ def main():
         else:
             if args.artifact_transition is not None or args.baseline_migration is not None:
                 parser.error("transition/migration inputs require --publish")
-            validate_file(args.provenance)
+            result = validate_file(args.provenance, ROOT, require_schema=args.require_schema,
+                                   level="offline" if args.offline else "integrity")
     except (ValueError, KeyError, TypeError, OSError) as error:
         print(f"bootstrap provenance failed: {error}", file=sys.stderr)
         return 1
-    print("wrapper-first bootstrap provenance validated")
+    if not args.publish and isinstance(result, dict) and result.get('level') in ('integrity', 'offline'):
+        print(json.dumps(result, sort_keys=True))
+    else:
+        print("wrapper-first bootstrap provenance validated")
     return 0
 
 

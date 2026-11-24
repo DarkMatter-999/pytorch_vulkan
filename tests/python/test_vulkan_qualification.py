@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from test_qualification_process_supervisor import run_os_case, assert_tree_reaped
+from test_vulkan_bootstrap_integrity import original_objects  # noqa: F401  (session fixture)
 from tools import run_vulkan_qualification as qualification
 from tools.validate_vulkan_capabilities import load_manifest
 from vulkan_conformance import (
@@ -767,7 +768,12 @@ PYTHON_CTEST_COVERAGE = {
     "vulkan_pointwise_shader_integrity": ("tools/verify_pointwise_spv.py",),
     "vulkan_operator_shader_integrity": ("tools/verify_operator_spv.py",),
     "vulkan_linear_relu_backward_shader_integrity": ("tools/verify_linear_relu_backward_spv.py",),
-    "vulkan_manifest_validation": ("tools/validate_vulkan_capabilities.py",),
+    # The bare capability CLI is consolidated into the wrapper-first strict offline
+    # command, which delegates to the unchanged public capability file validator
+    # (see test_task6_offline_command_delegates_to_complete_capability_validation).
+    "vulkan_manifest_validation": (
+        "tools/validate_vulkan_bootstrap_provenance.py", "--require-schema", "--offline",
+    ),
     "vulkan_bootstrap_provenance_validation": ("tools/validate_vulkan_bootstrap_provenance.py",),
     "vulkan_workload_coverage_validation": ("tools/vulkan_workload_coverage.py",),
     "vulkan_supported_workload_validation": (
@@ -1113,3 +1119,215 @@ def test_workload_nodes_are_limited_to_primary_vk_zero(monkeypatch, tmp_path):
         for command in calls
         for part in command
     )
+
+
+# ---------------------------------------------------------------------------
+# Task 6: schema-2 integrity / strict offline / live-model commands inside the
+# EXISTING gate names. Mocked process execution only: no gate here is evidence.
+# ---------------------------------------------------------------------------
+TASK6_PYTHON = "/custom/python"
+INTEGRITY_COMMAND = [TASK6_PYTHON, "tools/validate_vulkan_bootstrap_provenance.py",
+                     "--require-schema", "2"]
+OFFLINE_COMMAND = INTEGRITY_COMMAND + ["--offline"]
+LIVE_COMMANDS = {
+    mode: ["env", "PYTORCH_VULKAN_ASYNC_EXECUTION=" + value, TASK6_PYTHON,
+           "tools/validate_vulkan_composed_matmul.py", "--live", "--mode", mode]
+    for mode, value in (("async", "1"), ("sync", "0"))
+}
+ORIGINAL_GATE_NAMES = (
+    "manifest", "build", "bootstrap_provenance", "ctest", "python_suite", "conformance",
+    "shader_verification", "validation_layer", "stress", "timing", "benchmark",
+    "environment", "additional_implementation",
+)
+
+
+def _task6_summary(monkeypatch, tmp_path, *, fail=lambda command: None, available=True, **kwargs):
+    """Run the real gate assembly with a scripted process layer; return (summary, calls)."""
+    calls = []
+
+    def fake_run(command, cwd, env=None, *, timeout_seconds=300):
+        calls.append((list(command), env, timeout_seconds))
+        failure = fail(command)
+        return {"exit_code": 0 if failure is None else failure[0], "stdout": "ok\n",
+                "stderr": "" if failure is None else failure[1],
+                "timeout_seconds": timeout_seconds, "elapsed_seconds": 0.01}
+
+    monkeypatch.setattr(qualification, "run_command", fake_run)
+    monkeypatch.setattr(qualification, "device_available", lambda *args, **kw: {
+        "status": "available" if available else "unavailable",
+        "reason": "fixture device" if available else "no suitable Vulkan device"})
+    summary = qualification.run_qualification(
+        tmp_path / "report.json", run_build=False, python_executable=Path(TASK6_PYTHON), **kwargs)
+    return summary, calls
+
+
+def _report_gate(summary, name):
+    return next(gate for gate in summary["gates"] if gate["name"] == name)
+
+
+def _commands(summary, name):
+    return [command["command"] for command in _report_gate(summary, name)["commands"]]
+
+
+def test_task6_gate_tuple_is_unchanged_and_bootstrap_runs_exact_integrity_command(monkeypatch, tmp_path):
+    summary, calls = _task6_summary(monkeypatch, tmp_path)
+    assert tuple(gate["name"] for gate in summary["gates"]) == ORIGINAL_GATE_NAMES
+    assert len(ORIGINAL_GATE_NAMES) == 13
+    assert _commands(summary, "bootstrap_provenance") == [INTEGRITY_COMMAND]
+    record = _report_gate(summary, "bootstrap_provenance")["commands"][0]
+    assert record["timeout_seconds"] == 300 and _report_gate(summary, "bootstrap_provenance")["status"] == "pass"
+
+
+def test_task6_manifest_runs_offline_replacing_standalone_capability_and_composed_commands(monkeypatch, tmp_path):
+    summary, calls = _task6_summary(monkeypatch, tmp_path)
+    assert _commands(summary, "manifest") == [
+        OFFLINE_COMMAND,
+        [TASK6_PYTHON, "tools/vulkan_workload_coverage.py", "validate", "docs/vulkan_workload_coverage.json"],
+    ]
+    flattened = [command for command, _, _ in calls]
+    # The bare capability CLI and the bare composed CLI are NOT additional full
+    # semantic passes; the composed CLI appears only as the two explicit live checks.
+    assert not any("tools/validate_vulkan_capabilities.py" in command for command in flattened)
+    composed = [command for command in flattened if "tools/validate_vulkan_composed_matmul.py" in command]
+    assert composed == [LIVE_COMMANDS["async"], LIVE_COMMANDS["sync"]]
+    assert all(command["timeout_seconds"] == 300 for command in _report_gate(summary, "manifest")["commands"])
+
+
+def test_task6_manifest_commands_receive_receipt_owned_build_first_environment(monkeypatch, tmp_path):
+    build = tmp_path / "receipt-build"
+    summary, calls = _task6_summary(monkeypatch, tmp_path, build=build)
+    manifest = _report_gate(summary, "manifest")
+    offline = manifest["commands"][0]
+    assert offline["command"] == OFFLINE_COMMAND
+    # Build-first import order: the receipt-owned build precedes the repository.
+    assert offline["environment"]["PYTHONPATH"].split(os.pathsep)[:3] == [
+        str(build), str(qualification.ROOT), str(qualification.ROOT / "tests/python")]
+    seen = [env for command, env, _ in calls if command == OFFLINE_COMMAND]
+    assert len(seen) == 1 and seen[0]["PYTHONPATH"].split(os.pathsep)[0] == str(build)
+    # The pure integrity command is independent of any backend environment.
+    assert _report_gate(summary, "bootstrap_provenance")["commands"][0]["environment"] == {}
+
+
+def test_task6_conformance_retains_commands_then_runs_each_live_mode_sequentially(monkeypatch, tmp_path):
+    baseline, _ = _task6_summary(monkeypatch, tmp_path)
+    commands = _commands(baseline, "conformance")
+    assert commands[-2:] == [LIVE_COMMANDS["async"], LIVE_COMMANDS["sync"]]
+    retained = commands[:-2]
+    assert retained[0][1:] == ["tools/vulkan_wrapper_pytest.py", "-q", "-rs", "tests/python/test_vulkan_conformance.py"]
+    assert retained[-1][1:] == ["tools/vulkan_wrapper_pytest.py", "-q", "-rs",
+                                "tests/python/test_vulkan_composed_matmul.py::test_composed_model"]
+    assert len(retained) == 4  # conformance, workload nodes, stock linear, ordinary model node
+    # Each live command is its own process in the receipt-owned test environment.
+    environments = [record["environment"]["PYTHONPATH"] for record in _report_gate(baseline, "conformance")["commands"][-2:]]
+    assert all(value.split(os.pathsep)[0].endswith("build") for value in environments)
+    assert all(record["timeout_seconds"] == 300 for record in _report_gate(baseline, "conformance")["commands"])
+    # Non-primary devices never run the vk:0-receipted live model qualification.
+    other, _ = _task6_summary(monkeypatch, tmp_path, device="vk:1")
+    assert not any("--live" in command for command in _commands(other, "conformance"))
+
+
+@pytest.mark.parametrize("owner, matcher", [
+    ("bootstrap_provenance", lambda c: c == INTEGRITY_COMMAND),
+    ("manifest", lambda c: c == OFFLINE_COMMAND),
+    ("conformance", lambda c: c == LIVE_COMMANDS["async"]),
+    ("conformance", lambda c: c == LIVE_COMMANDS["sync"]),
+])
+def test_task6_each_new_command_failure_fails_exactly_its_owning_gate(monkeypatch, tmp_path, owner, matcher):
+    summary, _ = _task6_summary(monkeypatch, tmp_path,
+                                fail=lambda command: (1, "validation failed") if matcher(command) else None)
+    statuses = {gate["name"]: gate["status"] for gate in summary["gates"]}
+    assert statuses[owner] == "fail"
+    assert [name for name, status in statuses.items() if status == "fail"] == [owner]
+    assert summary["counts"]["fail"] == 1
+
+
+@pytest.mark.parametrize("message", [
+    "composed model validation failed: required input/artifact unavailable: model envelope",
+    "bootstrap provenance failed: stale receipt skipped",
+])
+def test_task6_missing_or_stale_current_evidence_is_failure_never_skip(monkeypatch, tmp_path, message):
+    def fail(command):
+        current = command in (INTEGRITY_COMMAND, OFFLINE_COMMAND, LIVE_COMMANDS["async"], LIVE_COMMANDS["sync"])
+        return (1, message) if current else None
+
+    summary, _ = _task6_summary(monkeypatch, tmp_path, fail=fail)
+    statuses = {gate["name"]: gate["status"] for gate in summary["gates"]}
+    assert statuses["bootstrap_provenance"] == statuses["manifest"] == statuses["conformance"] == "fail"
+    assert "skip" not in {statuses[name] for name in ("bootstrap_provenance", "manifest", "conformance")}
+    # Skip semantics stay device-unavailability only: the CLI failure code is 1, never 77.
+    unavailable, calls = _task6_summary(monkeypatch, tmp_path, fail=fail, available=False)
+    unavailable_status = {gate["name"]: gate["status"] for gate in unavailable["gates"]}
+    assert unavailable_status["bootstrap_provenance"] == unavailable_status["manifest"] == "fail"
+    assert unavailable_status["conformance"] == "skip"
+    assert _report_gate(unavailable, "conformance")["commands"] == []
+    assert not any("--live" in command for command, _, _ in calls)
+
+
+def test_task6_live_command_device_unavailable_exit_keeps_existing_skip_semantics(monkeypatch, tmp_path):
+    summary, _ = _task6_summary(monkeypatch, tmp_path,
+                                fail=lambda c: (77, "unavailable") if c == LIVE_COMMANDS["async"] else None)
+    assert _report_gate(summary, "conformance")["status"] == "skip"
+    assert _report_gate(summary, "manifest")["status"] == "pass"
+
+
+@pytest.fixture
+def task6_legacy_root(tmp_path, monkeypatch, original_objects):
+    """A repository root whose active pointer is the authentic, valid schema-1 sidecar."""
+    from tools import validate_vulkan_bootstrap_provenance as validator
+    root = tmp_path / "legacy-root"
+    (root / "docs").mkdir(parents=True)
+    (root / "docs/vulkan_bootstrap_provenance.json").write_bytes(original_objects["raw"])
+    monkeypatch.setattr(validator, "ROOT", root)
+    return validator
+
+
+@pytest.mark.parametrize("command", [INTEGRITY_COMMAND, OFFLINE_COMMAND])
+def test_task6_old_valid_schema_1_cannot_pass_the_exact_current_release_commands(
+        task6_legacy_root, monkeypatch, capsys, command):
+    validator = task6_legacy_root
+    # The authentic schema-1 sidecar is still a valid LEGACY document...
+    monkeypatch.setattr(sys, "argv", ["validator"])
+    assert validator.load(validator.ROOT / validator.SIDECAR)["schema_version"] == 1
+    # ...but the exact runner argument vector rejects it before any backend import.
+    monkeypatch.setattr(sys, "argv", ["validator", *command[2:]])
+    for module in ("pytorch_vulkan", "composed_matmul_evidence"):
+        monkeypatch.setitem(sys.modules, module, None)  # an import would raise ImportError
+    assert validator.main() == 1
+    assert "required schema 2, found schema 1" in capsys.readouterr().err
+
+
+def test_task6_runner_commands_are_the_same_vectors_the_validators_accept(monkeypatch, tmp_path):
+    summary, _ = _task6_summary(monkeypatch, tmp_path)
+    from tools import validate_vulkan_bootstrap_provenance as validator
+    from tools import validate_vulkan_composed_matmul as composed
+    for command in (INTEGRITY_COMMAND, OFFLINE_COMMAND):
+        assert command in [c["command"] for g in summary["gates"] for c in g["commands"]]
+        args = command[2:]
+        monkeypatch.setattr(sys, "argv", ["validator", *args])
+        parsed = []
+        monkeypatch.setattr(validator, "validate_file", lambda path, root, **kw: parsed.append(kw) or {"level": kw["level"]})
+        assert validator.main() == 0
+        assert parsed == [{"require_schema": 2, "level": "offline" if "--offline" in args else "integrity"}]
+    for mode, command in LIVE_COMMANDS.items():
+        parsed = composed._parser().parse_args(command[command.index("--live"):])
+        assert (parsed.live, parsed.mode, parsed.coverage, parsed.provenance) == (True, mode, None, None)
+
+
+def test_task6_offline_command_delegates_to_complete_capability_validation():
+    import inspect
+    from tools import vulkan_model_qualification as qualification_module
+    from tools import validate_vulkan_capabilities as capabilities
+    offline = inspect.getsource(qualification_module._offline)
+    # The unchanged public FILE validator, not the narrower manifest-data check.
+    assert "capabilities.validate" in offline and "validate_capabilities_file(root)" in offline
+    assert "validate_manifest_data" not in offline
+    validate = inspect.getsource(capabilities.validate)
+    assert "load_manifest" in validate and "validate_manifest_data" in validate
+    assert "eligible_records(root, release=True, required=True)" in offline
+    assert "validate_composed_evidence(document, root)" in offline
+
+
+def test_task6_manifest_gate_cost_is_not_hidden_by_a_raised_timeout(monkeypatch, tmp_path):
+    summary, _ = _task6_summary(monkeypatch, tmp_path)
+    for name in ("manifest", "bootstrap_provenance", "conformance"):
+        assert {command["timeout_seconds"] for command in _report_gate(summary, name)["commands"]} == {300}

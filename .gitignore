@@ -7,3 +7,6 @@ build/
 graphify-out/
 build-*
 /tmp/
+
+# Immutable previous-epoch archive (lineage evidence kept locally, not tracked)
+/docs/vulkan_epoch_archive/

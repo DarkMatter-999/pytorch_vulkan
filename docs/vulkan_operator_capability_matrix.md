@@ -233,7 +233,18 @@ claims come from their dedicated IDs, without rebinding old payloads or binary
 identities. General-matmul, Linear and workload evidence remain independent;
 model evidence does not extend the schema-v1 workload inventory.
 
-`docs/vulkan_composed_matmul_coverage.json` is a separate schema-v1 model document:
+`docs/vulkan_composed_matmul_coverage.json` is the **historical lineage** schema-v1
+model document, retained byte-for-byte and no longer the source of current model
+selection. Current connected-model evidence is selected through the schema-2
+bootstrap pointer (`docs/vulkan_bootstrap_provenance.json`) to an immutable,
+receipt-bound model envelope under `docs/vulkan_model_qualification/`, whose
+embedded `document` has the identical schema-v1 shape and is the active model
+document; the authenticated predecessor pointer is archived raw under
+`docs/vulkan_bootstrap_archive/`. Missing or stale current objects are failures;
+there is no fallback to the historical file. In this tree the schema-2 objects are
+not yet published: the committed pointer is still the stale schema-1 sidecar, so
+current-model selection is unresolved and the bootstrap blocker stays open (see
+[the bootstrap guide](vulkan-bootstrap-evidence.md)). Both documents share the layout
 `{schema_version:1, records:{scenario_id+"."+mode:record}}`, exactly 18 records.
 The nine source-owned scenarios cover three default-policy momentum-SGD steps in
 both reset modes, connected output first reverse, two mixed directions, joint
@@ -255,11 +266,21 @@ pointwise/reduction/optimizer leaves, runtime orchestration and shader dependenc
 Recorded execution is scoped to RADV Renoir, Mesa 26.2.3-arch1.1; exact extension
 identities remain in the evidence payloads and do not imply current-build qualification.
 
-`tools/validate_vulkan_composed_matmul.py --coverage PATH` is CPU-only historical
-replay: recorded HEAD/path/mode do not need to match the host. `--live` explicitly
-checks the current extension, mode, device, driver and pinned PyTorch reference.
-The qualification runner includes offline connected-model validation and the direct ordinary
-model node, retaining all previous gates, status policies and the 300s timeout.
+`tools/validate_vulkan_composed_matmul.py` validates the active schema-2 model by
+default (strict offline: integrity, then wrapper-first CPU semantic replay) and
+labels what it proves (`integrity`, `cpu_semantic`, `live`). `--provenance PATH`
+selects an explicit candidate pointer view. `--coverage PATH` is an explicitly
+labeled CPU-only **historical** schema-1 replay (recorded HEAD/path/mode need not
+match the host) that never satisfies current-release validation; it is mutually
+exclusive with `--provenance` and rejected with `--live`. `--live --mode
+{async,sync}` additionally qualifies the loaded extension, mode, device, driver and
+pinned PyTorch reference against the current envelope, one mode per process.
+The qualification runner folds strict offline model validation into the existing
+`manifest` gate, integrity into `bootstrap_provenance`, and both live modes into
+`conformance`, alongside the direct ordinary model node, retaining all previous
+gates, status policies and the 300s timeout. These checks are scoped evidence for
+the nine models on PyTorch 2.4.0 and the recorded RADV Renoir environment; they do
+not claim CPU/CUDA parity, arbitrary-model compatibility or training acceptance.
 Fresh generation compares actual captures in both modes. General-matmul fresh
 generation separately live-qualifies its current binary and compares unchanged
 semantic arrays/routes/mode/source maps to history; unrelated loss changes do not

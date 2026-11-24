@@ -101,11 +101,14 @@ def _cleanup(actions, primary, transaction: dict) -> None:
 
 
 @contextmanager
-def _temporary(parent: Path, data: bytes, transaction: dict):
+def _temporary(parent: Path, data: bytes, transaction: dict, *, prefix: str = ".vulkan-epoch-"):
+    if (not isinstance(prefix, str) or re.fullmatch(r"[A-Za-z0-9_.-]+", prefix) is None
+            or prefix in (".", "..")):
+        raise ValueError("temporary prefix must be a safe basename")
     _directories(parent)
     path = None
     try:
-        with tempfile.NamedTemporaryFile(mode="wb", prefix=".vulkan-epoch-", suffix=".tmp",
+        with tempfile.NamedTemporaryFile(mode="wb", prefix=prefix, suffix=".tmp",
                                          dir=parent, delete=False) as stream:
             path = Path(stream.name)
             stream.write(data)
@@ -120,9 +123,12 @@ def _temporary(parent: Path, data: bytes, transaction: dict):
 
 
 @contextmanager
-def _lock(docs: Path, transaction: dict):
+def _lock(docs: Path, transaction: dict, *, name: str = ".vulkan_epoch_replace.lock"):
+    if (not isinstance(name, str) or re.fullmatch(r"[A-Za-z0-9_.-]+", name) is None
+            or name in (".", "..")):
+        raise ValueError("lock name must be a safe basename")
     _directories(docs)
-    path = docs / ".vulkan_epoch_replace.lock"
+    path = docs / name
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     owned = os.fstat(fd)
 

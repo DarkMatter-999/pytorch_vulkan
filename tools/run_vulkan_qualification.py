@@ -293,12 +293,17 @@ def run_qualification(
 
     verifiers = sorted(ROOT.glob("tools/verify_*_spv.py"))
     gates: list[dict[str, Any]] = []
+    # One wrapper-first strict current-release command supplies the complete
+    # capability-file validation AND the composed-model strict replay (unchanged
+    # leaf APIs, exactly once), replacing the former standalone capability and
+    # composed commands rather than repeating those semantic passes. It needs the
+    # receipt-owned build first on PYTHONPATH, so it shares the test environment.
     gates.append(
         _gate(
             "manifest",
             [
-                [python, "tools/validate_vulkan_capabilities.py"],
-                [python, "tools/validate_vulkan_composed_matmul.py"],
+                [python, "tools/validate_vulkan_bootstrap_provenance.py",
+                 "--require-schema", "2", "--offline"],
                 [
                     python,
                     "tools/vulkan_workload_coverage.py",
@@ -306,6 +311,7 @@ def run_qualification(
                     "docs/vulkan_workload_coverage.json",
                 ],
             ],
+            environment=test_environment,
         )
     )
     gates.append(
@@ -317,7 +323,7 @@ def run_qualification(
     )
     gates.append(_gate(
         "bootstrap_provenance",
-        [[python, "tools/validate_vulkan_bootstrap_provenance.py"]],
+        [[python, "tools/validate_vulkan_bootstrap_provenance.py", "--require-schema", "2"]],
     ))
     device_skip = None if available else device_reason
     gates.append(
@@ -365,6 +371,14 @@ def run_qualification(
             python, "tools/vulkan_wrapper_pytest.py", "-q", "-rs",
             "tests/python/test_vulkan_composed_matmul.py::test_composed_model",
         ])
+        # Current schema-2 live model qualification: one execution mode per process,
+        # async then sync, receipt-owned build first. A missing envelope or stale
+        # receipt makes the CLI exit 1 (a failure, never the device-unavailable 77).
+        for live_mode, requested in (("async", "1"), ("sync", "0")):
+            conformance_commands.append([
+                "env", f"PYTORCH_VULKAN_ASYNC_EXECUTION={requested}", python,
+                "tools/validate_vulkan_composed_matmul.py", "--live", "--mode", live_mode,
+            ])
     gates.append(
         _gate(
             "conformance",

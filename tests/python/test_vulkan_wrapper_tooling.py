@@ -15,6 +15,189 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.parametrize('pointer_present', [False, True])
+def test_fix1_legacy_owned_rollback_restores_schema1_or_pointerless_root(tmp_path, monkeypatch, pointer_present):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    (tmp_path / 'docs').mkdir()
+    name = validator.SIDECAR if pointer_present else 'first.json'
+    old = b'{"schema_version":1}\n' if pointer_present else b'old'
+    new = b'{"schema_version":1,"candidate":true}\n' if pointer_present else b'new'
+    (tmp_path / name).write_bytes(old)
+    replace = validator.os.replace
+    def fail(source, destination):
+        if Path(destination).name == 'second.json': raise OSError('forward failure')
+        return replace(source, destination)
+    monkeypatch.setattr(validator.os, 'replace', fail)
+    with pytest.raises(OSError, match='forward failure'):
+        validator.publish_bytes(tmp_path, {name: new, 'second.json': b'new'}, lambda: None)
+    assert (tmp_path / name).read_bytes() == old
+    assert not list(tmp_path.glob('.composed-publication-*'))
+
+
+@pytest.mark.parametrize('replacement', [b'{"schema_version":2}\n', b'{"schema_version":1,"other":true}\n'])
+def test_fix1_archive_rechecks_authority_after_runtime_validation(tmp_path, monkeypatch, replacement):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    root = tmp_path / 'checkout'
+    root.mkdir()
+    document = cpu_provenance_fixture(root, validator)
+    extension = document['extension']
+    runtime = lambda mode: {'execution_mode': mode, 'extension_sha256': extension['sha256'],
+                            'extension_path': extension['path']}
+    for name in validator.OUTPUT_PATHS:
+        if name in validator.OUTPUT_PATHS[:2]:
+            mode = 'async' if name == validator.OUTPUT_PATHS[0] else 'sync'
+            payload = {key: {'mse_autograd_evidence': {'runtime_identity': runtime(mode)}} for key in validator.mse_ids()}
+        elif name == validator.OUTPUT_PATHS[2]:
+            payload = {'records': {key: {'runtime_identity': runtime(mode)}
+                for mode in ('async', 'sync') for key in validator.model_ids(mode)}}
+        else: payload = {'cpu_fixture': name}
+        (root / name).write_bytes((json.dumps(payload, sort_keys=True) + '\n').encode())
+    document['outputs'] = {name: validator.digest((root / name).read_bytes()) for name in validator.OUTPUT_PATHS}
+    pointer = root / validator.SIDECAR
+    pointer.write_bytes((json.dumps(document, sort_keys=True) + '\n').encode())
+    destination = root / '.superpowers/new-archive'
+    original = validator.check_runtime
+    calls = 0
+    total = 2 * len(validator.mse_ids()) + len(validator.model_ids('async')) + len(validator.model_ids('sync'))
+    def runtime_leaf(*args):
+        nonlocal calls
+        original(*args)
+        calls += 1
+        if calls == total: pointer.write_bytes(replacement)
+    original_guard = validator._guard_legacy_write
+    def guard(actual_root):
+        assert Path(actual_root) == root, 'fixture escaped to default canonical root'
+        return original_guard(actual_root)
+    monkeypatch.setattr(validator, '_guard_legacy_write', guard)
+    monkeypatch.setattr(validator, 'check_runtime', runtime_leaf)
+    monkeypatch.setattr(validator.subprocess, 'run', lambda *a, **kw: SimpleNamespace(returncode=0))
+    with pytest.raises(ValueError, match='schema-2|sidecar.*changed'):
+        validator.archive_baseline(destination, root=root)
+    assert calls == total
+    assert pointer.read_bytes() == replacement
+    assert not destination.exists() and not destination.parent.exists()
+
+
+@pytest.mark.parametrize('substitution', ['schema2', 'nonpointer-existing', 'nonpointer-new'])
+def test_fix1_legacy_rollback_refuses_other_writer_bytes(tmp_path, monkeypatch, substitution):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    (tmp_path / 'docs').mkdir()
+    pointer = tmp_path / validator.SIDECAR
+    old = b'{"schema_version": 1}\n'
+    pointer.write_bytes(old)
+    first_name = validator.SIDECAR if substitution == 'schema2' else 'first.json'
+    first = tmp_path / first_name
+    if substitution == 'nonpointer-existing': first.write_bytes(b'original first')
+    new = b'{"schema_version": 2,"authority":"other"}\n' if substitution == 'schema2' else b'other writer'
+    installed = b'{"schema_version": 1,"legacy":true}\n' if substitution == 'schema2' else b'installed first'
+    replace = validator.os.replace
+    def interleave(source, destination):
+        if Path(destination) == tmp_path / 'second.json':
+            raise OSError('primary second replacement failure')
+        result = replace(source, destination)
+        if Path(destination) == first and Path(source).name == 'new-0':
+            first.write_bytes(new)
+        return result
+    monkeypatch.setattr(validator.os, 'replace', interleave)
+    with pytest.raises(RuntimeError, match='recovery retained') as caught:
+        validator.publish_bytes(tmp_path, {first_name: installed, 'second.json': b'second'}, lambda: None)
+    assert first.read_bytes() == new
+    text = str(caught.value)
+    assert ('schema-2' if substitution == 'schema2' else 'primary second replacement failure') in text
+    assert 'rollback' in text
+    recovery, = tmp_path.glob('.composed-publication-*')
+    manifest = json.loads((recovery / 'recovery.json').read_bytes())
+    backup = manifest['originals'][first_name]
+    if substitution == 'nonpointer-new': assert backup is None
+    else: assert (recovery / backup).read_bytes() == (old if substitution == 'schema2' else b'original first')
+
+
+def test_fix1_legacy_rollback_and_cleanup_diagnostics_keep_primary(tmp_path, monkeypatch):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    (tmp_path / 'first.json').write_bytes(b'old')
+    replace = validator.os.replace
+    def fail_second(source, destination):
+        if Path(destination).name == 'second.json': raise OSError('primary forward failure')
+        return replace(source, destination)
+    def cleanup(path): raise OSError('cleanup failure')
+    monkeypatch.setattr(validator.os, 'replace', fail_second)
+    monkeypatch.setattr(validator.shutil, 'rmtree', cleanup)
+    with pytest.raises(RuntimeError) as caught:
+        validator.publish_bytes(tmp_path, {'first.json': b'new', 'second.json': b'new'}, lambda: None)
+    assert (tmp_path / 'first.json').read_bytes() == b'old'
+    assert 'primary forward failure' in str(caught.value) and 'cleanup failure' in str(caught.value)
+    assert 'recovery retained' in str(caught.value)
+    assert len(list(tmp_path.glob('.composed-publication-*'))) == 1
+
+
+@pytest.mark.parametrize('entry', ['publish_bytes', 'publish_attempts', 'archive_baseline'])
+def test_schema2_rejects_every_legacy_write_entry_before_imports(tmp_path, monkeypatch, entry):
+    import builtins
+    validator = module('validate_vulkan_bootstrap_provenance')
+    docs = tmp_path / 'docs'
+    docs.mkdir()
+    pointer = docs / 'vulkan_bootstrap_provenance.json'
+    raw = b'{"schema_version": 2}\n'
+    pointer.write_bytes(raw)
+    original = builtins.__import__
+    def importing(name, *args, **kwargs):
+        if name.split('.')[0] in ('torch', 'pytorch_vulkan', 'mse_capability_evidence', 'composed_matmul_evidence'):
+            pytest.fail('legacy guard ran after semantic import')
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', importing)
+    def forbidden(): pytest.fail('legacy validation callback ran')
+    with pytest.raises(ValueError, match='schema.?2'):
+        if entry == 'publish_bytes': validator.publish_bytes(tmp_path, {validator.SIDECAR: b'overwrite'}, forbidden)
+        elif entry == 'publish_attempts': validator.publish_attempts(None, None, None, root=tmp_path)
+        else: validator.archive_baseline(tmp_path / '.superpowers/archive', root=tmp_path)
+    assert {p.relative_to(tmp_path).as_posix(): p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()} == {
+        'docs/vulkan_bootstrap_provenance.json': raw}
+
+
+@pytest.mark.parametrize('flag', ['--publish', '--archive-baseline', '--artifact-transition', '--baseline-migration'])
+def test_schema2_legacy_cli_guard_precedes_transitions(tmp_path, monkeypatch, capsys, flag):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    (tmp_path / 'docs').mkdir()
+    pointer = tmp_path / validator.SIDECAR
+    pointer.write_bytes(b'{"schema_version": 2}\n')
+    monkeypatch.setattr(validator, 'ROOT', tmp_path)
+    def forbidden(*args, **kwargs): pytest.fail('legacy CLI reached publication/archive leaf')
+    monkeypatch.setattr(validator, 'archive_baseline', forbidden)
+    monkeypatch.setattr(validator, 'publish_attempts', forbidden)
+    argv = ['validator', flag]
+    if flag != '--publish': argv.append(str(tmp_path / '.superpowers/not-present'))
+    monkeypatch.setattr(sys, 'argv', argv)
+    assert validator.main() == 1
+    assert 'schema-2' in capsys.readouterr().err
+    assert pointer.read_bytes() == b'{"schema_version": 2}\n'
+    assert list(tmp_path.rglob('*')) == [tmp_path / 'docs', pointer]
+
+
+@pytest.mark.parametrize('pointer_present', [False, True])
+def test_legacy_write_guard_preserves_schema1_and_pointerless_temp_roots(tmp_path, pointer_present):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    if pointer_present:
+        (tmp_path / 'docs').mkdir()
+        (tmp_path / validator.SIDECAR).write_bytes(b'{"schema_version": 1}\n')
+    target = tmp_path / 'fixture.json'
+    validator.publish_bytes(tmp_path, {'fixture.json': b'CPU fixture'}, lambda: None)
+    assert target.read_bytes() == b'CPU fixture'
+    if pointer_present: assert (tmp_path / validator.SIDECAR).read_bytes() == b'{"schema_version": 1}\n'
+
+
+def test_schema2_legacy_write_guard_rechecks_after_validation_before_staging(tmp_path):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    (tmp_path / 'docs').mkdir()
+    pointer = tmp_path / validator.SIDECAR
+    pointer.write_bytes(b'{"schema_version": 1}\n')
+    new = b'{"schema_version": 2}\n'
+    def concurrent_activation(): pointer.write_bytes(new)
+    with pytest.raises(ValueError, match='schema-2'):
+        validator.publish_bytes(tmp_path, {validator.SIDECAR: b'legacy overwrite'}, concurrent_activation)
+    assert pointer.read_bytes() == new
+    assert list(tmp_path.iterdir()) == [tmp_path / 'docs']
+
+
 def module(name):
     assert (ROOT / 'tools' / (name + '.py')).exists(), 'approved tool not implemented'
     return importlib.import_module('tools.' + name)
@@ -66,8 +249,12 @@ def test_recorder_imports_wrapper_before_loading_capture_helpers(monkeypatch, tm
 
 def test_recorder_refuses_existing_or_nonexcluded_output(tmp_path):
     recorder = module('capture_vulkan_composed_evidence')
+    # tmp_path may itself be in the approved excluded execution workspace.
+    # An existing ordinary repository directory is unambiguously nonexcluded.
     with pytest.raises(ValueError, match='excluded'):
-        recorder.new_attempt(tmp_path, ROOT)
+        recorder.new_attempt(ROOT / 'tests', ROOT)
+    with pytest.raises(ValueError, match='already exists'):
+        recorder.new_attempt(ROOT / '.superpowers', ROOT)
 
 
 def cpu_provenance_fixture(tmp_path, validator):
@@ -189,12 +376,139 @@ def test_baseline_archive_refuses_existing_or_outside_destinations(tmp_path):
         validator.archive_baseline(existing, root)
 
 
-def test_provenance_missing_is_failure_and_validator_never_imports_wrapper(tmp_path):
+def test_provenance_missing_is_failure_and_validator_never_imports_wrapper(tmp_path, monkeypatch):
     validator = module('validate_vulkan_bootstrap_provenance')
+    original = __import__('builtins').__import__
+    def blocked(name, *args, **kwargs):
+        assert not name.startswith(('torch', 'pytorch_vulkan', 'composed_matmul_evidence'))
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr('builtins.__import__', blocked)
     with pytest.raises(ValueError, match='missing'):
         validator.validate_file(tmp_path / 'missing.json', tmp_path)
-    source = (ROOT / 'tools/validate_vulkan_bootstrap_provenance.py').read_text()
-    assert 'import pytorch_vulkan' not in source
+
+
+@pytest.fixture
+def legacy_dispatch(tmp_path):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    document = cpu_provenance_fixture(tmp_path, validator)
+    extension = document['extension']
+    runtime = lambda mode: {'execution_mode': mode, 'extension_sha256': extension['sha256'],
+                            'extension_path': extension['path']}
+    for mode, rel in zip(('async', 'sync'), validator.OUTPUT_PATHS[:2]):
+        payload = {key: {'mse_autograd_evidence': {'runtime_identity': runtime(mode)}} for key in validator.mse_ids()}
+        (tmp_path / rel).write_text(json.dumps(payload))
+    payload = {'records': {key: {'runtime_identity': runtime(mode)} for mode in ('async', 'sync')
+                          for key in validator.model_ids(mode)}}
+    (tmp_path / validator.OUTPUT_PATHS[2]).write_text(json.dumps(payload))
+    document['outputs'] = {rel: validator.digest((tmp_path / rel).read_bytes()) for rel in validator.OUTPUT_PATHS}
+    path = tmp_path / validator.SIDECAR
+    path.write_text(json.dumps(document))
+    return validator, tmp_path, path, document
+
+
+def test_task4_schema1_dispatch_compatibility(legacy_dispatch):
+    validator, root, path, document = legacy_dispatch
+    assert validator.validate_file(path, root) == document
+    assert validator.validate_file(path, root, require_schema=1) == document
+    with pytest.raises(ValueError, match='schema'):
+        validator.validate_file(path, root, require_schema=2)
+    with pytest.raises(ValueError, match='schema'):
+        validator.validate_file(path, root, level='offline')
+    # Legacy duplicate-key behavior remains last-wins, including nested keys.
+    raw = path.read_text().replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1', 1)
+    path.write_text(raw)
+    assert validator.load(path) == document
+    assert validator.validate_file(path, root) == document
+    (root / validator.OUTPUT_PATHS[0]).write_text('{}')
+    with pytest.raises(ValueError, match='outputs'):
+        validator.validate_file(path, root)
+
+
+def test_task4_fix1_schema1_relative_path_and_output_overlay_preserved(legacy_dispatch, monkeypatch):
+    validator, root, path, document = legacy_dispatch
+    overlay = root / 'overlay'
+    for rel in validator.OUTPUT_PATHS:
+        target = overlay / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((root / rel).read_bytes())
+        (root / rel).write_bytes(b'wrong canonical output')
+    cwd = root / 'caller'
+    cwd.mkdir()
+    (cwd / 'pointer.json').write_bytes(path.read_bytes())
+    monkeypatch.chdir(cwd)
+    before = {p: p.read_bytes() for p in root.rglob('*') if p.is_file()}
+    assert validator.validate_file('pointer.json', root, output_root=overlay) == document
+    with pytest.raises(ValueError, match='outputs'):
+        validator.validate_file('pointer.json', root)
+    assert {p: p.read_bytes() for p in root.rglob('*') if p.is_file()} == before
+
+
+@pytest.mark.parametrize('raw', [
+    '{"schema_version":2,"schema_version":1}',
+    '{"schema_version":1,"schema_version":2}',
+    '{"schema_version":2,"x":{"a":1,"a":2}}',
+    '{"schema_version":2,"x":NaN}',
+    '{"schema_version":true}', '{"schema_version":3}',
+])
+def test_task4_dispatch_rejects_ambiguous_or_unknown_schema(tmp_path, raw):
+    validator = module('validate_vulkan_bootstrap_provenance')
+    path = tmp_path / 'pointer.json'
+    path.write_text(raw)
+    with pytest.raises(ValueError, match='duplicate|schema|nonfinite'):
+        validator.validate_file(path, tmp_path)
+
+
+def test_task4_dispatch_ignores_nested_and_quoted_versions(legacy_dispatch):
+    validator, root, path, document = legacy_dispatch
+    # Unknown fields still rejected by legacy semantics, not misrouted to v2.
+    document['nested'] = {'schema_version': 2}
+    document['text'] = '\\"schema_version\\":2'
+    path.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match='provenance: wrong fields'):
+        validator.validate_file(path, root)
+
+
+def test_task4_cli_schema_requirement_and_offline_dispatch(legacy_dispatch, monkeypatch, capsys):
+    validator, root, path, document = legacy_dispatch
+    monkeypatch.setattr(validator, 'ROOT', root)
+    monkeypatch.setattr(sys, 'argv', ['validator', '--provenance', str(path), '--require-schema', '2', '--offline'])
+    assert validator.main() == 1
+    assert 'schema' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('warm', [False, True])
+@pytest.mark.parametrize('action', ['help', 'schema1', 'missing'])
+def test_task4_pure_cli_import_boundary(legacy_dispatch, warm, action):
+    validator, root, path, document = legacy_dispatch
+    program = '''import builtins, importlib, importlib.abc, sys, types
+from pathlib import Path
+forbidden=('torch','pytorch_vulkan','composed_matmul_evidence','tools.vulkan_model_qualification')
+if sys.argv[2]=='warm':
+    for name in forbidden: sys.modules[name]=types.ModuleType(name)
+def check(name):
+    assert not any(name==p or name.startswith(p+'.') for p in forbidden), name
+class Block(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, *args): check(fullname)
+sys.meta_path.insert(0,Block())
+old=builtins.__import__
+def guarded(name,*a,**kw):
+    check(name)
+    return old(name,*a,**kw)
+builtins.__import__=guarded
+old_dynamic=importlib.import_module
+def dynamic(name,*a):
+    check(name)
+    return old_dynamic(name,*a)
+importlib.import_module=dynamic
+from tools import validate_vulkan_bootstrap_provenance as v
+root=Path(sys.argv[1]); action=sys.argv[3]; v.ROOT=root
+sys.argv=['validator','--help'] if action=='help' else ['validator','--provenance',str(root/('missing.json' if action=='missing' else v.SIDECAR))]
+raise SystemExit(v.main())
+'''
+    result = subprocess.run([sys.executable, '-c', program, str(root), 'warm' if warm else 'cold', action],
+        env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1'), capture_output=True, text=True)
+    assert result.returncode == (1 if action == 'missing' else 0), result.stdout + result.stderr
+    if action == 'missing': assert 'missing/invalid provenance input' in result.stderr
 
 
 def test_provenance_rejects_both_transition_contracts(tmp_path):
@@ -293,15 +607,71 @@ def test_semantic_generation_path_and_durable_operational_docs():
     assert (ROOT / 'tests/python/test_vulkan_composed_generation.py').is_file()
     assert not (ROOT / 'tests/python/test_vulkan_g3_generation.py').exists()
     guide = (ROOT / 'docs/vulkan-bootstrap-evidence.md').read_text()
-    commands = [shlex.split(line) for line in guide.splitlines()
+    marker = '## Historical schema-1 publication contracts (refused against schema 2)'
+    assert guide.count(marker) == 1
+    current, historical = guide.split(marker)
+    # Current (schema-2) commands: model-only capture, prepare, install.
+    captures = [shlex.split(line) for line in current.splitlines()
+                if 'tools/capture_vulkan_model_evidence.py' in line and line.startswith('PYTORCH_VULKAN')]
+    assert [c[0] for c in captures] == ['PYTORCH_VULKAN_ASYNC_EXECUTION=1',
+                                        'PYTORCH_VULKAN_ASYNC_EXECUTION=0']
+    for command, mode in zip(captures, ('async', 'sync')):
+        assert command[command.index('--mode') + 1] == mode
+        assert command[command.index('--device') + 1] == 'vk:0'
+        assert command[command.index('--epoch') + 1] == '$PWD/docs/vulkan_current_qualification.json'
+        assert command.index('--epoch') < command.index('--mode') < command.index('--device') < command.index('--output')
+    prepare, = [shlex.split(line) for line in current.splitlines()
+                if 'tools/vulkan_bootstrap_replace.py prepare' in line]
+    install, = [shlex.split(line) for line in current.splitlines()
+                if 'tools/vulkan_bootstrap_replace.py install' in line]
+    for command, flags in ((prepare, ('--async-attempt', '--sync-attempt', '--predecessor-async',
+                                      '--predecessor-sync', '--origin-commit', '--out')),
+                           (install, ('--candidate', '--expected-current-sha256',
+                                      '--predecessor-async', '--predecessor-sync'))):
+        assert all(flag in command for flag in flags)
+        assert '--publish' not in command
+    assert install[install.index('--expected-current-sha256') + 1] == '$PREDECESSOR_SHA256'
+    # Strict schema-2 and live commands, each sequential and mode-matched.
+    assert '.venv/bin/python tools/validate_vulkan_bootstrap_provenance.py --require-schema 2\n' in current
+    assert '.venv/bin/python tools/validate_vulkan_bootstrap_provenance.py --require-schema 2 --offline\n' in current
+    for env, mode in (('1', 'async'), ('0', 'sync')):
+        assert (f'PYTORCH_VULKAN_ASYNC_EXECUTION={env} .venv/bin/python '
+                f'tools/validate_vulkan_composed_matmul.py --live --mode {mode}\n') in current
+    # No legacy writer or capture entrypoint is presented as a current command.
+    for token in ('--publish', '--archive-baseline', '--baseline-migration', '--artifact-transition',
+                  'capture_vulkan_composed_evidence.py --mode'):
+        assert not [line for line in current.splitlines()
+                    if token in line and line.lstrip().startswith(('PYTHONPATH=', 'PYTORCH_VULKAN', '.venv'))], token
+    # Exact three durable output classes, excluded bundle and recovery vocabulary.
+    flat = ' '.join(current.split())
+    for text in ('docs/vulkan_bootstrap_archive/<raw-sha256>.json',
+                 'docs/vulkan_model_qualification/<content-id>.json',
+                 'docs/vulkan_bootstrap_provenance.json', 'not a fourth', 'excluded preparation',
+                 'not a crash-atomic', 'stale lock', 'UNRESOLVED', 'any.all_out',
+                 'nested-process ownership hold', '_validate_conformance_skip'):
+        assert text in flat, text
+    # Every runner example names the receipt-owned build; writing it authorizes nothing.
+    runner = [line for line in guide.splitlines() if 'tools/run_vulkan_qualification.py' in line
+              and line.lstrip().startswith('.venv/')]
+    assert runner and all('--build "$RECEIPT_BUILD"' in line for line in runner)
+    # Legacy schema-1 examples keep their narrow contracts but are labeled historical/refused.
+    commands = [shlex.split(line) for line in historical.splitlines()
                 if line.startswith('PYTHONPATH=') and '--publish' in line]
     assert len(commands) == 2
     assert commands[0][0] == commands[1][0] == 'PYTHONPATH=.:build:tests/python'
     assert '--baseline-migration' not in commands[0]
     assert commands[1][-2] == '--baseline-migration'
     assert commands[0].index('--publish') < commands[0].index('--archive')
-    assert guide.count('tools/capture_vulkan_composed_evidence.py --mode') == 2
+    assert historical.count('tools/capture_vulkan_composed_evidence.py --mode') == 2
+    assert 'schema-2 bootstrap authority forbids legacy publication/archive/transitions' in ' '.join(historical.split())
     assert 'pending' not in guide.lower()
+    lifecycle = (ROOT / 'docs/vulkan-evidence-lifecycle.md').read_text()
+    for text in ('UNRESOLVED', 'docs/vulkan_bootstrap_archive/<raw-sha256>.json',
+                 'docs/vulkan_model_qualification/<content-id>.json',
+                 'not a crash-atomic multi-file', '`aten::any.all_out`'):
+        assert text in ' '.join(lifecycle.split()), text
+    assert 'has been stale since' not in lifecycle
+    assert 'ownership hold' in ' '.join(lifecycle.split())
     import re
     for name in ('README.md', 'docs/vulkan_operator_capability_matrix.md',
                  'docs/vulkan-bootstrap-evidence.md'):
@@ -1212,3 +1582,129 @@ raise SystemExit(code)
     assert 'ModuleNotFoundError' not in result['stderr']
     assert json.loads(result['stdout']) == {'exit_code': 1, 'wrapper_imported': False, 'upstream_imported': False}
     print(result['stdout'].strip())
+
+
+# ---------------------------------------------------------------------------
+# Task 6: canonical current-pointer / envelope / archive presence.
+# The test_canonical_* tests inspect the REAL repository and stay red (by
+# design, never skipped or downgraded to history) until the schema-2 pointer,
+# its immutable envelope and the predecessor archive are published. The
+# synthetic tests prove the shared assertions detect each fault; they are NOT
+# substitutes for the canonical integration failures.
+# ---------------------------------------------------------------------------
+from test_vulkan_bootstrap_integrity import (  # noqa: E402,F401  (fixtures registered by name)
+    candidate_fixture, origin_fixture, original_objects,
+)
+
+CANONICAL_POINTER = 'docs/vulkan_bootstrap_provenance.json'
+HISTORICAL_LINEAGE_FILES = (
+    'docs/vulkan_coverage.json', 'docs/vulkan_mse_sync_coverage.json',
+    'docs/vulkan_composed_matmul_coverage.json', 'docs/vulkan_capabilities.json',
+    'docs/vulkan_general_matmul_sync_coverage.json', 'docs/vulkan_workload_coverage.json',
+)
+
+
+def _raw_sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def canonical_pointer(root):
+    integrity = importlib.import_module('tools.vulkan_bootstrap_integrity')
+    path = Path(root) / CANONICAL_POINTER
+    assert path.is_file(), 'current bootstrap pointer missing'
+    pointer = integrity.strict_json(path.read_bytes())
+    assert pointer.get('schema_version') == 2 and type(pointer['schema_version']) is int, (
+        'canonical pointer is not schema 2 (published current-model pointer required)')
+    return pointer
+
+
+def assert_envelope_present(root, pointer):
+    integrity = importlib.import_module('tools.vulkan_bootstrap_integrity')
+    model = pointer['current']['model']
+    path = Path(root) / model['path']
+    assert model['path'] == f"docs/vulkan_model_qualification/{model['content_id']}.json"
+    assert path.is_file(), 'immutable model envelope missing'
+    assert _raw_sha256(path) == model['sha256']
+    envelope = integrity.strict_json(path.read_bytes())
+    assert envelope['schema_version'] == 1 and envelope['content_id'] == model['content_id']
+    assert integrity.content_id(envelope, 'content_id') == model['content_id']
+    assert model['path'] != 'docs/vulkan_composed_matmul_coverage.json'  # history is never the active model
+    return envelope
+
+
+def assert_archive_present(root, pointer):
+    integrity = importlib.import_module('tools.vulkan_bootstrap_integrity')
+    predecessor = pointer['migration']['predecessor']
+    path = Path(root) / predecessor['path']
+    assert predecessor['path'] == f"docs/vulkan_bootstrap_archive/{predecessor['sha256']}.json"
+    assert path.is_file(), 'predecessor archive missing'
+    raw = path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == predecessor['sha256'] and len(raw) == predecessor['size']
+    assert integrity.strict_json(raw)['schema_version'] == 1  # authentic legacy bytes, not an active pointer
+    assert path != Path(root) / CANONICAL_POINTER
+
+
+def test_canonical_pointer_is_the_published_schema_2_current_pointer():
+    pointer = canonical_pointer(ROOT)
+    assert set(pointer) == {'schema_version', 'migration', 'current', 'selections', 'publication_observations'}
+    assert pointer['migration']['kind'] == 'authenticated-bootstrap-model-envelope'
+    assert pointer['current']['epoch']['path'] == 'docs/vulkan_current_qualification.json'
+
+
+def test_canonical_pointer_references_a_present_immutable_model_envelope():
+    envelope = assert_envelope_present(ROOT, canonical_pointer(ROOT))
+    pointer = canonical_pointer(ROOT)
+    assert envelope['epoch'] == pointer['current']['epoch']
+    assert envelope['build_receipt_digest'] == pointer['current']['build_receipt_digest']
+    assert set(envelope['captures']) == {'async', 'sync'}
+    assert len(envelope['document']['records']) == 18
+
+
+def test_canonical_predecessor_archive_is_present_and_raw_hash_addressed():
+    assert_archive_present(ROOT, canonical_pointer(ROOT))
+
+
+def test_canonical_pointer_passes_standing_integrity_and_resolves_the_active_model():
+    from tools import vulkan_bootstrap_integrity as integrity
+    document = integrity.resolve_active_model(ROOT)  # pure: no backend, no CPU replay
+    assert sorted(document) == ['records', 'schema_version'] and len(document['records']) == 18
+
+
+def test_canonical_historical_lineage_files_remain_present_beside_the_current_pointer():
+    pointer = canonical_pointer(ROOT)
+    for name in HISTORICAL_LINEAGE_FILES:
+        assert (ROOT / name).is_file(), name
+    assert pointer['current']['model']['path'] not in HISTORICAL_LINEAGE_FILES
+    assert set(pointer['migration']['predecessor']['outputs']) == set(HISTORICAL_LINEAGE_FILES)
+
+
+def test_synthetic_presence_assertions_accept_a_complete_candidate_root(candidate_fixture):
+    root, candidate = candidate_fixture
+    pointer = canonical_pointer(root)
+    assert_envelope_present(root, pointer)
+    assert_archive_present(root, pointer)
+
+
+@pytest.mark.parametrize('fault', ['pointer-missing', 'schema-1-pointer', 'envelope-missing',
+                                   'envelope-altered', 'archive-missing', 'archive-altered'])
+def test_synthetic_presence_assertions_reject_each_fault(candidate_fixture, fault):
+    root, candidate = candidate_fixture
+    pointer = candidate.pointer
+    envelope_path = root / pointer['current']['model']['path']
+    archive_path = root / pointer['migration']['predecessor']['path']
+    if fault == 'pointer-missing':
+        (root / CANONICAL_POINTER).unlink()
+    elif fault == 'schema-1-pointer':
+        (root / CANONICAL_POINTER).write_bytes(candidate.predecessor)
+    elif fault == 'envelope-missing':
+        envelope_path.unlink()
+    elif fault == 'envelope-altered':
+        envelope_path.write_bytes(envelope_path.read_bytes() + b' ')
+    elif fault == 'archive-missing':
+        archive_path.unlink()
+    else:
+        archive_path.write_bytes(archive_path.read_bytes() + b' ')
+    with pytest.raises(AssertionError):
+        loaded = canonical_pointer(root)
+        assert_envelope_present(root, loaded)
+        assert_archive_present(root, loaded)
