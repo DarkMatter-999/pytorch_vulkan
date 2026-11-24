@@ -616,7 +616,10 @@ def test_semantic_generation_path_and_durable_operational_docs():
     assert [c[0] for c in captures] == ['PYTORCH_VULKAN_ASYNC_EXECUTION=1',
                                         'PYTORCH_VULKAN_ASYNC_EXECUTION=0']
     for command, mode in zip(captures, ('async', 'sync')):
+        # capture_attempt rejects a relative script path in argv, so the
+        # documented command must spell the absolute script path.
         assert command[command.index('--mode') + 1] == mode
+        assert command[2] == '$PWD/tools/capture_vulkan_model_evidence.py'
         assert command[command.index('--device') + 1] == 'vk:0'
         assert command[command.index('--epoch') + 1] == '$PWD/docs/vulkan_current_qualification.json'
         assert command.index('--epoch') < command.index('--mode') < command.index('--device') < command.index('--output')

@@ -188,8 +188,8 @@ succeeds; a failed or partial attempt is retained and blocks the next mode and
 publication; a source change needs a new generation, not a receipt edit:
 
 ```sh
-PYTORCH_VULKAN_ASYNC_EXECUTION=1 .venv/bin/python tools/capture_vulkan_model_evidence.py --epoch "$PWD/docs/vulkan_current_qualification.json" --mode async --device vk:0 --output "$ASYNC_ATTEMPT"
-PYTORCH_VULKAN_ASYNC_EXECUTION=0 .venv/bin/python tools/capture_vulkan_model_evidence.py --epoch "$PWD/docs/vulkan_current_qualification.json" --mode sync --device vk:0 --output "$SYNC_ATTEMPT"
+PYTORCH_VULKAN_ASYNC_EXECUTION=1 .venv/bin/python "$PWD/tools/capture_vulkan_model_evidence.py" --epoch "$PWD/docs/vulkan_current_qualification.json" --mode async --device vk:0 --output "$ASYNC_ATTEMPT"
+PYTORCH_VULKAN_ASYNC_EXECUTION=0 .venv/bin/python "$PWD/tools/capture_vulkan_model_evidence.py" --epoch "$PWD/docs/vulkan_current_qualification.json" --mode sync --device vk:0 --output "$SYNC_ATTEMPT"
 ```
 
 Each attempt holds `models.json` and a success-only `receipt.json` that binds the

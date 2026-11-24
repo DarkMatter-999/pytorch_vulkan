@@ -568,3 +568,50 @@ def test_ignore_rule_failure_is_not_bypassed(protocol):
     p.monkeypatch.setattr(subprocess, 'run', reject)
     with pytest.raises(ValueError, match='git-excluded'): p.run()
     assert not p.events
+
+
+class _TorchVersionLike(str):
+    """Stands in for torch.torch_version.TorchVersion, a ``str`` subclass.
+
+    runtime_identity() returns torch.__version__ unconverted, so a live value is
+    not exactly ``str`` while the JSON-loaded epoch copy is.
+    """
+
+
+def _runtime_sample(mode='async'):
+    runtime = {
+        'checkout_head': 'a' * 40, 'device': 'vk:0', 'driver': 'radv Mesa 0.0-test',
+        'execution_mode': mode, 'extension_path': '/abs/pytorch_vulkan/_C.so',
+        'extension_sha256': 'b' * 64, 'hardware': 'test gpu',
+        'pytorch_git_revision': 'c' * 40, 'pytorch_version': '2.4.0+cpu',
+        'vulkan_api_version': '1.4.0', 'vulkan_instance_version': '1.4.0',
+    }
+    return runtime, {'extension': {'sha256': 'b' * 64}}
+
+
+def _check_runtime(p, actual, expected, receipt, mode='async'):
+    environment = {k: expected[k] for k in p.capture.ENVIRONMENT_KEYS}
+    return p.capture._runtime(actual, expected, environment, mode, receipt)
+
+
+def test_live_str_subclass_runtime_value_is_accepted(protocol):
+    expected, receipt = _runtime_sample()
+    live = {**expected, 'pytorch_version': _TorchVersionLike('2.4.0+cpu')}
+    assert type(live['pytorch_version']) is not str
+    _check_runtime(protocol, live, expected, receipt)
+    # The comparison is on content: the same subclass, as the *expected* side, also works.
+    _check_runtime(protocol, expected, live, receipt)
+    assert type(live['pytorch_version']) is _TorchVersionLike  # caller's mapping is not mutated
+
+
+@pytest.mark.parametrize('bad', [7, None, b'2.4.0', '', '   ', _TorchVersionLike(''), _TorchVersionLike('  ')])
+def test_runtime_values_must_still_be_nonblank_strings(protocol, bad):
+    expected, receipt = _runtime_sample()
+    with pytest.raises(ValueError, match='invalid runtime values'):
+        _check_runtime(protocol, {**expected, 'pytorch_version': bad}, expected, receipt)
+
+
+def test_str_subclass_does_not_hide_an_identity_mismatch(protocol):
+    expected, receipt = _runtime_sample()
+    with pytest.raises(ValueError, match='mismatch'):
+        _check_runtime(protocol, {**expected, 'pytorch_version': _TorchVersionLike('9.9.9')}, expected, receipt)

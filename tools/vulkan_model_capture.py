@@ -197,6 +197,12 @@ def _runtime(actual, expected, environment, mode, receipt):
     keys = set(ENVIRONMENT_KEYS) | set(RUNTIME_INFORMATIONAL) | {'extension_sha256', 'execution_mode'}
     for runtime in (actual, expected):
         _fields(runtime, keys, 'runtime')
+        # Live values may be ``str`` subclasses (torch.__version__ is a TorchVersion);
+        # the JSON-loaded epoch copy is exactly ``str``. Compare the content: copy each
+        # str-subclass value to an exact ``str`` with the base method (never a subclass
+        # __str__), leave every non-str value alone so it still fails below, and do not
+        # mutate the caller's mapping.
+        runtime = {k: str.__str__(v) if isinstance(v, str) else v for k, v in runtime.items()}
         if any(type(v) is not str or not v.strip() for v in runtime.values()):
             raise ValueError('invalid runtime values')
         if (runtime['execution_mode'] != mode or runtime['device'] != 'vk:0'
