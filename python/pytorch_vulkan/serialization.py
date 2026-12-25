@@ -1,7 +1,7 @@
 """Explicit serialization for Vulkan tensors.
 
-Generic ``torch.save`` remains a CPU-only fallback: materialize Vulkan tensors
-with ``tensor.cpu()`` before passing them to PyTorch serialization.
+Generic ``torch.save`` and ``torch.load`` also accept Vulkan tensors. This
+module adds a float32-only format with stricter validation of stored layouts.
 """
 
 import torch

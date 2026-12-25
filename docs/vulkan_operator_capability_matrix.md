@@ -451,7 +451,8 @@ No hidden CPU fallback or payload readback is part of this declaration.
 
 Explicit `pytorch_vulkan.save/load` preserves view sizes, strides, offsets,
 shared storage, and `requires_grad`; autograd graphs are not serialized.
-Generic `torch.save` of Vulkan tensors remains unsupported. Multiprocessing
+Generic `torch.save`/`torch.load` of Vulkan tensors and `state_dict` checkpoints
+are supported. Multiprocessing
 uses CPU tensors at the process boundary; `spawn` children may independently
 restore Vulkan tensors and rebuild views. Direct Vulkan IPC and post-
 initialization fork remain unsupported.

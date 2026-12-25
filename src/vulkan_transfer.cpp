@@ -525,6 +525,7 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
     const bool bulk_dtype = source.scalar_type() == destination.scalar_type() &&
                             (source.scalar_type() == at::kFloat ||
                              source.scalar_type() == at::kBool ||
+                             source.scalar_type() == at::kByte ||
                              source.scalar_type() == at::kLong);
     const bool bulk_contiguous = bulk_dtype &&
                                  source.is_contiguous() && destination.is_contiguous();

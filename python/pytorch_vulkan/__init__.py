@@ -1,3 +1,4 @@
+import contextlib
 import os
 
 import torch
@@ -29,6 +30,17 @@ class _VulkanDeviceModule:
     @staticmethod
     def set_device(index):
         return set_device(index)
+
+    @staticmethod
+    @contextlib.contextmanager
+    def device(device):
+        # PyTorch enters this while restoring a saved storage onto the device.
+        previous = current_device()
+        set_device(torch.device(device).index or 0)
+        try:
+            yield
+        finally:
+            set_device(previous)
 
     @staticmethod
     def synchronize():

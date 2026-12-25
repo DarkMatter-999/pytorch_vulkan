@@ -489,9 +489,10 @@ consuming-operator support.
 
 ## Serialization And Multiprocessing
 
-On PyTorch 2.4.0, generic `torch.save(vulkan_tensor)` is unsafe: the standard
-storage path reaches an unsupported `aten::set_.source_Storage` operation for
-the opaque Vulkan `DataPtr`. Use the explicit backend API instead:
+Generic `torch.save` and `torch.load` work with Vulkan tensors, including
+module and optimizer `state_dict()` checkpoints. A checkpoint loads back to
+`vk:0` unless `map_location` says otherwise. The backend also has its own
+format with stricter validation of stored layouts (float32 only):
 
 ```python
 pytorch_vulkan.save(vulkan_tensor, path)
@@ -501,8 +502,7 @@ vulkan_restored = pytorch_vulkan.load(path, map_location="vk")
 ```
 
 The explicit format materializes Vulkan storage into CPU-owned PyTorch tensors
-and never serializes Vulkan handles or allocator state. A generic PyTorch
-fallback is `torch.save(vulkan_tensor.cpu(), path)`. Explicit loading defaults
+and never serializes Vulkan handles or allocator state. Explicit loading defaults
 to `vk:0` for payloads containing Vulkan tensors and fails if Vulkan is
 unavailable; `map_location="cpu"` forces CPU storage and `map_location="vk"`
 requests `vk:0`. Invalid locations and unsupported metadata are rejected. View

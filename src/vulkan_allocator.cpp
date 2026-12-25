@@ -144,6 +144,10 @@ std::size_t vulkan_storage_bytes(c10::ScalarType dtype) {
                     "feature");
         return sizeof(double);
     }
+    // Byte is a storage-only type: PyTorch serialization moves storages as bytes.
+    if (dtype == at::kByte) {
+        return sizeof(uint8_t);
+    }
     validate_vulkan_dtype(dtype, "storage");
     return dtype == at::kFloat ? sizeof(float) : sizeof(bool);
 }
@@ -343,7 +347,7 @@ at::Tensor vulkan_empty(c10::SymIntArrayRef size, c10::optional<at::ScalarType> 
                     allocation_dtype != at::kLong,
                 "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
                 "supports only float32 and bool tensors, got Long");
-    if (allocation_dtype != at::kLong)
+    if (allocation_dtype != at::kLong && allocation_dtype != at::kByte)
         pytorch_vulkan::validate_vulkan_dtype(allocation_dtype, "allocation");
     AllocationDeviceOverrideGuard override(target);
     return at::detail::empty_generic_symint(
@@ -377,7 +381,7 @@ at::Tensor vulkan_empty_strided(c10::SymIntArrayRef size, c10::SymIntArrayRef st
                     allocation_dtype != at::kLong,
                 "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
                 "supports only float32 and bool tensors, got Long");
-    if (allocation_dtype != at::kLong)
+    if (allocation_dtype != at::kLong && allocation_dtype != at::kByte)
         pytorch_vulkan::validate_vulkan_dtype(allocation_dtype, "allocation");
     AllocationDeviceOverrideGuard override(target);
     return at::detail::empty_strided_symint_generic(
@@ -508,18 +512,19 @@ const at::Tensor &vulkan_resize_(
     });
 }
 
-void check_set_f32(const at::Tensor &self) {
+void check_set_dtype(const at::Tensor &self) {
     TORCH_CHECK(self.layout() == at::kStrided,
                 "Vulkan set_ supports only strided tensors");
-    TORCH_CHECK(self.scalar_type() == at::kFloat,
-                "Vulkan set_ currently supports only float32 tensors");
+    TORCH_CHECK(self.scalar_type() == at::kFloat || self.scalar_type() == at::kBool ||
+                    self.scalar_type() == at::kByte,
+                "Vulkan set_ currently supports only float32, bool and uint8 tensors");
 }
 
 at::Tensor &vulkan_set_storage_(at::Tensor &self, c10::Storage storage,
                                 int64_t storage_offset,
                                 at::IntArrayRef size,
                                 at::IntArrayRef stride) {
-    check_set_f32(self);
+    check_set_dtype(self);
     TORCH_CHECK(stride.empty() || size.size() == stride.size(),
                 "unequal size length (", size.size(), ") and stride length (",
                 stride.size(), ")");
@@ -595,7 +600,7 @@ at::Tensor &vulkan_set_storage_symint_(at::Tensor &self, c10::Storage storage,
 }
 
 at::Tensor &vulkan_set_storage_all_(at::Tensor &self, c10::Storage storage) {
-    check_set_f32(self);
+    check_set_dtype(self);
     TORCH_CHECK(storage.nbytes() / self.itemsize() <=
                     static_cast<size_t>(std::numeric_limits<int64_t>::max()),
                 "Vulkan set_ storage is too large");
@@ -605,7 +610,7 @@ at::Tensor &vulkan_set_storage_all_(at::Tensor &self, c10::Storage storage) {
 }
 
 at::Tensor &vulkan_set_tensor_(at::Tensor &self, const at::Tensor &source) {
-    check_set_f32(self);
+    check_set_dtype(self);
     if (self.unsafeGetTensorImpl() != source.unsafeGetTensorImpl()) {
         std::vector<int64_t> size(source.sizes().begin(), source.sizes().end());
         std::vector<int64_t> stride(source.strides().begin(), source.strides().end());
@@ -616,7 +621,7 @@ at::Tensor &vulkan_set_tensor_(at::Tensor &self, const at::Tensor &source) {
 }
 
 at::Tensor &vulkan_set_empty_(at::Tensor &self) {
-    check_set_f32(self);
+    check_set_dtype(self);
     return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(self.storage().data_ptr()), [&]() -> at::Tensor& {
     auto empty = at::empty({0}, self.options());
     auto *impl = self.unsafeGetTensorImpl();
