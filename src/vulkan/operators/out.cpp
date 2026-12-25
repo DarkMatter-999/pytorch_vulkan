@@ -142,10 +142,11 @@ VulkanTensorLayout validate_alias_input(const at::Tensor &tensor, const char *na
                 " supports only Vulkan device index 0");
     TORCH_CHECK(tensor.layout() == at::kStrided && tensor.scalar_type() == at::kFloat,
                 "Vulkan ", name, " requires a strided float32 tensor");
-    TORCH_CHECK(allow_internal_overlap ||
-                    at::has_internal_overlap(tensor) == at::MemOverlap::No,
-                "Vulkan ", name, " tensor has internal overlap");
     auto layout = pytorch_vulkan::inspect_vulkan_tensor_layout(tensor, name);
+    // ATen's own check gives up on strided slices; the layout's is exact.
+    TORCH_CHECK(allow_internal_overlap ||
+                    layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No,
+                "Vulkan ", name, " tensor has internal overlap");
     TORCH_CHECK(layout.rank <= 8 &&
                     layout.numel <= std::numeric_limits<uint32_t>::max(),
                 "Vulkan ", name, " tensor layout exceeds supported range");
@@ -164,8 +165,9 @@ void validate_exact_alias(const at::Tensor &self, const at::Tensor &out,
 
 at::MemOverlapStatus classify_overlap(const at::Tensor &input, const at::Tensor &out,
                                       const char *name) {
-    TORCH_CHECK(at::has_internal_overlap(out) == at::MemOverlap::No, "Vulkan ", name,
-                " output has internal overlap");
+    TORCH_CHECK(pytorch_vulkan::inspect_vulkan_tensor_layout(out, name).internal_overlap ==
+                    pytorch_vulkan::VulkanOverlap::No,
+                "Vulkan ", name, " output has internal overlap");
     return at::get_overlap_status(input, out);
 }
 

@@ -5,6 +5,9 @@
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
 #include <c10/util/Exception.h>
+#include <ATen/ops/cat.h>
+#include <ATen/ops/constant_pad_nd.h>
+#include <ATen/ops/zeros.h>
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -744,12 +747,263 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> convolution_backward_overrideable
         grad_output, input, weight, c10::nullopt, stride, padding, dilation,
         transposed, output_padding, groups, output_mask);
 }
+// ---- 1-D and 3-D, built on the 2-D kernels ----------------------------------
+
+namespace {
+
+// 1-D is 2-D with height 1.
+std::array<int64_t, 2> flat(at::IntArrayRef values, int64_t height) {
+    TORCH_CHECK(values.size() == 1, "1-D convolution geometry needs one value");
+    return {height, values[0]};
+}
+
+// 3-D convolution is the sum, over the depth of the kernel, of 2-D convolutions
+// whose batch holds one depth slice for every output depth.
+struct Depth {
+    int64_t kernel, stride, padding, dilation, outputs;
+    std::array<int64_t, 2> stride2, padding2, dilation2;
+    ConvolutionGeometry plane;
+
+    at::Tensor slab(const at::Tensor &volume, int64_t k) const {
+        return volume.slice(2, k * dilation, k * dilation + (outputs - 1) * stride + 1,
+                            stride);
+    }
+};
+
+// (N, C, D, H, W) to (N * D, C, H, W) and back.
+at::Tensor fold_depth(const at::Tensor &volume) {
+    return volume.permute({0, 2, 1, 3, 4})
+        .reshape({volume.size(0) * volume.size(2), volume.size(1), volume.size(3),
+                  volume.size(4)});
+}
+at::Tensor unfold_depth(const at::Tensor &planes, int64_t batch) {
+    return planes
+        .reshape({batch, planes.size(0) / batch, planes.size(1), planes.size(2),
+                  planes.size(3)})
+        .permute({0, 2, 1, 3, 4});
+}
+
+Depth depth_of(int64_t input_depth, const at::Tensor &weight, at::IntArrayRef stride,
+               at::IntArrayRef padding, at::IntArrayRef dilation, int64_t groups) {
+    TORCH_CHECK(weight.dim() == 5, "3-D convolution requires a 5-D weight");
+    TORCH_CHECK(stride.size() == 3 && padding.size() == 3 && dilation.size() == 3,
+                "3-D convolution geometry needs three values");
+    const int64_t kernel = weight.size(2);
+    const int64_t span = dilation[0] * (kernel - 1) + 1;
+    TORCH_CHECK(stride[0] > 0 && padding[0] >= 0 && dilation[0] > 0 &&
+                    input_depth + 2 * padding[0] >= span,
+                "Vulkan 3-D convolution depth geometry is invalid");
+    return {kernel,
+            stride[0],
+            padding[0],
+            dilation[0],
+            (input_depth + 2 * padding[0] - span) / stride[0] + 1,
+            {stride[1], stride[2]},
+            {padding[1], padding[2]},
+            {dilation[1], dilation[2]},
+            {stride[1], stride[2], padding[1], padding[2], dilation[1], dilation[2],
+             groups}};
+}
+
+at::Tensor pad_depth(const at::Tensor &volume, int64_t padding) {
+    return padding == 0 ? volume
+                        : at::constant_pad_nd(volume, {0, 0, 0, 0, padding, padding}, 0);
+}
+
+at::Tensor forward_3d(const at::Tensor &input, const at::Tensor &weight,
+                      const Depth &depth) {
+    const at::Tensor padded = pad_depth(input, depth.padding);
+    at::Tensor total;
+    for (int64_t k = 0; k < depth.kernel; ++k) {
+        const at::Tensor plane = pytorch_vulkan::convolution(
+            fold_depth(depth.slab(padded, k)), weight.select(2, k).contiguous(),
+            c10::nullopt, depth.stride2, depth.padding2, depth.dilation2, false,
+            {0, 0}, depth.plane.groups);
+        total = total.defined() ? total + plane : plane;
+    }
+    return unfold_depth(total, input.size(0)).contiguous();
+}
+
+// Also the forward of a transposed convolution, which passes its output_padding.
+at::Tensor input_gradient_3d(const at::Tensor &grad, const at::Tensor &weight,
+                             at::IntArrayRef input_sizes, const Depth &depth,
+                             at::IntArrayRef output_padding) {
+    TORCH_CHECK(grad.size(2) == depth.outputs,
+                "Vulkan 3-D convolution gradient depth mismatch");
+    const at::Tensor planes = fold_depth(grad);
+    std::vector<int64_t> padded = input_sizes.vec();
+    padded[2] += 2 * depth.padding;
+    at::Tensor total = at::zeros(padded, grad.options());
+    for (int64_t k = 0; k < depth.kernel; ++k) {
+        const at::Tensor part = pytorch_vulkan::convolution(
+            planes, weight.select(2, k).contiguous(), c10::nullopt, depth.stride2,
+            depth.padding2, depth.dilation2, true, output_padding, depth.plane.groups);
+        depth.slab(total, k).add_(unfold_depth(part, grad.size(0)));
+    }
+    return total.narrow(2, depth.padding, input_sizes[2]).contiguous();
+}
+
+// The output_padding with which a transposed convolution rebuilds `input`'s size.
+std::array<int64_t, 2> remainder_of(at::IntArrayRef input_sizes,
+                                    const at::Tensor &grad, const at::Tensor &weight,
+                                    const Depth &depth) {
+    std::array<int64_t, 2> result{};
+    for (size_t i = 0; i < 2; ++i)
+        result[i] = input_sizes[i + 3] -
+                    checked_transposed_output_extent(
+                        grad.size(i + 3), weight.size(i + 3), depth.stride2[i],
+                        depth.padding2[i], depth.dilation2[i], 0);
+    return result;
+}
+
+// The input and weight gradients of a transposed convolution.
+std::tuple<at::Tensor, at::Tensor> transposed_gradients_3d(
+    const at::Tensor &grad, const at::Tensor &input, const at::Tensor &weight,
+    const Depth &depth, at::IntArrayRef output_padding, std::array<bool, 3> mask) {
+    const at::Tensor planes = fold_depth(input);
+    const at::Tensor padded = pad_depth(grad, depth.padding);
+    at::Tensor total;
+    std::vector<at::Tensor> slices;
+    for (int64_t k = 0; k < depth.kernel; ++k) {
+        auto [dx, dw, db] = pytorch_vulkan::convolution_backward(
+            fold_depth(depth.slab(padded, k)), planes, weight.select(2, k).contiguous(),
+            c10::nullopt, depth.stride2, depth.padding2, depth.dilation2, true,
+            output_padding, depth.plane.groups, {mask[0], mask[1], false});
+        if (mask[0])
+            total = total.defined() ? total + dx : dx;
+        if (mask[1])
+            slices.push_back(dw.unsqueeze(2));
+    }
+    return {mask[0] ? unfold_depth(total, input.size(0)).contiguous() : at::Tensor(),
+            mask[1] ? at::cat(slices, 2) : at::Tensor()};
+}
+
+at::Tensor weight_gradient_3d(const at::Tensor &grad, const at::Tensor &input,
+                              const at::Tensor &weight, const Depth &depth) {
+    const at::Tensor planes = fold_depth(grad);
+    const at::Tensor padded = pad_depth(input, depth.padding);
+    std::vector<at::Tensor> slices;
+    for (int64_t k = 0; k < depth.kernel; ++k)
+        slices.push_back(pytorch_vulkan::convolution_backward_weight(
+                             planes, fold_depth(depth.slab(padded, k)), depth.plane,
+                             weight.size(3), weight.size(4))
+                             .unsqueeze(2));
+    return at::cat(slices, 2);
+}
+
+// The size of the forward convolution's input that a transposed one produces.
+std::vector<int64_t> transposed_sizes(const at::Tensor &input, const at::Tensor &weight,
+                                      at::IntArrayRef stride, at::IntArrayRef padding,
+                                      at::IntArrayRef dilation,
+                                      at::IntArrayRef output_padding, int64_t groups) {
+    TORCH_CHECK(input.dim() == 5 && weight.dim() == 5 && stride.size() == 3 &&
+                    padding.size() == 3 && dilation.size() == 3 &&
+                    output_padding.size() == 3,
+                "3-D transposed convolution requires 5-D tensors and three-value geometry");
+    TORCH_CHECK(input.size(1) == weight.size(0),
+                "Vulkan transposed convolution input channels do not match weight.size(0)");
+    std::vector<int64_t> sizes{input.size(0), weight.size(1) * groups};
+    for (size_t i = 0; i < 3; ++i)
+        sizes.push_back(checked_transposed_output_extent(
+            input.size(i + 2), weight.size(i + 2), stride[i], padding[i], dilation[i],
+            output_padding[i]));
+    return sizes;
+}
+
+at::Tensor convolution_any(const at::Tensor &input, const at::Tensor &weight,
+                           const c10::optional<at::Tensor> &bias, at::IntArrayRef stride,
+                           at::IntArrayRef padding, at::IntArrayRef dilation,
+                           bool transposed, at::IntArrayRef output_padding,
+                           int64_t groups) {
+    if (input.dim() == 3) {
+        TORCH_CHECK(weight.dim() == 3, "1-D convolution requires a 3-D weight");
+        return pytorch_vulkan::convolution(input.unsqueeze(2), weight.unsqueeze(2), bias,
+                           flat(stride, 1), flat(padding, 0), flat(dilation, 1),
+                           transposed,
+                           flat(output_padding, 0), groups)
+            .squeeze(2);
+    }
+    if (input.dim() != 5)
+        return pytorch_vulkan::convolution(input, weight, bias, stride, padding, dilation, transposed,
+                           output_padding, groups);
+    at::Tensor output;
+    if (transposed) {
+        const auto sizes = transposed_sizes(input, weight, stride, padding, dilation,
+                                            output_padding, groups);
+        Depth depth = depth_of(sizes[2], weight, stride, padding, dilation, groups);
+        // output_padding beyond the stride leaves trailing outputs untouched.
+        depth.outputs = input.size(2);
+        output = input_gradient_3d(input, weight, sizes, depth,
+                                   output_padding.slice(1));
+    } else {
+        output = forward_3d(input, weight,
+                            depth_of(input.size(2), weight, stride, padding, dilation,
+                                     groups));
+    }
+    if (bias.has_value() && bias->defined()) {
+        TORCH_CHECK(bias->dim() == 1 && bias->size(0) == output.size(1),
+                    "Vulkan convolution bias must have output channel elements");
+        output = output + bias->reshape({1, -1, 1, 1, 1});
+    }
+    return output;
+}
+
+using ConvolutionGradients = std::tuple<at::Tensor, at::Tensor, at::Tensor>;
+
+ConvolutionGradients convolution_backward_any(
+    const at::Tensor &grad_output, const at::Tensor &input, const at::Tensor &weight,
+    at::IntArrayRef stride, at::IntArrayRef padding, at::IntArrayRef dilation,
+    bool transposed, at::IntArrayRef output_padding, int64_t groups,
+    std::array<bool, 3> output_mask) {
+    if (input.dim() == 3) {
+        auto [dx, dw, db] = pytorch_vulkan::convolution_backward(
+            grad_output.unsqueeze(2), input.unsqueeze(2), weight.unsqueeze(2),
+            c10::nullopt, flat(stride, 1), flat(padding, 0), flat(dilation, 1),
+            transposed, flat(output_padding, 0), groups, output_mask);
+        return {output_mask[0] ? dx.squeeze(2) : dx,
+                output_mask[1] ? dw.squeeze(2) : dw, db};
+    }
+    if (input.dim() != 5)
+        return pytorch_vulkan::convolution_backward(grad_output, input, weight, c10::nullopt, stride,
+                                    padding, dilation, transposed, output_padding, groups,
+                                    output_mask);
+    Depth depth = depth_of(transposed ? grad_output.size(2) : input.size(2), weight,
+                           stride, padding, dilation, groups);
+    at::Tensor dx, dw, db;
+    if (transposed) {
+        depth.outputs = input.size(2);
+        if (output_mask[0] || output_mask[1])
+            std::tie(dx, dw) = transposed_gradients_3d(
+                grad_output, input, weight, depth, output_padding.slice(1), output_mask);
+    } else {
+        if (output_mask[0])
+            dx = input_gradient_3d(
+                grad_output, weight, input.sizes(), depth,
+                remainder_of(input.sizes(), grad_output, weight, depth));
+        if (output_mask[1])
+            dw = weight_gradient_3d(grad_output, input, weight, depth);
+    }
+    if (output_mask[2])
+        db = grad_output.sum(std::vector<int64_t>{0, 2, 3, 4});
+    return {dx, dw, db};
+}
+
+ConvolutionGradients convolution_backward_any_sized(
+    const at::Tensor &grad_output, const at::Tensor &input, const at::Tensor &weight,
+    c10::OptionalArrayRef<int64_t>, at::IntArrayRef stride, at::IntArrayRef padding,
+    at::IntArrayRef dilation, bool transposed, at::IntArrayRef output_padding,
+    int64_t groups, std::array<bool, 3> output_mask) {
+    return convolution_backward_any(grad_output, input, weight, stride, padding, dilation,
+                                    transposed, output_padding, groups, output_mask);
+}
+
+} // namespace
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("convolution", &pytorch_vulkan::convolution);
-    m.impl("convolution_overrideable", &pytorch_vulkan::convolution);
-    m.impl("convolution_backward", &pytorch_vulkan::convolution_backward);
+    m.impl("convolution", &pytorch_vulkan::convolution_any);
+    m.impl("convolution_overrideable", &pytorch_vulkan::convolution_any);
+    m.impl("convolution_backward", &pytorch_vulkan::convolution_backward_any_sized);
     m.impl("convolution_backward_overrideable",
-           &pytorch_vulkan::convolution_backward_overrideable);
+           &pytorch_vulkan::convolution_backward_any);
 }

@@ -391,6 +391,38 @@ std::tuple<at::Tensor, at::Tensor> vk_prelu_kernel_backward(const at::Tensor &gr
             at::where(positive, at::zeros_like(along_weight), along_weight)};
 }
 
+// ---- group norm -------------------------------------------------------------
+
+// The forward is PyTorch's own composite; only the backward is backend specific.
+std::tuple<at::Tensor, at::Tensor, at::Tensor> vk_group_norm_backward(
+    const at::Tensor &grad_out, const at::Tensor &input, const at::Tensor &mean,
+    const at::Tensor &rstd, const c10::optional<at::Tensor> &weight, c10::SymInt n,
+    c10::SymInt c, c10::SymInt hxw, int64_t groups, std::array<bool, 3> mask) {
+    const int64_t batch = n.expect_int(), channels = c.expect_int();
+    const int64_t spatial = hxw.expect_int();
+    const std::vector<int64_t> by_group{batch, groups, channels / groups * spatial};
+    const std::vector<int64_t> by_channel{batch, channels, spatial};
+    const at::Tensor r = rstd.reshape({batch, groups, 1});
+    const at::Tensor normalized =
+        (input.reshape(by_group) - mean.reshape({batch, groups, 1})) * r;
+    const at::Tensor dy = grad_out.reshape(by_channel);
+    at::Tensor dx, dw, db;
+    if (mask[0]) {
+        at::Tensor scaled = dy;
+        if (weight && weight->defined())
+            scaled = dy * weight->reshape({1, channels, 1});
+        const at::Tensor grouped = scaled.reshape(by_group);
+        dx = (r * (grouped - grouped.mean({2}, true) -
+                   normalized * (grouped * normalized).mean({2}, true)))
+                 .reshape(input.sizes());
+    }
+    if (mask[1])
+        dw = (dy * normalized.reshape(by_channel)).sum(std::vector<int64_t>{0, 2});
+    if (mask[2])
+        db = dy.sum(std::vector<int64_t>{0, 2});
+    return {dx, dw, db};
+}
+
 }  // namespace
 }  // namespace pytorch_vulkan::composite
 
@@ -414,6 +446,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("xlogy.OutScalar_Self", &vk_xlogy_scalar_self_out);
     m.impl("_prelu_kernel", &vk_prelu_kernel);
     m.impl("_prelu_kernel_backward", &vk_prelu_kernel_backward);
+    m.impl("native_group_norm_backward", &vk_group_norm_backward);
     m.impl("unfold", TORCH_FN(at::native::unfold));
     m.impl("unfold_backward", &unfold_backward);
     m.impl("var_mean.correction", &var_mean_correction);

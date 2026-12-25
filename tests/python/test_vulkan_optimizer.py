@@ -724,20 +724,18 @@ def test_public_inplace_pointwise_supports_valid_view_layouts(vulkan_backend, vi
     torch.testing.assert_close(vk.cpu(), expected)
 
 
-def test_inplace_pointwise_rejects_uncertain_noncontiguous_view(vulkan_backend):
-    vk = torch.arange(6.0).to(vulkan_backend)
-    other = torch.ones(3, device=vulkan_backend)
-    pytorch_vulkan._C.reset_execution_counters()
+def test_inplace_pointwise_writes_through_a_strided_view(vulkan_backend):
+    cpu = torch.arange(6.0)
+    vk = cpu.to(vulkan_backend)
     view = vk[::2]
     version = view._version
 
-    with pytest.raises(RuntimeError, match="internal overlap"):
-        view.add_(other)
+    assert view.add_(torch.ones(3, device=vulkan_backend)) is view
 
-    assert view._version == version
-    assert pytorch_vulkan._C.compute_dispatch_count() == 0
+    cpu[::2] += 1.0
+    assert view._version > version
     pytorch_vulkan._C.synchronize()
-    torch.testing.assert_close(vk.detach().cpu(), torch.arange(6.0, dtype=torch.float32))
+    torch.testing.assert_close(vk.detach().cpu(), cpu)
 
 
 def test_inplace_rejects_partial_overlap_between_distinct_views(vulkan_backend):
