@@ -499,9 +499,12 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
     std::unique_lock<std::mutex> host_access_lock;
     if (host_visible && !vulkan_to_vulkan)
         host_access_lock = platform.acquire_host_transfer_lock();
-    else if (vulkan_to_vulkan &&
-             !platform.compute().training_step_active())
-        platform.wait_for_transfer();
+    // Dispatched and recorded copies are ordered by barriers. A one-off copy
+    // submission outside a training scope first drains the queue.
+    const auto order_before_one_off_copy = [&] {
+        if (!platform.compute().training_step_active())
+            platform.wait_for_transfer();
+    };
     if (vulkan_to_vulkan)
         platform.record_vulkan_copy();
 
@@ -550,6 +553,7 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
                                    destination_buffer.buffer(), bytes, source_offset,
                                    destination_offset);
             } else {
+                order_before_one_off_copy();
                 platform.copy_buffer_sync(source_buffer.buffer(),
                                           destination_buffer.buffer(), bytes,
                                           source_offset, destination_offset);
@@ -569,8 +573,8 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
     if (vulkan_to_vulkan) {
         const auto &source_buffer = allocation_buffer(source.storage().data_ptr());
         auto &destination_buffer = allocation_buffer(destination.storage().data_ptr());
-        // Outside a training scope the strided copy stays a transfer: one batched
-        // submission, and no compute dispatch.
+        // Outside a training scope a small strided copy stays a transfer and
+        // uses no compute dispatch.
         // The gather shader writes from element 0. A large copy into a dense slice
         // (select_backward) gathers into a temporary, then moves one block.
         if (source_layout.numel >= kGatherCopyElements && !source.is_contiguous() &&
@@ -581,7 +585,8 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
             copy_tensor_blocking_impl(destination, gathered, non_blocking);
             return destination;
         }
-        const bool gather = (platform.execution_context().recording() ||
+        const bool gather = ((platform.compute().training_step_active() &&
+                              platform.execution_context().recording()) ||
                              source_layout.numel >= kGatherCopyElements) &&
                             !source.is_contiguous() && destination.is_contiguous();
         if (gather && try_gather_copy(platform, source_buffer, source_layout.vulkan_layout,
@@ -612,6 +617,7 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
             for (const auto &region : regions)
                 copies.push_back({source_buffer.buffer(), destination_buffer.buffer(),
                                   region.srcOffset, region.dstOffset, region.size});
+            order_before_one_off_copy();
             platform.copy_buffers_sync(copies);
         }
         mark_label_copy();
