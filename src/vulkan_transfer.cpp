@@ -237,6 +237,36 @@ void record_vulkan_copies(const VulkanPlatform &platform, VkBuffer source,
 
 namespace pytorch_vulkan {
 
+namespace {
+// A region list costs one copy command per element. From this size on, a gather
+// dispatch is far cheaper for float32 (about 1 ms against 250 ms at 1M elements).
+constexpr int64_t kGatherCopyElements = 4096;
+
+// Copies a non-contiguous source into a dense destination at storage offset 0 with
+// one dispatch that moves raw bits. Returns false when the shader cannot express it.
+bool try_gather_copy(const VulkanPlatform &platform, const VulkanBuffer &source,
+                     const VulkanTensorLayout &source_layout,
+                     const VulkanBuffer &destination,
+                     const VulkanTensorLayout &destination_layout) {
+    if (source_layout.scalar_type != static_cast<int>(at::kFloat) ||
+        destination_layout.storage_offset != 0 ||
+        source_layout.sizes.size() != destination_layout.sizes.size() ||
+        source_layout.sizes.size() > 8 || source_layout.numel <= 0 ||
+        source_layout.numel > std::numeric_limits<uint32_t>::max())
+        return false;
+    const auto elements = static_cast<uint32_t>(source_layout.numel);
+    try {
+        platform.compute().validate_broadcast_preflight(source_layout, destination_layout,
+                                                        elements);
+    } catch (const std::invalid_argument &) {
+        return false;
+    }
+    platform.compute().broadcast(source.buffer(), source_layout, destination.buffer(),
+                                 destination_layout, elements, 1.0f);
+    return true;
+}
+} // namespace
+
 at::Tensor vulkan_contiguous_copy(const at::Tensor &source) {
     const auto source_layout = inspect_vulkan_tensor_layout(source, "reshape source");
     TORCH_CHECK(source_layout.internal_overlap == VulkanOverlap::No,
@@ -293,6 +323,11 @@ at::Tensor vulkan_contiguous_copy(const at::Tensor &source) {
         }
         return destination;
     }
+
+    if (source_layout.numel >= kGatherCopyElements &&
+        try_gather_copy(platform, source_buffer, source_layout, destination_buffer,
+                        destination_layout))
+        return destination;
 
     std::vector<VkBufferCopy> regions;
     regions.reserve(static_cast<std::size_t>(source_layout.numel));
@@ -536,31 +571,22 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
         auto &destination_buffer = allocation_buffer(destination.storage().data_ptr());
         // Outside a training scope the strided copy stays a transfer: one batched
         // submission, and no compute dispatch.
-        const bool gather_candidate =
-            platform.execution_context().recording() &&
-            source.scalar_type() == at::kFloat && !source.is_contiguous() &&
-            destination.is_contiguous() &&
-            destination_layout.vulkan_layout.storage_offset == 0 &&
-            source_layout.sizes.size() == destination_layout.sizes.size() &&
-            source_layout.sizes.size() <= 8 && source_layout.numel > 0 &&
-            source_layout.numel <= std::numeric_limits<uint32_t>::max();
-        bool gather_preflight_succeeded = gather_candidate;
-        if (gather_preflight_succeeded) {
-            try {
-                platform.compute().validate_broadcast_preflight(
-                    source_layout.vulkan_layout, destination_layout.vulkan_layout,
-                    static_cast<uint32_t>(source_layout.numel));
-            } catch (const std::invalid_argument &) {
-                // This copy path has broader layout/dispatch support. If the
-                // gather cannot represent this particular copy, retain it.
-                gather_preflight_succeeded = false;
-            }
+        // The gather shader writes from element 0. A large copy into a dense slice
+        // (select_backward) gathers into a temporary, then moves one block.
+        if (source_layout.numel >= kGatherCopyElements && !source.is_contiguous() &&
+            destination.is_contiguous() && destination.scalar_type() == at::kFloat &&
+            destination_layout.vulkan_layout.storage_offset != 0) {
+            at::Tensor gathered = at::empty(destination.sizes(), destination.options());
+            copy_tensor_blocking_impl(gathered, source, non_blocking);
+            copy_tensor_blocking_impl(destination, gathered, non_blocking);
+            return destination;
         }
-        if (gather_preflight_succeeded) {
-            platform.compute().broadcast(
-                source_buffer.buffer(), source_layout.vulkan_layout,
-                destination_buffer.buffer(), destination_layout.vulkan_layout,
-                static_cast<uint32_t>(source_layout.numel), 1.0f);
+        const bool gather = (platform.execution_context().recording() ||
+                             source_layout.numel >= kGatherCopyElements) &&
+                            !source.is_contiguous() && destination.is_contiguous();
+        if (gather && try_gather_copy(platform, source_buffer, source_layout.vulkan_layout,
+                                      destination_buffer,
+                                      destination_layout.vulkan_layout)) {
             mark_label_copy();
             return destination;
         }
