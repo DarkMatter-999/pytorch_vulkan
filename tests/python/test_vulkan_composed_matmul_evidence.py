@@ -171,7 +171,7 @@ import sys
 import ast
 
 from test_vulkan_bootstrap_integrity import (  # noqa: F401  (fixtures registered by name)
-    strict_boundary, candidate_fixture, origin_fixture, original_objects, encoded,
+    strict_boundary, built_candidate, candidate_fixture, origin_fixture, original_objects, encoded,
 )
 from tools import vulkan_bootstrap_integrity as integrity
 
