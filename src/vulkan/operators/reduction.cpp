@@ -226,9 +226,12 @@ at::Tensor dispatch(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims
     }
     const bool expanded_read =
         pytorch_vulkan::is_non_overlapping_except_broadcast_dims(input_layout);
-    TORCH_CHECK(input_layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No ||
-                    (operation == 0u && expanded_read),
-                "Vulkan ", name, " rejects overlapping input views");
+    // Views that revisit elements, such as sliding unfold windows, are reduced
+    // from a dense copy.
+    if (input_layout.internal_overlap != pytorch_vulkan::VulkanOverlap::No &&
+        !(operation == 0u && expanded_read))
+        return dispatch(input.contiguous(), dims, keepdim, operation, name,
+                        provided_output, global_product);
     auto output_layout = pytorch_vulkan::inspect_vulkan_tensor_layout(output, name);
     TORCH_CHECK(output_layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No,
                 "Vulkan ", name, " rejects overlapping output views");
@@ -339,7 +342,9 @@ class ExtendedReductionAutograd final
                                Operation == 2   ? "amax"
                                : Operation == 3 ? "amin"
                                                 : "prod");
-        ctx->save_for_backward({input, output});
+        // The backward shader reads a dense input; views get their gradient from
+        // the dense shape and pass it on to their base.
+        ctx->save_for_backward({input.contiguous(), output});
         ctx->saved_data["dim"] = normalized[0];
         ctx->saved_data["keepdim"] = keepdim;
         return output;
@@ -375,7 +380,7 @@ class SoftmaxAutograd final : public torch::autograd::Function<SoftmaxAutograd> 
         auto output =
             logarithmic ? pytorch_vulkan::log_softmax_tensor(input, dim, half_to_float)
                         : pytorch_vulkan::softmax_tensor(input, dim, half_to_float);
-        ctx->save_for_backward({input, output});
+        ctx->save_for_backward({input.contiguous(), output});
         ctx->saved_data["dim"] = dim < 0 ? dim + input.dim() : dim;
         ctx->saved_data["logarithmic"] = logarithmic;
         return output;
@@ -610,6 +615,9 @@ at::Tensor &prod_int_out(const at::Tensor &input, int64_t dim, bool keepdim,
 at::Tensor softmax_tensor(const at::Tensor &input, int64_t dim, bool half_to_float) {
     TORCH_CHECK(!half_to_float, "Vulkan softmax does not support half_to_float");
     validate_input(input, "softmax");
+    if (inspect_vulkan_tensor_layout(input, "softmax").internal_overlap !=
+        VulkanOverlap::No)
+        return softmax_tensor(input.contiguous(), dim, half_to_float);
     validate_operator_rank(input.dim(), "softmax");
     validate_reduction_dtype(input.scalar_type(), false, "softmax");
     auto dims = normalized_dims(input, c10::ArrayRef<int64_t>(&dim, 1), "softmax");
@@ -665,6 +673,9 @@ at::Tensor log_softmax_tensor(const at::Tensor &input, int64_t dim,
     // Keep the same validation and dispatch contract as softmax; the shader selects log
     // mode.
     validate_input(input, "log_softmax");
+    if (inspect_vulkan_tensor_layout(input, "log_softmax").internal_overlap !=
+        VulkanOverlap::No)
+        return log_softmax_tensor(input.contiguous(), dim, half_to_float);
     validate_operator_rank(input.dim(), "log_softmax");
     validate_reduction_dtype(input.scalar_type(), false, "log_softmax");
     TORCH_CHECK(dim >= -input.dim() && dim < input.dim(),
@@ -720,6 +731,10 @@ at::Tensor &sum_out(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims
     TORCH_CHECK(out.device() == input.device() && out.scalar_type() == at::kFloat &&
                     out.is_contiguous(),
                 "Vulkan sum out requires contiguous float32 Vulkan output");
+    at::native::resize_output(
+        out, input.dim() == 0
+                 ? std::vector<int64_t>{}
+                 : output_sizes(input, normalized_dims(input, dims, "sum"), keepdim));
     dispatch(input, dims, keepdim, 0u, "sum", &out);
     return out;
 }
@@ -729,6 +744,10 @@ at::Tensor &mean_out(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dim
     TORCH_CHECK(out.device() == input.device() && out.scalar_type() == at::kFloat &&
                     out.is_contiguous(),
                 "Vulkan mean out requires contiguous float32 Vulkan output");
+    at::native::resize_output(
+        out, input.dim() == 0
+                 ? std::vector<int64_t>{}
+                 : output_sizes(input, normalized_dims(input, dims, "mean"), keepdim));
     dispatch(input, dims, keepdim, 1u, "mean", &out);
     return out;
 }

@@ -114,15 +114,17 @@ def test_reduction_matches_cpu_for_general_views(vulkan_backend, view):
     )
 
 
-def test_reduction_rejects_overlapping_input(vulkan_backend):
+def test_reduction_reads_overlapping_input(vulkan_backend):
     input = (
         torch.arange(6, dtype=torch.float32, device="cpu")
         .reshape(2, 3)
         .to(vulkan_backend)
     )
     overlapping = input.as_strided((2, 2), (1, 1))
-    with pytest.raises(RuntimeError, match="overlap|overlapping"):
-        torch.sum(overlapping, dim=1)
+    actual = torch.sum(overlapping, dim=1)
+    pytorch_vulkan._C.synchronize()
+    expected = torch.arange(6.0).reshape(2, 3).as_strided((2, 2), (1, 1)).sum(1)
+    torch.testing.assert_close(actual.cpu(), expected)
 
 
 def test_reduction_rejects_rank_nine(vulkan_backend):

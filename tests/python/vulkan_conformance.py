@@ -1827,7 +1827,7 @@ def _cpu_out(value):
 
 
 def _bad_pool_params(value):
-    return torch.ops.aten._adaptive_avg_pool2d.default(value, (2, 2))
+    return torch.ops.aten._adaptive_avg_pool2d.default(value, (1, 1, 1))
 
 
 def _argmax_bad_out(value):

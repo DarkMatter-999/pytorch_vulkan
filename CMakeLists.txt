@@ -376,6 +376,7 @@ if(BUILD_PYTHON_EXTENSION)
           src/vulkan/operators/select.cpp
           src/vulkan/operators/elementwise.cpp
           src/vulkan/operators/random.cpp
+          src/vulkan/operators/composite.cpp
           src/vulkan/operators/unary.cpp
          src/vulkan/operators/unary.h src/vulkan/operators/view.cpp
           src/vulkan/operators/view.h src/vulkan/operators/reduction.cpp
@@ -660,7 +661,8 @@ if(BUILD_PYTHON_EXTENSION)
                         src/vulkan/operators/integer.cpp
                         src/vulkan/operators/select.cpp
                         src/vulkan/operators/elementwise.cpp
-                        src/vulkan/operators/random.cpp)
+                        src/vulkan/operators/random.cpp
+                        src/vulkan/operators/composite.cpp)
     target_compile_features(vulkan_transfer_tensor_test PRIVATE cxx_std_17)
     target_include_directories(vulkan_transfer_tensor_test PRIVATE ${TORCH_INCLUDE_DIRS})
     if(TORCH_CXX_FLAGS)

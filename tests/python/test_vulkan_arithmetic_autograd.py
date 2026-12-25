@@ -197,11 +197,12 @@ def test_vk_sum_scalar_rejects_invalid_dimensions(vulkan_backend, dims):
         torch.sum(torch.tensor(2.).to(vulkan_backend), dim=dims)
 
 
-def test_vk_sum_rejects_mixed_expanded_and_overlapping_read_layout(vulkan_backend):
-    base = torch.tensor([1., 2., 3.]).to(vulkan_backend)
-    overlapping = base.as_strided((2, 2, 2), (0, 1, 1))
-    with pytest.raises(RuntimeError, match="overlap|overlapping"):
-        torch.sum(overlapping, dim=2)
+def test_vk_sum_reads_mixed_expanded_and_overlapping_layout(vulkan_backend):
+    cpu = torch.tensor([1., 2., 3.])
+    expected = cpu.as_strided((2, 2, 2), (0, 1, 1)).sum(2)
+    actual = cpu.to(vulkan_backend).as_strided((2, 2, 2), (0, 1, 1)).sum(2)
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(actual.cpu(), expected)
 
 
 @pytest.mark.parametrize("dtype", [torch.bool, torch.int32, torch.int64])

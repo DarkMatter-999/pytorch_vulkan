@@ -278,7 +278,8 @@ at::Tensor cat_dispatch(const c10::IListRef<at::Tensor> &inputs, int64_t dim) {
         for (auto &value : values)
             if (value.scalar_type() != type) value = pytorch_vulkan::integer::convert(value, type);
   }
-  if (!values.empty() && values[0].scalar_type() != at::kFloat)
+  // The cat shader handles up to four dimensions.
+  if (!values.empty() && (values[0].scalar_type() != at::kFloat || values[0].dim() > 4))
     return cat_by_copy(values, dim);
   return pytorch_vulkan::cat(at::TensorList(values), dim);
 }

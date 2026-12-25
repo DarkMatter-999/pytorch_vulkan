@@ -149,6 +149,45 @@ bool same_layout(const TransferLayout &lhs, const TransferLayout &rhs) {
            lhs.vulkan_layout.storage_offset == rhs.vulkan_layout.storage_offset;
 }
 
+// True for two same-shaped slices of one tensor that share no element although
+// their byte ranges cross, such as x[:, 0] and x[:, 1].
+bool disjoint_slices(const at::Tensor &lhs, const at::Tensor &rhs) {
+    if (!same_allocation(lhs, rhs) || !lhs.sizes().equals(rhs.sizes()) ||
+        !lhs.strides().equals(rhs.strides()))
+        return false;
+    const int64_t delta = std::abs(lhs.storage_offset() - rhs.storage_offset());
+    std::vector<std::pair<int64_t, int64_t>> dims;  // (stride, size)
+    for (int64_t d = 0; d < lhs.dim(); ++d)
+        if (lhs.size(d) > 1)
+            dims.emplace_back(lhs.stride(d), lhs.size(d));
+    // A unit step with nowhere to move, for offsets between the elements of a row.
+    dims.emplace_back(1, 1);
+    std::sort(dims.begin(), dims.end());
+    if (dims.front().first <= 0)
+        return false;
+    // Try each stride as the one the two slices are apart along.
+    for (size_t split = 0; split < dims.size(); ++split) {
+        const int64_t stride = dims[split].first, size = dims[split].second;
+        if (delta % stride != 0 || delta / stride < size)
+            continue;
+        int64_t span = 0;  // largest offset reached by the smaller strides
+        bool nested = true;
+        for (size_t i = 0; i < split; ++i) {
+            nested &= dims[i].first > span;
+            span += (dims[i].second - 1) * dims[i].first;
+        }
+        nested &= stride > span;
+        span += (size - 1) * stride;
+        for (size_t i = split + 1; i < dims.size(); ++i) {
+            nested &= dims[i].first > span + delta;
+            span += (dims[i].second - 1) * dims[i].first;
+        }
+        if (nested)
+            return true;
+    }
+    return false;
+}
+
 void validate(const at::Tensor &destination, const at::Tensor &source,
               bool non_blocking, TransferLayout &destination_layout,
               TransferLayout &source_layout) {
@@ -675,6 +714,10 @@ at::Tensor &copy_tensor(at::Tensor &destination, const at::Tensor &source,
                 : integer::convert(source, destination.scalar_type());
         return copy_tensor(destination, converted, non_blocking);
     }
+    // Copy through a temporary, so that the two sides do not share a buffer range.
+    if (!destination.device().is_cpu() && !source.device().is_cpu() && !non_blocking &&
+        disjoint_slices(destination, source))
+        return copy_tensor(destination, source.clone(), non_blocking);
     // F32 pairs that can be classified async (non_blocking host transfers, or any
     // Vulkan-to-Vulkan copy) go through async_copy_tensor. Plain blocking host
     // copies and every non-F32 pair keep the unchanged blocking implementation, so

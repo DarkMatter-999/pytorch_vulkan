@@ -1,3 +1,4 @@
+#include "composite.h"
 #include "pooling.h"
 #include "autograd.h"
 #include "vulkan_allocator.h"
@@ -87,6 +88,9 @@ at::Tensor dispatch(const at::Tensor &input, const at::Tensor &grad,
 }
 } // namespace
 at::Tensor adaptive_avg_pool2d(const at::Tensor &input, at::IntArrayRef output_size) {
+    // Global pooling has its own shader; other sizes are composed.
+    if (output_size.size() == 2 && (output_size[0] != 1 || output_size[1] != 1))
+        return composite::adaptive_avg_pool2d(input, output_size);
     validate_output_size(output_size);
     return dispatch(input, at::Tensor(), 0);
 }

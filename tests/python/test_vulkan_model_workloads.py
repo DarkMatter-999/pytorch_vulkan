@@ -205,8 +205,9 @@ def test_model_workload_unsupported_variants_are_rejected(vulkan_backend):
     with pytest.raises(RuntimeError, match="convolution|stride|fixed"):
         torch.nn.functional.conv2d(input, weight, bias, groups=2, padding=1)
 
-    with pytest.raises(RuntimeError, match="pooling|output|size|fixed"):
-        torch.nn.functional.adaptive_avg_pool2d(
-            torch.relu(torch.nn.functional.conv2d(input, weight, bias, padding=1)),
-            (2, 2),
-        )
+    features = torch.relu(torch.nn.functional.conv2d(input, weight, bias, padding=1))
+    pooled = torch.nn.functional.adaptive_avg_pool2d(features, (2, 2))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(
+        pooled.cpu(),
+        torch.nn.functional.adaptive_avg_pool2d(features.cpu(), (2, 2)))

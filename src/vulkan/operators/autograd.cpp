@@ -2,6 +2,7 @@
 #include <ATen/ops/sub.h>
 #include <ATen/ops/cat.h>
 #include "autograd.h"
+#include "composite.h"
 #include "formatter_double.h"
 
 #include "../../vulkan_transfer.h"
@@ -174,6 +175,9 @@ at::Tensor autograd_linear_relu(const at::Tensor &input, const at::Tensor &weigh
 
 at::Tensor autograd_adaptive_avg_pool2d(const at::Tensor &input,
                                         at::IntArrayRef output_size) {
+    // Tracked through its parts, so it must stay outside the leaf function.
+    if (output_size.size() == 2 && (output_size[0] != 1 || output_size[1] != 1))
+        return composite::adaptive_avg_pool2d(input, output_size);
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         return AdaptiveAvgPoolAutogradFunction::apply(input, output_size);
     });
