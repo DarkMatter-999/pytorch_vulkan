@@ -2088,7 +2088,7 @@ void VulkanCompute::validate_gemm_preflight(
                                         " exceeds the storage-buffer limit");
     };
     validate_matrix(a_layout, m, k, "A", allow_transposed_a);
-    validate_matrix(b_layout, k, n, "B", false);
+    validate_matrix(b_layout, k, n, "B", true);
     validate_matrix(output_layout, m, n, "output", false);
     if (c_layout != nullptr)
         validate_matrix(*c_layout, m, n, "C", false);
@@ -2102,7 +2102,7 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
                          uint32_t k, float alpha, float beta, bool has_bias,
                           uint32_t batch_count, uint32_t batch_stride_a,
                           uint32_t batch_stride_b, uint32_t batch_stride_c,
-                          uint32_t batch_stride_d) const {
+                          uint32_t batch_stride_d, bool relu) const {
     const bool batched = batch_count != 0;
     const uint32_t dispatch_batches = batched ? batch_count : 1U;
     const uint32_t matrix_rank = batched ? 3U : 2U;
@@ -2206,7 +2206,7 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
         throw std::invalid_argument("Vulkan GEMM exceeds device limits");
     if (batched) {
         validate_layout(a, a_layout, 2, m, k, "A", false);
-        validate_layout(b, b_layout, 2, k, n, "B");
+        validate_layout(b, b_layout, 2, k, n, "B", true);
         validate_layout(output, output_layout, 2, m, n, "output");
     }
     if (c != VK_NULL_HANDLE)
@@ -2284,7 +2284,7 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
             1,
             alpha,
             beta,
-            has_bias ? 1U : 0U,
+            (has_bias ? 1U : 0U) | (relu ? 2U : 0U),
             batch_count,
             batch_stride_a,
             batch_stride_b,

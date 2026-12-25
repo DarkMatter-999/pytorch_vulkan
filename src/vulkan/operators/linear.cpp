@@ -277,6 +277,30 @@ at::Tensor lower_linear(const at::Tensor &input, const at::Tensor &weight,
                     input.size(1) <= std::numeric_limits<uint32_t>::max() &&
                     outputs <= std::numeric_limits<uint32_t>::max(),
                 "Vulkan linear dimensions exceed dispatch limits");
+    // linear_relu is a matrix multiply. The model shader walks every feature
+    // once per output element, which runs long enough to trip the kernel's GPU
+    // watchdog, so only the empty shapes GEMM rejects still use it.
+    if (operation == 3 && input.size(0) > 0 && input.size(1) > 0 && outputs > 0) {
+        // GEMM reads dense matrices, and views the weight as its transpose.
+        const at::Tensor a = input.contiguous();
+        const at::Tensor w = weight.contiguous().t();
+        const at::Tensor dense_bias = b.contiguous();
+        const auto a_layout = inspect_vulkan_tensor_layout(a, "linear_relu input");
+        const auto w_layout = inspect_vulkan_tensor_layout(w, "linear_relu weight");
+        const auto dense_bias_layout =
+            inspect_vulkan_tensor_layout(dense_bias, "linear_relu bias");
+        platform.compute().gemm(
+            allocation_buffer(a.storage().data_ptr()).buffer(), a_layout,
+            allocation_buffer(w.storage().data_ptr()).buffer(), w_layout,
+            VK_NULL_HANDLE, output_layout, allocation_buffer(out_data).buffer(),
+            output_layout, allocation_buffer(dense_bias.storage().data_ptr()).buffer(),
+            dense_bias_layout, static_cast<uint32_t>(input.size(0)),
+            static_cast<uint32_t>(outputs), static_cast<uint32_t>(input.size(1)), 1.0F,
+            0.0F, true, 0, 0, 0, 0, 0, true);
+        platform.execution_context().retain_until_completion(
+            [a, w, dense_bias, output] {});
+        return output;
+    }
     platform.compute().linear(
         allocation_buffer(in_data).buffer(), allocation_buffer(weight_data).buffer(),
         allocation_buffer(bias_data).buffer(), allocation_buffer(out_data).buffer(),

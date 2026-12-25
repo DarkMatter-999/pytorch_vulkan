@@ -182,7 +182,7 @@ class VulkanCompute final {
               float alpha = 1.0F, float beta = 0.0F, bool has_bias = false,
                uint32_t batch_count = 0, uint32_t batch_stride_a = 0,
                 uint32_t batch_stride_b = 0, uint32_t batch_stride_c = 0,
-                uint32_t batch_stride_d = 0) const;
+                uint32_t batch_stride_d = 0, bool relu = false) const;
     void validate_gemm_preflight(const VulkanTensorLayout &a_layout,
                                  const VulkanTensorLayout &b_layout,
                                  const VulkanTensorLayout &output_layout, uint32_t m,

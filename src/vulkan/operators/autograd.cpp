@@ -20,16 +20,6 @@
 namespace pytorch_vulkan {
 
 namespace {
-bool disable_multi_output_backward() {
-    const char *value = std::getenv("PYTORCH_VULKAN_DISABLE_MULTI_OUTPUT_BACKWARD");
-    return value != nullptr && std::strcmp(value, "1") == 0;
-}
-
-bool supports_multi_output_backward(const at::Tensor &tensor) {
-    return tensor.scalar_type() == at::kFloat && tensor.dim() == 2 &&
-           tensor.is_contiguous();
-}
-
 class LinearReluAutogradFunction final
     : public torch::autograd::Function<LinearReluAutogradFunction> {
   public:
@@ -52,16 +42,12 @@ class LinearReluAutogradFunction final
         return with_vulkan_operation(allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
         auto saved = ctx->get_saved_variables();
-        if (disable_multi_output_backward() ||
-            !supports_multi_output_backward(grads[0]) ||
-            !supports_multi_output_backward(saved[0]) ||
-            !supports_multi_output_backward(saved[1]) ||
-            !supports_multi_output_backward(saved[2]))
-            return {linear_relu_backward_input(grads[0], saved[1], saved[2]),
-                    linear_relu_backward_weight(grads[0], saved[0], saved[2]),
-                    linear_relu_backward_bias(grads[0], saved[2])};
-        auto gradients = linear_relu_backward(grads[0], saved[0], saved[1], saved[2]);
-        return {std::get<0>(gradients), std::get<1>(gradients), std::get<2>(gradients)};
+        const at::Tensor masked = relu_backward_tensor(saved[2], grads[0]);
+        // Pending GPU work keeps a reference to each result. Hand autograd an
+        // alias it owns alone, so AccumulateGrad takes it instead of copying it.
+        return {at::mm(masked, saved[1]).detach(),
+                at::mm(masked.t(), saved[0]).detach(),
+                at::sum(masked, {0}).detach()};
         });
     }
 };

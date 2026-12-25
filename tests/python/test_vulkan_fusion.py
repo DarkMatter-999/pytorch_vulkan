@@ -1,3 +1,5 @@
+import time
+
 import pytest
 import torch
 
@@ -106,7 +108,7 @@ def test_linear_relu_backward_matches_cpu_for_all_gradients(vulkan_device):
     )
 
 
-def test_linear_relu_backward_uses_one_operation_scoped_dispatch(vulkan_device):
+def test_linear_relu_backward_is_composed_of_leaf_dispatches(vulkan_device):
     inputs = torch.tensor(
         [[-1.0, 0.0, 1.0], [2.0, -3.0, 4.0]], device=vulkan_device, requires_grad=True
     )
@@ -120,7 +122,9 @@ def test_linear_relu_backward_uses_one_operation_scoped_dispatch(vulkan_device):
     pytorch_vulkan._C.reset_execution_counters()
     output.backward(grad_output)
 
-    assert pytorch_vulkan._C.compute_dispatch_count() == 1
+    # ReLU mask and product, the two matrix gradients (one needs a transpose
+    # copy), and the bias sum.
+    assert pytorch_vulkan._C.compute_dispatch_count() == 6
     assert pytorch_vulkan._C.explicit_transfer_count() == 0
 
 
@@ -371,3 +375,64 @@ def test_compiled_fixed_mlp_training_matches_cpu_and_reduces_dispatches(vulkan_d
                 torch.testing.assert_close(vk_state.cpu(), cpu_state)
             else:
                 assert vk_state == cpu_state
+
+
+@pytest.mark.parametrize("backward", [False, True])
+def test_linear_relu_large_shape_stays_far_below_the_gpu_watchdog(
+    backward, vulkan_device
+):
+    # The kernel kills a GPU job after 2 s. A naive per-output loop needs about
+    # 0.4 s for this shape and grows linearly with the batch; a tiled matmul
+    # needs a few milliseconds.
+    torch.manual_seed(131)
+    operands = [torch.randn(32, 2048), torch.randn(4096, 2048), torch.randn(4096)]
+    cpu = [value.requires_grad_(backward) for value in operands]
+    vk = [value.detach().to(vulkan_device).requires_grad_(backward) for value in cpu]
+    cpu_output = torch.relu(torch.nn.functional.linear(*cpu))
+    pytorch_vulkan._C.synchronize()
+
+    started = time.perf_counter()
+    output = _fused(*vk)
+    if backward:
+        output.backward(torch.ones_like(output))
+    pytorch_vulkan._C.synchronize()
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 0.15
+    torch.testing.assert_close(output.detach().cpu(), cpu_output, rtol=1e-4, atol=1e-3)
+    if backward:
+        cpu_output.backward(torch.ones_like(cpu_output))
+        for actual, expected in zip(vk, cpu):
+            torch.testing.assert_close(
+                actual.grad.cpu(), expected.grad, rtol=1e-4, atol=1e-3
+            )
+
+
+def test_linear_relu_keeps_nan_like_cpu(vulkan_device):
+    inputs = torch.tensor([[float("nan"), 1.0], [-1.0, 2.0]])
+    weight = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
+    bias = torch.zeros(2)
+    actual = _fused(*(v.to(vulkan_device) for v in (inputs, weight, bias)))
+    torch.testing.assert_close(
+        actual.cpu(),
+        torch.relu(torch.nn.functional.linear(inputs, weight, bias)),
+        equal_nan=True,
+    )
+
+
+def test_linear_relu_backward_in_a_training_step_copies_no_gradient(vulkan_device):
+    inputs = torch.randn(4, 8).to(vulkan_device)
+    weight = torch.randn(16, 8).to(vulkan_device).requires_grad_()
+    bias = torch.randn(16).to(vulkan_device).requires_grad_()
+
+    pytorch_vulkan._C.begin_training_step()
+    try:
+        output = _fused(inputs, weight, bias)
+        pytorch_vulkan._C.reset_execution_counters()
+        output.backward(torch.ones_like(output))
+        copies = pytorch_vulkan._C.execution_counter_snapshot()[1]
+        pytorch_vulkan._C.end_training_step()
+    except BaseException:
+        pytorch_vulkan._C.cancel_training_step()
+        raise
+    assert copies == 0
