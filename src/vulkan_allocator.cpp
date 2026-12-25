@@ -343,7 +343,8 @@ at::Tensor vulkan_empty(c10::SymIntArrayRef size, c10::optional<at::ScalarType> 
                     (allocation_dtype == at::kLong && size.empty()),
                 "Vulkan produced count allocation requires a Long scalar");
     TORCH_CHECK((allocation_dtype == at::kLong &&
-                 (allow_index_output_allocation || allow_label_allocation || allow_count_allocation)) ||
+                 (allow_index_output_allocation || allow_label_allocation || allow_count_allocation ||
+                  size.empty())) ||
                     allocation_dtype != at::kLong,
                 "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
                 "supports only float32 and bool tensors, got Long");
@@ -377,7 +378,7 @@ at::Tensor vulkan_empty_strided(c10::SymIntArrayRef size, c10::SymIntArrayRef st
     TORCH_CHECK(!allow_count_allocation,
                 "Vulkan produced count allocation does not allow empty_strided");
     TORCH_CHECK((allocation_dtype == at::kLong &&
-                 (allow_index_output_allocation || allow_label_allocation)) ||
+                 (allow_index_output_allocation || allow_label_allocation || size.empty())) ||
                     allocation_dtype != at::kLong,
                 "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
                 "supports only float32 and bool tensors, got Long");

@@ -180,7 +180,7 @@ at::Tensor formatter_double_ceil(const at::Tensor &input) {
 at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
     TORCH_CHECK(
         (input.scalar_type() == at::kBool || input.scalar_type() == at::kFloat ||
-         input.scalar_type() == at::kDouble) &&
+         input.scalar_type() == at::kDouble || input.scalar_type() == at::kLong) &&
             input.device().type() == c10::DeviceType::PrivateUse1 &&
             input.device().index() == 0 && input.dim() == 0 && input.is_contiguous(),
         "Vulkan formatter _local_scalar_dense requires a contiguous scalar");

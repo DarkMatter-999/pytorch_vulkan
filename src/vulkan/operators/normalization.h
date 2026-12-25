@@ -19,4 +19,6 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> native_layer_norm_backward(
     const at::Tensor &, const at::Tensor &, at::IntArrayRef, const at::Tensor &,
     const at::Tensor &, const c10::optional<at::Tensor> &,
     const c10::optional<at::Tensor> &, std::array<bool, 3>);
+// In-place add of an integer to a single-element int64 tensor.
+at::Tensor &add_to_int64_counter(at::Tensor &self, int64_t value);
 } // namespace pytorch_vulkan

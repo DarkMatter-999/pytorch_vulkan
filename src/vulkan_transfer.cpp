@@ -472,7 +472,8 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
     const bool cpu_to_vulkan = source.device().is_cpu();
     const bool vulkan_to_vulkan = !destination.device().is_cpu() && !cpu_to_vulkan;
     const bool label_copy = vulkan_to_vulkan && source.scalar_type() == at::kLong &&
-                            destination.scalar_type() == at::kLong;
+                            destination.scalar_type() == at::kLong &&
+                            source.dim() != 0; // scalar counters are not labels
     if (label_copy) {
         TORCH_CHECK(is_validated_label_allocation(source.storage().data_ptr()),
                     "Vulkan int64 copy has no validated label provenance");

@@ -52,14 +52,16 @@ def test_native_batch_norm_4d_benchmark_case_matches_cpu(vulkan_backend):
         torch.testing.assert_close(result.cpu(), reference)
 
 
-def test_native_batch_norm_rejects_eval_and_wrong_eps_without_vulkan_work(
-    vulkan_backend,
-):
-    inputs = _batch_norm_inputs(vulkan_backend)
-    pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match="training=True|eps"):
-        torch.ops.aten.native_batch_norm.default(*inputs, False, 0.1, 1e-5)
-    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 0, 0, 0)
+@pytest.mark.parametrize("training", [False, True], ids=["eval", "train"])
+def test_native_batch_norm_other_eps_and_momentum_match_cpu(vulkan_backend, training):
+    cpu = _batch_norm_inputs("cpu")
+    vk = tuple(value.to(vulkan_backend) for value in cpu)
+    expected = torch.ops.aten.native_batch_norm.default(*cpu, training, 0.3, 1e-2)
+    actual = torch.ops.aten.native_batch_norm.default(*vk, training, 0.3, 1e-2)
+    for result, reference in zip(actual, expected):
+        torch.testing.assert_close(result.cpu(), reference)
+    for running, reference in zip(vk[3:], cpu[3:]):
+        torch.testing.assert_close(running.cpu(), reference)
 
 
 def test_native_batch_norm_backward_returns_resident_gradients(vulkan_backend):
