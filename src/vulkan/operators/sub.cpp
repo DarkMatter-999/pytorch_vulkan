@@ -40,7 +40,7 @@ at::Tensor &rsub_scalar_out(const at::Tensor &tensor, const at::Scalar &scalar,
 at::Tensor &sub_inplace_tensor(at::Tensor &self, const at::Tensor &other,
                                const at::Scalar &alpha) {
     return pytorch_vulkan::dispatch_tensor_tensor_alias(
-        self, other, alpha, pytorch_vulkan::PointwiseOperation::Sub, "sub_");
+        self, other, alpha, pytorch_vulkan::PointwiseOperation::Sub, "sub_", true);
 }
 
 at::Tensor &sub_inplace_scalar(at::Tensor &self, const at::Scalar &other,

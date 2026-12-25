@@ -192,7 +192,6 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
                                     rhs.unsafeGetTensorImpl()->is_wrapped_number();
     if (!lhs_wrapped_number && !rhs_wrapped_number) {
         const bool broadcast_f32 =
-            (operation == PointwiseOperation::Mul || operation == PointwiseOperation::Div) &&
             lhs.scalar_type() == at::kFloat && rhs.scalar_type() == at::kFloat;
         validate(lhs, rhs, alpha, operation, operation_name, broadcast_f32);
         const at::DimVector output_sizes = broadcast_f32
@@ -294,18 +293,6 @@ at::Tensor add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
                       const at::Scalar &alpha) {
     if (integer::handles(lhs, rhs))
         return integer::pointwise(PointwiseOperation::Add, lhs, rhs, alpha);
-    // Stock attention adds (L, L) and (N, 1, 1, L) masks, so out-of-place add
-    // broadcasts by expanding the Vulkan operands to the common shape.
-    if (is_vulkan_device(lhs.device()) && is_vulkan_device(rhs.device()) &&
-        lhs.dim() != 0 && rhs.dim() != 0 && !lhs.sizes().equals(rhs.sizes())) {
-        const auto shape = at::infer_size(lhs.sizes(), rhs.sizes());
-        const auto widen = [&](const at::Tensor &tensor) {
-            return tensor.sizes().equals(shape) ? tensor
-                                                : tensor.expand(shape).contiguous();
-        };
-        return pointwise_tensor_operands(widen(lhs), widen(rhs), alpha,
-                                         PointwiseOperation::Add, "add");
-    }
     return pointwise_tensor_operands(lhs, rhs, alpha, PointwiseOperation::Add, "add");
 }
 

@@ -459,17 +459,15 @@ def test_mixed_cpu_vulkan_add_does_not_fallback(vulkan_backend, vulkan_first):
 
 @pytest.mark.parametrize("operation", [torch.add, torch.sub])
 @pytest.mark.parametrize("scalar_left", [False, True])
-def test_scalar_tensor_operand_is_rejected(vulkan_backend, operation, scalar_left):
-    tensor = torch.empty((2,), dtype=torch.float32, device=vulkan_backend)
-    scalar_tensor = torch.tensor(1.0, dtype=torch.float32).to(vulkan_backend)
-    operands = (scalar_tensor, tensor) if scalar_left else (tensor, scalar_tensor)
-    pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(
-        RuntimeError,
-        match=_scalar_rejection_pattern(operation, r"zero-dimensional|scalar operand"),
-    ):
-        operation(*operands)
-    _assert_zero_work()
+def test_allocating_tensor_accepts_scalar_tensor_operand(
+    vulkan_backend, operation, scalar_left
+):
+    vector = torch.tensor([2.0, -3.0])
+    scalar = torch.tensor(0.5)
+    operands = (scalar, vector) if scalar_left else (vector, scalar)
+    actual = operation(*[x.to(vulkan_backend) for x in operands])
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(actual.cpu(), operation(*operands), rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("scalar_left", [False, True])
@@ -980,16 +978,13 @@ def test_scalar_mixed_cpu_vulkan_tensor_is_rejected(vulkan_backend, operation):
     _assert_zero_work()
 
 
-@pytest.mark.parametrize("operation", [torch.sub])  # add broadcasts; see above
-def test_scalar_tensor_broadcasting_is_rejected(vulkan_backend, operation):
-    lhs = torch.empty((2, 1), dtype=torch.float32, device=vulkan_backend)
-    rhs = torch.empty((2, 3), dtype=torch.float32, device=vulkan_backend)
-    pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(
-        RuntimeError, match=_scalar_rejection_pattern(operation, r"broadcast")
-    ):
-        operation(lhs, rhs)
-    _assert_zero_work()
+@pytest.mark.parametrize("operation", [torch.add, torch.sub])
+def test_allocating_tensor_broadcasting_matches_cpu(vulkan_backend, operation):
+    lhs = torch.tensor([[0.2], [-0.4]])
+    rhs = torch.tensor([[0.6, -0.2, 0.9], [1.0, 2.0, -3.0]])
+    actual = operation(lhs.to(vulkan_backend), rhs.to(vulkan_backend))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(actual.cpu(), operation(lhs, rhs))
 
 
 def test_allocating_mul_tensor_broadcasting_matches_cpu(vulkan_backend):

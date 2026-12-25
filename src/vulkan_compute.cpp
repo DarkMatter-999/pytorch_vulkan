@@ -704,7 +704,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         create_extra("elementwise", elementwise_descriptor_layout_,
                      elementwise_shader_, elementwise_pipeline_layout_,
                      elementwise_pipeline_, vulkan_elementwise_shader::kCode,
-                     vulkan_elementwise_shader::kCodeSize, sizeof(ElementwiseParams));
+                     vulkan_elementwise_shader::kCodeSize, sizeof(ElementwiseParams), 3);
         if (platform.supports_bool_pointwise())
             create_extra("select", select_op_descriptor_layout_, select_op_shader_,
                          select_op_pipeline_layout_, select_op_pipeline_,
@@ -3392,13 +3392,17 @@ void VulkanCompute::dispatch_extra(
     });
 }
 
-void VulkanCompute::elementwise(VkBuffer input, VkDeviceSize input_bytes,
-                                VkBuffer output, const ElementwiseParams &params) const {
-    dispatch_extra(input, output, input_bytes,
-                   static_cast<VkDeviceSize>(params.count) * sizeof(float),
-                   elementwise_pipeline_, elementwise_pipeline_layout_,
-                   elementwise_descriptor_layout_, &params, sizeof(params), params.count,
-                   nullptr, 0, false);
+void VulkanCompute::elementwise(const VulkanBuffer *const *inputs,
+                                const VulkanTensorLayout *const *input_layouts,
+                                const VulkanBuffer &output,
+                                const VulkanTensorLayout &output_layout,
+                                const ElementwiseParams &params) const {
+    const VulkanBuffer *outputs[] = {&output};
+    const VulkanTensorLayout *output_layouts[] = {&output_layout};
+    dispatch_multi_output(inputs, input_layouts, outputs, output_layouts, &params,
+                          sizeof(params), nullptr, 0, elementwise_pipeline_,
+                          elementwise_pipeline_layout_, elementwise_descriptor_layout_,
+                          params.count, 2, 1, 3, false);
 }
 
 void VulkanCompute::select(const VulkanBuffer *const *inputs,

@@ -591,16 +591,16 @@ def test_scalar_out_empty_input_is_identity_parity_and_zero_work(
     tuple(case for case in SCALAR_OUT_OUT_CASES if case.operand_order == "tensor-tensor"),
     ids=lambda case: case.case_name,
 )
-def test_tensor_tensor_out_broadcast_rejected_before_work(vulkan_backend, contract):
-    lhs = torch.ones((2, 1), dtype=torch.float32, device=vulkan_backend)
-    rhs = torch.ones((1, 2), dtype=torch.float32, device=vulkan_backend)
+def test_tensor_tensor_out_broadcasts_and_resizes(vulkan_backend, contract):
+    lhs = torch.tensor([[2.0], [3.0]])
+    rhs = torch.tensor([[5.0, 7.0]])
+    expected = torch.empty((1,))
+    # Both backends resize a wrongly shaped out, with a once-per-process warning.
+    _invoke_contract(contract, lhs, rhs=rhs, out=expected)
     out = torch.empty((1,), dtype=torch.float32, device=vulkan_backend)
-    pytorch_vulkan._C.reset_execution_counters()
-
-    with pytest.raises(RuntimeError, match=r"equal tensor sizes|broadcast"):
-        _invoke_contract(contract, lhs, rhs=rhs, out=out)
-
-    _assert_zero_work()
+    _invoke_contract(contract, lhs.to(vulkan_backend), rhs=rhs.to(vulkan_backend), out=out)
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(out.cpu(), expected)
 
 
 def test_out_overlap_rejections_are_zero_work(vulkan_backend):

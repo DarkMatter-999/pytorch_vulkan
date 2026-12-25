@@ -287,6 +287,15 @@ at::Tensor &dispatch_tensor_tensor_out(const at::Tensor &lhs, const at::Tensor &
         }
         return dispatch_tensor_scalar_out(lhs, rhs.item(), alpha, out, operation, name);
     }
+    if (lhs.device() == rhs.device() && !lhs.sizes().equals(rhs.sizes()) &&
+        lhs.scalar_type() == at::kFloat && rhs.scalar_type() == at::kFloat) {
+        const auto shape = at::infer_size(lhs.sizes(), rhs.sizes());
+        const auto widen = [&](const at::Tensor &value) {
+            return value.sizes().equals(shape) ? value : value.expand(shape).contiguous();
+        };
+        return dispatch_tensor_tensor_out(widen(lhs), widen(rhs), alpha, out, operation,
+                                          name);
+    }
     const auto lhs_layout = validate_input(lhs, operation, name);
     const auto rhs_layout = validate_input(rhs, operation, name);
     TORCH_CHECK(lhs.device() == rhs.device(), "Vulkan ", name,
@@ -415,11 +424,7 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
             scalar_to_float(other.item(), name) * scalar_to_float(alpha, name);
         return dispatch_tensor_scalar_alias(self, at::Scalar(scalar), operation, name);
     }
-    // General broadcasting is add-only so far; a 0-dim factor is what
-    // foreach gradient clipping multiplies by.
-    const bool permit_broadcast =
-        allow_broadcast && (operation == PointwiseOperation::Add ||
-                            (operation == PointwiseOperation::Mul && other.dim() == 0));
+    const bool permit_broadcast = allow_broadcast;
     auto other_layout = validate_alias_input(other, name, permit_broadcast);
     TORCH_CHECK(
         other_layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No ||

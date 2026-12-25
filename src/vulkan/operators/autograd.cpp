@@ -1,3 +1,5 @@
+#include <ATen/ops/mul.h>
+#include <ATen/ops/sub.h>
 #include <ATen/ops/cat.h>
 #include "autograd.h"
 #include "formatter_double.h"
@@ -282,6 +284,10 @@ at::Tensor autograd_add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
 
 at::Tensor autograd_sub_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
                                const at::Scalar &alpha) {
+    // The leaf backward below has no alpha; compose so that it is differentiated.
+    if (alpha.toDouble() != 1.0 && !lhs.unsafeGetTensorImpl()->is_wrapped_number() &&
+        !rhs.unsafeGetTensorImpl()->is_wrapped_number())
+        return at::sub(lhs, at::mul(rhs, alpha));
     return with_vulkan_operation(allocation_runtime((lhs.device().is_cpu() ? rhs : lhs).storage().data_ptr()), [&]() -> at::Tensor {
     return autograd_binary_tensor<&sub_tensor_raw, &sub_backward_raw,
                                   &neg_sub_backward_raw>(lhs, rhs, alpha);

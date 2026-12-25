@@ -178,8 +178,14 @@ at::Tensor float_fallback(Op op, const at::Tensor &self, const at::Tensor &other
     case Op::Le: return at::le(a, b);
     case Op::Max: return at::maximum(a, b);
     case Op::Min: return at::minimum(a, b);
+    case Op::FloorDiv:
+        return pytorch_vulkan::float_binary(pytorch_vulkan::FloatBinary::FloorDivide, a, b);
+    case Op::Remainder:
+        return pytorch_vulkan::float_binary(pytorch_vulkan::FloatBinary::Remainder, a, b);
+    case Op::Fmod:
+        return pytorch_vulkan::float_binary(pytorch_vulkan::FloatBinary::Fmod, a, b);
     default:
-        TORCH_CHECK(false, "Vulkan floor division and remainder support only integer operands");
+        TORCH_CHECK(false, "Vulkan does not support this operation on float32 operands");
     }
 }
 
@@ -610,6 +616,9 @@ at::Tensor &remainder_scalar_tensor_out(const at::Scalar &self, const at::Tensor
                                         at::Tensor &out) {
     return write_out(binary(Op::Remainder, other, self, true), out);
 }
+at::Tensor remainder_scalar_tensor(const at::Scalar &self, const at::Tensor &other) {
+    return binary(Op::Remainder, other, self, true);
+}
 at::Tensor floor_divide(const at::Tensor &self, const at::Tensor &other) {
     return binary(Op::FloorDiv, self, other);
 }
@@ -829,6 +838,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("remainder.Tensor_out", &remainder_tensor_out);
     m.impl("remainder.Scalar_out", &remainder_scalar_out);
     m.impl("remainder.Scalar_Tensor_out", &remainder_scalar_tensor_out);
+    m.impl("remainder.Scalar_Tensor", &remainder_scalar_tensor);
     m.impl("fmod.Tensor_out", &fmod_tensor_out);
     m.impl("fmod.Scalar_out", &fmod_scalar_out);
     m.impl("floor_divide", &floor_divide);

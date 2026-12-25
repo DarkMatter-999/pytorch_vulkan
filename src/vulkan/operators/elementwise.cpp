@@ -1,9 +1,11 @@
 // Unary math, activations and the few composites built from them. Gradients of
 // the plain math functions come from PyTorch's generated formulas.
+#include "binary.h"
 #include "integer.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
+#include "vulkan_layout.h"
 #include "vulkan_platform.h"
 
 #include <ATen/ATen.h>
@@ -26,37 +28,60 @@ enum class Op : uint32_t {
     LogSigmoid, LogSigmoidGrad, Hardsigmoid, HardsigmoidGrad, Reciprocal, Cumsum
 };
 
-at::Tensor apply(const at::Tensor &input, Op op, double a = 0.0, double b = 0.0,
-                 double c = 0.0) {
-    TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1 &&
-                    input.device().index() == 0,
-                "Vulkan elementwise operation requires a tensor on vk:0");
-    TORCH_CHECK(input.scalar_type() == at::kFloat,
-                "Vulkan elementwise operation supports only float32 tensors");
+// One dispatch over contiguous operands of one shape; `second` is the input
+// again for unary operations.
+at::Tensor run(const at::Tensor &input, const at::Tensor &second, uint32_t op,
+               double a = 0.0, double b = 0.0, double c = 0.0) {
     TORCH_CHECK(input.numel() <= std::numeric_limits<uint32_t>::max(),
                 "Vulkan elementwise element count exceeds the supported range");
     return pytorch_vulkan::with_vulkan_operation(
         pytorch_vulkan::allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
             const at::Tensor source = input.contiguous();
+            const at::Tensor other = second.contiguous();
             at::Tensor output = at::empty(source.sizes(), source.options());
             if (source.numel() == 0)
                 return output;
             const at::DataPtr &source_data = source.storage().data_ptr();
+            const at::DataPtr &other_data = other.storage().data_ptr();
             ElementwiseParams params{};
             params.count = static_cast<uint32_t>(source.numel());
             params.offset = static_cast<uint32_t>(source.storage_offset());
-            params.operation = static_cast<uint32_t>(op);
+            params.second_offset = static_cast<uint32_t>(other.storage_offset());
+            params.operation = op;
             params.a = static_cast<float>(a);
             params.b = static_cast<float>(b);
             params.c = static_cast<float>(c);
-            const auto input_bytes = (static_cast<VkDeviceSize>(params.offset) +
-                                      params.count) * sizeof(float);
+            const auto source_layout =
+                pytorch_vulkan::inspect_vulkan_tensor_layout(source, "elementwise");
+            const auto other_layout =
+                pytorch_vulkan::inspect_vulkan_tensor_layout(other, "elementwise");
+            const auto output_layout =
+                pytorch_vulkan::inspect_vulkan_tensor_layout(output, "elementwise output");
+            const VulkanBuffer *inputs[] = {
+                &pytorch_vulkan::allocation_buffer(source_data),
+                &pytorch_vulkan::allocation_buffer(other_data)};
+            const pytorch_vulkan::VulkanTensorLayout *layouts[] = {&source_layout,
+                                                                   &other_layout};
             pytorch_vulkan::allocation_platform(source_data).compute().elementwise(
-                pytorch_vulkan::allocation_buffer(source_data).buffer(), input_bytes,
-                pytorch_vulkan::allocation_buffer(output.storage().data_ptr()).buffer(),
-                params);
+                inputs, layouts,
+                pytorch_vulkan::allocation_buffer(output.storage().data_ptr()),
+                output_layout, params);
             return output;
         });
+}
+
+void require_float(const at::Tensor &input) {
+    TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1 &&
+                    input.device().index() == 0,
+                "Vulkan elementwise operation requires a tensor on vk:0");
+    TORCH_CHECK(input.scalar_type() == at::kFloat,
+                "Vulkan elementwise operation supports only float32 tensors");
+}
+
+at::Tensor apply(const at::Tensor &input, Op op, double a = 0.0, double b = 0.0,
+                 double c = 0.0) {
+    require_float(input);
+    return run(input, input, static_cast<uint32_t>(op), a, b, c);
 }
 
 at::Tensor &write_out(const at::Tensor &result, at::Tensor &out) {
@@ -299,6 +324,129 @@ at::Tensor &linalg_vector_norm_out(const at::Tensor &self, const at::Scalar &ord
 
 } // namespace
 
+namespace pytorch_vulkan {
+
+at::Tensor float_binary(FloatBinary operation, const at::Tensor &self,
+                        const at::Tensor &other) {
+    const at::Tensor &anchor = self.device().is_cpu() ? other : self;
+    TORCH_CHECK(self.scalar_type() == at::kFloat || other.scalar_type() == at::kFloat,
+                "Vulkan two-input math requires a float32 operand");
+    const auto shape = at::infer_size(self.sizes(), other.sizes());
+    const auto prepare = [&](at::Tensor value) {
+        if (value.device().is_cpu()) {
+            TORCH_CHECK(value.dim() == 0, "Vulkan operands must be on one device");
+            value = value.to(at::kFloat).to(anchor.device());
+        }
+        if (value.scalar_type() != at::kFloat)
+            value = integer::convert(value, at::kFloat);
+        require_float(value);
+        return value.sizes().equals(shape) ? value : value.expand(shape).contiguous();
+    };
+    const at::Tensor left = prepare(self), right = prepare(other);
+    return run(left, right, static_cast<uint32_t>(operation));
+}
+
+}  // namespace pytorch_vulkan
+
+namespace {
+
+using pytorch_vulkan::FloatBinary;
+
+// write_out() for results that may have broadcast, or alias the output.
+#define VK_BINARY(name, op)                                                            \
+    at::Tensor &name##_tensor_out(const at::Tensor &self, const at::Tensor &other,     \
+                                  at::Tensor &out) {                                   \
+        return write_out(pytorch_vulkan::float_binary(FloatBinary::op, self, other),   \
+                         out);                                                         \
+    }
+VK_BINARY(pow, Pow)
+VK_BINARY(atan2, Atan2)
+VK_BINARY(hypot, Hypot)
+VK_BINARY(logaddexp, LogAddExp)
+VK_BINARY(copysign, Copysign)
+#undef VK_BINARY
+
+at::Tensor &pow_scalar_base_out(const at::Scalar &self, const at::Tensor &exponent,
+                                at::Tensor &out) {
+    return write_out(pytorch_vulkan::float_binary(
+                         FloatBinary::Pow,
+                         at::full_like(exponent, self.toDouble(), exponent.options()
+                                           .dtype(at::kFloat)),
+                         exponent),
+                     out);
+}
+
+at::Tensor &pow_tensor_(at::Tensor &self, const at::Tensor &exponent) {
+    return self.copy_(pytorch_vulkan::float_binary(FloatBinary::Pow, self, exponent));
+}
+
+at::Tensor div_mode(const at::Tensor &self, const at::Tensor &other,
+                    c10::optional<c10::string_view> mode) {
+    if (!mode)
+        return at::div(self, other);
+    TORCH_CHECK(*mode == "trunc" || *mode == "floor",
+                "div expected rounding_mode to be one of None, 'trunc', or 'floor' but found '",
+                *mode, "'");
+    const bool floor = *mode == "floor";
+    if (self.scalar_type() == at::kFloat || other.scalar_type() == at::kFloat)
+        return pytorch_vulkan::float_binary(
+            floor ? FloatBinary::FloorDivide : FloatBinary::TruncDivide, self, other);
+    namespace ints = pytorch_vulkan::integer;
+    return ints::binary(floor ? ints::Op::FloorDiv : ints::Op::TruncDiv, self, other);
+}
+at::Tensor &div_out_mode(const at::Tensor &self, const at::Tensor &other,
+                         c10::optional<c10::string_view> mode, at::Tensor &out) {
+    return write_out(div_mode(self, other, mode), out);
+}
+
+at::Tensor rsub_tensor(const at::Tensor &self, const at::Tensor &other,
+                       const at::Scalar &alpha) {
+    return at::sub(other, self, alpha);
+}
+
+at::Tensor &lerp_tensor_out(const at::Tensor &self, const at::Tensor &end,
+                            const at::Tensor &weight, at::Tensor &out) {
+    return write_out(at::add(self, at::mul(weight, at::sub(end, self))), out);
+}
+
+at::Tensor &addcmul_out(const at::Tensor &self, const at::Tensor &first,
+                        const at::Tensor &second, const at::Scalar &value,
+                        at::Tensor &out) {
+    return write_out(at::add(self, at::mul(first, second), value), out);
+}
+
+at::Tensor &addcdiv_out(const at::Tensor &self, const at::Tensor &first,
+                        const at::Tensor &second, const at::Scalar &value,
+                        at::Tensor &out) {
+    return write_out(at::add(self, at::div(first, second), value), out);
+}
+
+using Bound = std::optional<at::Tensor>;
+at::Tensor clamp_to(const at::Tensor &self, const Bound &min, const Bound &max) {
+    TORCH_CHECK((min && min->defined()) || (max && max->defined()),
+                "torch.clamp: At least one of 'min' or 'max' must not be None");
+    at::Tensor result = self;
+    if (min && min->defined())
+        result = at::maximum(result, *min);
+    if (max && max->defined())
+        result = at::minimum(result, *max);
+    return result;
+}
+at::Tensor &clamp_tensor_out(const at::Tensor &self, const Bound &min, const Bound &max,
+                             at::Tensor &out) {
+    return write_out(clamp_to(self, min, max), out);
+}
+at::Tensor &clamp_min_tensor_out(const at::Tensor &self, const at::Tensor &min,
+                                 at::Tensor &out) {
+    return write_out(at::maximum(self, min), out);
+}
+at::Tensor &clamp_max_tensor_out(const at::Tensor &self, const at::Tensor &max,
+                                 at::Tensor &out) {
+    return write_out(at::minimum(self, max), out);
+}
+
+}  // namespace
+
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("exp.out", &exp_out);
     m.impl("log.out", &log_out);
@@ -355,4 +503,20 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("log_sigmoid_backward.grad_input", &log_sigmoid_backward_out);
     m.impl("glu_backward", &::glu_backward);
     m.impl("glu_backward.grad_input", &glu_backward_out);
+    m.impl("pow.Tensor_Tensor_out", &pow_tensor_out);
+    m.impl("pow.Scalar_out", &pow_scalar_base_out);
+    m.impl("pow_.Tensor", &pow_tensor_);
+    m.impl("atan2.out", &atan2_tensor_out);
+    m.impl("hypot.out", &hypot_tensor_out);
+    m.impl("logaddexp.out", &logaddexp_tensor_out);
+    m.impl("copysign.out", &copysign_tensor_out);
+    m.impl("rsub.Tensor", &rsub_tensor);
+    m.impl("div.Tensor_mode", &div_mode);
+    m.impl("div.out_mode", &div_out_mode);
+    m.impl("lerp.Tensor_out", &lerp_tensor_out);
+    m.impl("addcmul.out", &addcmul_out);
+    m.impl("addcdiv.out", &addcdiv_out);
+    m.impl("clamp.Tensor_out", &clamp_tensor_out);
+    m.impl("clamp_min.Tensor_out", &clamp_min_tensor_out);
+    m.impl("clamp_max.Tensor_out", &clamp_max_tensor_out);
 }

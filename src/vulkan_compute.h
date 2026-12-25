@@ -71,6 +71,7 @@ struct ElementwiseParams {
     float a;
     float b;
     float c;
+    uint32_t second_offset;
 };
 
 /// Push constants of select.comp.
@@ -126,7 +127,9 @@ class VulkanCompute final {
     void select(const VulkanBuffer *const *inputs,
                 const VulkanTensorLayout *const *input_layouts, const VulkanBuffer &output,
                 const VulkanTensorLayout &output_layout, const SelectParams &params) const;
-    void elementwise(VkBuffer input, VkDeviceSize input_bytes, VkBuffer output,
+    void elementwise(const VulkanBuffer *const *inputs,
+                     const VulkanTensorLayout *const *input_layouts,
+                     const VulkanBuffer &output, const VulkanTensorLayout &output_layout,
                      const ElementwiseParams &params) const;
     void unary(VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer output,
                const VulkanTensorLayout &output_layout, uint32_t operation,
