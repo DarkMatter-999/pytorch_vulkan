@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "formatter_double.h"
 #include "select.h"
 
@@ -92,16 +93,24 @@ at::Tensor formatter_double_abs(const at::Tensor &input) {
     return dispatch(input, kAbs, "abs");
 }
 at::Tensor formatter_double_min(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::extreme(input, false);
     if (input.scalar_type() == at::kFloat)
         return global_min(input);
     return dispatch(input, kMin, "min", false, 0.0, 1, true);
 }
 at::Tensor formatter_double_max(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::extreme(input, true);
     if (input.scalar_type() == at::kFloat)
         return global_max(input);
     return dispatch(input, kMax, "max", false, 0.0, 1, true);
 }
 at::Tensor formatter_double_div(const at::Tensor &input, const at::Tensor &other) {
+    // float / scalar Long count keeps its own path below (used by mean).
+    if (integer::is_integer(input.scalar_type()) ||
+        (integer::is_integer(other.scalar_type()) && other.dim() != 0))
+        return integer::pointwise(PointwiseOperation::Div, input, other, at::Scalar(1));
     if (input.scalar_type() == at::kFloat && other.scalar_type() == at::kLong &&
         other.device() == c10::Device(c10::DeviceType::PrivateUse1, 0) && other.dim() == 0)
         return reduction_div_long_scalar(input, other);
@@ -121,6 +130,8 @@ at::Tensor formatter_double_div(const at::Tensor &input, const at::Tensor &other
     return dispatch(input, kDiv, "div.Tensor", false, 0.0, 0, false, &other);
 }
 at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::binary(integer::Op::Ne, input, other);
     if (input.scalar_type() == at::kFloat)
         return ne_float(input, other);
     if (input.scalar_type() == at::kFloat && other.scalar_type() == at::kFloat) {
@@ -166,6 +177,8 @@ at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other)
     return dispatch(input, kNe, "ne.Tensor", true, 0.0, 0, false, &other);
 }
 at::Tensor formatter_double_gt(const at::Tensor &input, const at::Scalar &other) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::binary(integer::Op::Gt, input, other);
     if (input.scalar_type() == at::kFloat)
         return gt_float(input, other);
     TORCH_CHECK(!other.isComplex(),
@@ -173,6 +186,8 @@ at::Tensor formatter_double_gt(const at::Tensor &input, const at::Scalar &other)
     return dispatch(input, kGt, "gt.Scalar", true, other.toDouble());
 }
 at::Tensor formatter_double_lt(const at::Tensor &input, const at::Scalar &other) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::binary(integer::Op::Lt, input, other);
     if (input.scalar_type() == at::kFloat)
         return lt_float(input, other);
     TORCH_CHECK(!other.isComplex(),
@@ -187,7 +202,8 @@ at::Tensor formatter_double_ceil(const at::Tensor &input) {
 at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
     TORCH_CHECK(
         (input.scalar_type() == at::kBool || input.scalar_type() == at::kFloat ||
-         input.scalar_type() == at::kDouble || input.scalar_type() == at::kLong) &&
+         input.scalar_type() == at::kDouble || input.scalar_type() == at::kLong ||
+         input.scalar_type() == at::kInt) &&
             input.device().type() == c10::DeviceType::PrivateUse1 &&
             input.device().index() == 0 && input.dim() == 0 && input.is_contiguous(),
         "Vulkan formatter _local_scalar_dense requires a contiguous scalar");

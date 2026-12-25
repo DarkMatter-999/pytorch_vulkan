@@ -5562,9 +5562,6 @@ ALL_CASES = tuple(
         _masked_select,
         cpu_reference=_cpu_masked_select,
         expected_shape=(2,),
-        autograd_supported=False,
-        autograd_error_type=NotImplementedError,
-        autograd_error_pattern=r"aten::(zero_|masked_scatter_)",
         requires_grad_inputs=True,
     ),
     _case(
@@ -6081,7 +6078,7 @@ ALL_CASES = tuple(
         _unary,
         supported=False,
         cpu_reference=_cpu_neg,
-        error_pattern=r"supports only float32 and bool tensors, got Long",
+        error_pattern=r"does not support dtype Long",
     ),
     _case(
         "unary.neg.cpu-out.rejected",

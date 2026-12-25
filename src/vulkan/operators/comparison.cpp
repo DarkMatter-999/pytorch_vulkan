@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "comparison.h"
 
 #include "vulkan_allocator.h"
@@ -112,6 +113,8 @@ at::Tensor &dispatch(const at::Tensor &input, at::Tensor &out, bool finite,
 
 at::Tensor &eq_scalar_out(const at::Tensor &self, const at::Scalar &other,
                          at::Tensor &out) {
+    if (integer::is_integer(self.scalar_type()))
+        return integer::write_out(integer::binary(integer::Op::Eq, self, other), out);
     TORCH_CHECK(!other.isComplex(), "Vulkan eq.Scalar_out requires a real scalar");
     // PyTorch wrapped-scalar promotion converts the scalar to the F32 input
     // dtype, including overflow to infinity and underflow to signed zero.
@@ -123,6 +126,8 @@ at::Tensor &eq_scalar_out(const at::Tensor &self, const at::Scalar &other,
 
 at::Tensor &ne_scalar_out(const at::Tensor &self, const at::Scalar &other,
                           at::Tensor &out) {
+    if (integer::is_integer(self.scalar_type()))
+        return integer::write_out(integer::binary(integer::Op::Ne, self, other), out);
     TORCH_CHECK(!other.isComplex(), "Vulkan ne requires a real scalar");
     const double value = other.toDouble();
     const float scalar = other.toFloat();
@@ -146,6 +151,8 @@ at::Tensor isfinite(const at::Tensor &self) {
 
 at::Tensor &eq_tensor_out(const at::Tensor &self, const at::Tensor &other,
                           at::Tensor &out) {
+    if (integer::handles(self, other))
+        return integer::write_out(integer::binary(integer::Op::Eq, self, other), out);
     validate_input(self, "eq.Tensor_out");
     validate_input(other, "eq.Tensor_out");
     TORCH_CHECK(other.device() == self.device(),
@@ -256,6 +263,13 @@ at::Tensor masked_select(const at::Tensor &self, const at::Tensor &mask) {
     TORCH_CHECK(
         mask.storage_offset() == 0,
         "Vulkan masked_select does not support non-zero storage_offset() on the mask");
+    if (!mask.sizes().equals(self.sizes())) {
+        const auto shape = at::infer_size(self.sizes(), mask.sizes());
+        const auto widen = [&](const at::Tensor &value) {
+            return value.sizes().equals(shape) ? value : value.expand(shape).contiguous();
+        };
+        return pytorch_vulkan::masked_select(widen(self), widen(mask));
+    }
     const auto value_layout =
         inspect_vulkan_tensor_layout(self, "masked_select values");
     const auto mask_layout = inspect_vulkan_tensor_layout(mask, "masked_select mask");

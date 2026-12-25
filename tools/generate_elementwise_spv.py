@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the elementwise and select shaders and emit their headers and manifests.
+"""Compile the elementwise, select and integer shaders and emit their headers and manifests.
 
 With --check, compare the checked-in artifacts instead of writing them.
 """
@@ -12,7 +12,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GLSL = ROOT / "src/vulkan/shaders/glsl"
 GENERATED = ROOT / "src/vulkan/shaders/generated"
-SHADERS = ("elementwise", "select")
+SHADERS = ("elementwise", "select", "integer")
 
 
 def build(compiler, name):

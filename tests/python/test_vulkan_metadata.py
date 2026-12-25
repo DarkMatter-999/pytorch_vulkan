@@ -90,7 +90,7 @@ def test_vulkan_rejects_unsupported_dtype(vulkan_backend):
     with pytest.raises(
         (RuntimeError, ValueError), match="(unsupported|supports|Double|float64|dtype)"
     ):
-        torch.empty((2,), dtype=torch.int32, device=vulkan_backend)
+        torch.empty((2,), dtype=torch.int16, device=vulkan_backend)
 
 
 def test_metadata_boundary_rejects_non_vk_zero_device():

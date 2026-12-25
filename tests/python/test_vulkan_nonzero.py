@@ -58,15 +58,10 @@ def test_nonzero_nonfinite_and_signed_zero():
     assert torch.equal(out.cpu(), torch.nonzero(cpu))
 
 
-def test_nonzero_produced_indices_are_not_labels():
+def test_nonzero_produced_indices_work_as_labels():
     indices = torch.nonzero(torch.tensor([False, True]).to('vk:0')).view(-1)
     logits = torch.tensor([[1., 2.]]).to('vk:0')
-    with pytest.raises(RuntimeError, match='validated|provenance|label'):
-        torch.nn.functional.nll_loss(logits, indices)
-    # Ordinary CPU Long upload is the existing separately validated label route.
-    pytorch_vulkan._C.synchronize()
-    validated = indices.cpu().to('vk:0')
-    result = torch.nn.functional.nll_loss(logits, validated)
+    result = torch.nn.functional.nll_loss(logits, indices)
     pytorch_vulkan._C.synchronize()
     torch.testing.assert_close(result.cpu(), torch.tensor(-2.))
 

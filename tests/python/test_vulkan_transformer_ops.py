@@ -145,10 +145,8 @@ def test_arange_positions_index_an_embedding():
     assert torch.equal(read(got), weight)
 
 
-def test_other_long_allocation_stays_rejected():
-    with pytest.raises(RuntimeError, match="int64"):
-        torch.empty(2, dtype=torch.int64, device="vk:0")
-    with pytest.raises(RuntimeError):
+def test_arange_beyond_int32_stays_rejected():
+    with pytest.raises(RuntimeError, match="limited to int32"):
         torch.arange(2 ** 31, 2 ** 31 + 2, device="vk:0")
 
 
@@ -169,13 +167,9 @@ def tokens():
     return torch.tensor([[1, 2, 3, 4], [4, 3, 2, 1]])
 
 
-def test_sliced_token_ids_must_be_sliced_on_cpu():
-    """int64 is not a general Vulkan dtype: a sliced 2-D id tensor cannot be copied
-    on the device, so it fails loudly. Slicing before the transfer works."""
+def test_sliced_token_ids_can_be_sliced_on_the_device():
     weight = seeded(5, 3)
-    with pytest.raises(RuntimeError, match="int64 is limited"):
-        F.embedding(tokens().to("vk:0")[:, :-1], weight.to("vk:0"))
-    got = F.embedding(tokens()[:, :-1].contiguous().to("vk:0"), weight.to("vk:0"))
+    got = F.embedding(tokens().to("vk:0")[:, :-1], weight.to("vk:0"))
     assert torch.equal(read(got), F.embedding(tokens()[:, :-1], weight))
 
 

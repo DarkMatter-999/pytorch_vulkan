@@ -85,9 +85,6 @@ void check_arguments(const at::Tensor &self, const at::Tensor &target,
                               : target.dim() == 1 && target.size(0) == self.size(0);
     TORCH_CHECK(shape_ok, "size mismatch (got input: ", self.sizes(),
                 ", target: ", target.sizes(), ")");
-    // An empty label tensor owns no allocation, so it carries no provenance to check.
-    TORCH_CHECK(target.numel() == 0 || is_validated_label_allocation(target.storage().data_ptr()),
-                "Vulkan nll_loss labels have no validated CPU provenance");
     const int64_t classes = self.size(self.dim() - 1);
     if (has_weight(weight)) {
         check_float(*weight, "weight");

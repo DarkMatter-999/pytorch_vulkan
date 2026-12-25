@@ -26,7 +26,7 @@ void validate_vulkan_dtype(c10::ScalarType dtype, const char *operation) {
                     "feature");
         return;
     }
-    if (dtype == at::kLong)
+    if (dtype == at::kLong || dtype == at::kInt)
         return;
     TORCH_CHECK(dtype == at::kFloat || dtype == at::kBool, "Vulkan ", operation,
                 " supports only float32 and bool tensors, got ", dtype);

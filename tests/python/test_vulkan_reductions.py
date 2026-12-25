@@ -82,8 +82,14 @@ def test_reduction_out_matches_cpu(vulkan_backend, operation):
 
 @pytest.mark.parametrize("operation", [torch.sum, torch.mean])
 def test_reduction_rejects_bool_and_float16(vulkan_backend, operation):
-    with pytest.raises(RuntimeError, match="Vulkan|bool|float16"):
-        operation(torch.ones((2, 3), dtype=torch.bool).to(vulkan_backend), dim=1)
+    mask = torch.ones((2, 3), dtype=torch.bool)
+    if operation is torch.sum:
+        actual = operation(mask.to(vulkan_backend), dim=1)
+        pytorch_vulkan._C.synchronize()
+        torch.testing.assert_close(actual.cpu(), operation(mask, dim=1))
+    else:
+        with pytest.raises(RuntimeError, match="Vulkan|bool"):
+            operation(mask.to(vulkan_backend), dim=1)
     with pytest.raises(RuntimeError, match="float16"):
         operation(torch.ones((2, 3), dtype=torch.float16).to(vulkan_backend), dim=1)
 

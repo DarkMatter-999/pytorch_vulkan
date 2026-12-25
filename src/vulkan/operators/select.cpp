@@ -1,5 +1,6 @@
 // Comparisons, selection and boolean reductions. Operands are broadcast and
 // materialized here, so select.comp only sees equal-length contiguous buffers.
+#include "integer.h"
 #include "select.h"
 
 #include "vulkan_allocator.h"
@@ -128,10 +129,16 @@ at::Tensor &write_out(const at::Tensor &result, at::Tensor &out) {
 #define VK_COMPARE(name, op)                                                           \
     at::Tensor &name##_tensor_out(const at::Tensor &self, const at::Tensor &other,     \
                                   at::Tensor &out) {                                   \
+        namespace ints = pytorch_vulkan::integer;                                      \
+        if (ints::handles(self, other))                                                \
+            return ints::write_out(ints::binary(ints::Op::op, self, other), out);      \
         return write_out(compare(Op::op, self, other), out);                           \
     }                                                                                  \
     at::Tensor &name##_scalar_out(const at::Tensor &self, const at::Scalar &other,     \
                                   at::Tensor &out) {                                   \
+        namespace ints = pytorch_vulkan::integer;                                      \
+        if (ints::is_integer(self.scalar_type()))                                      \
+            return ints::write_out(ints::binary(ints::Op::op, self, other), out);      \
         return write_out(compare(Op::op, self, other), out);                           \
     }
 VK_COMPARE(gt, Gt)
@@ -141,19 +148,25 @@ VK_COMPARE(le, Le)
 #undef VK_COMPARE
 
 at::Tensor &ne_tensor_out(const at::Tensor &self, const at::Tensor &other, at::Tensor &out) {
+    namespace ints = pytorch_vulkan::integer;
+    if (ints::handles(self, other))
+        return ints::write_out(ints::binary(ints::Op::Ne, self, other), out);
     return write_out(compare(Op::Ne, self, other), out);
 }
 
-#define VK_EXTREMUM(name, op)                                                          \
+#define VK_EXTREMUM(name, op, EXTREMUM)                                                          \
     at::Tensor &name##_out(const at::Tensor &self, const at::Tensor &other,            \
                            at::Tensor &out) {                                          \
+        namespace ints = pytorch_vulkan::integer;                                      \
+        if (ints::handles(self, other))                                                \
+            return ints::write_out(ints::binary(ints::Op::EXTREMUM, self, other), out); \
         return write_out(select(Op::op, self, other, std::nullopt, at::kFloat,         \
                                 at::kFloat), out);                                     \
     }
-VK_EXTREMUM(maximum, Maximum)
-VK_EXTREMUM(minimum, Minimum)
-VK_EXTREMUM(fmax, Fmax)
-VK_EXTREMUM(fmin, Fmin)
+VK_EXTREMUM(maximum, Maximum, Max)
+VK_EXTREMUM(minimum, Minimum, Min)
+VK_EXTREMUM(fmax, Fmax, Max)
+VK_EXTREMUM(fmin, Fmin, Min)
 #undef VK_EXTREMUM
 
 at::Tensor &sign_out(const at::Tensor &self, at::Tensor &out) {
@@ -199,6 +212,9 @@ at::Tensor &logical_and_(at::Tensor &self, const at::Tensor &other) {
 
 at::Tensor &where_out(const at::Tensor &condition, const at::Tensor &self,
                       const at::Tensor &other, at::Tensor &out) {
+    namespace ints = pytorch_vulkan::integer;
+    if (ints::handles(self, other))
+        return ints::write_out(ints::where(condition, self, other), out);
     const Operand a(self), b(other);
     const auto type = a.tensor ? self.scalar_type() : other.scalar_type();
     if (type == at::kBool) {

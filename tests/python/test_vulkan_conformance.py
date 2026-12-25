@@ -123,7 +123,7 @@ def test_ordinary_output_padding_case_is_registered_as_supported_convolution():
 def test_differentiable_value_cases_declare_gradient_checks():
     for name in ("masked-select.bool-mask",):
         case = next(case for case in ALL_CASES if case.name == name)
-        assert not case.autograd_supported
+        assert case.autograd_supported
         assert case.requires_grad_inputs
 
 

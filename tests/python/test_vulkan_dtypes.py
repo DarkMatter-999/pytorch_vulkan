@@ -89,10 +89,12 @@ def test_bool_vulkan_to_vulkan_transfer_is_supported(vulkan_backend):
     assert torch.equal(destination.cpu(), source.cpu())
 
 
-def test_bool_mismatched_dtype_transfer_is_rejected(vulkan_backend):
+def test_bool_mismatched_dtype_transfer_converts(vulkan_backend):
     destination = torch.empty((2,), dtype=torch.bool, device=vulkan_backend)
     source = torch.ones((2,), dtype=torch.float32)
-    _assert_rejected(lambda: destination.copy_(source), "matching dtypes")
+    destination.copy_(source)
+    pytorch_vulkan._C.synchronize()
+    assert torch.equal(destination.cpu(), torch.ones(2, dtype=torch.bool))
 
 
 def test_bool_non_contiguous_destination_transfer_is_supported(vulkan_backend):
@@ -178,13 +180,11 @@ def test_float16_vulkan_to_cpu_copy_is_rejected_before_dispatch(vulkan_backend):
     _assert_no_vulkan_work()
 
 
-def test_integer_copy_to_vulkan_float32_is_rejected_before_dispatch(vulkan_backend):
+def test_integer_copy_to_vulkan_float32_converts(vulkan_backend):
     destination = torch.empty((2,), dtype=torch.float32, device=vulkan_backend)
-    source = torch.ones((2,), dtype=torch.int64)
-    pytorch_vulkan._C.reset_execution_counters()
-
-    _assert_rejected(lambda: destination.copy_(source), "dtype")
-    _assert_no_vulkan_work()
+    destination.copy_(torch.tensor([3, -4], dtype=torch.int64))
+    pytorch_vulkan._C.synchronize()
+    assert torch.equal(destination.cpu(), torch.tensor([3.0, -4.0]))
 
 
 def test_vulkan_float32_to_cpu_double_conversion_is_rejected_before_dispatch(
@@ -200,17 +200,11 @@ def test_vulkan_float32_to_cpu_double_conversion_is_rejected_before_dispatch(
     _assert_no_vulkan_work()
 
 
-def test_cpu_float32_to_vulkan_bool_conversion_is_rejected_before_dispatch(
-    vulkan_backend,
-):
-    source = torch.ones((2,), dtype=torch.float32)
-    pytorch_vulkan._C.reset_execution_counters()
-
-    _assert_rejected(
-        lambda: source.to(device=vulkan_backend, dtype=torch.bool),
-        "requested dtype does not match source dtype",
-    )
-    _assert_no_vulkan_work()
+def test_cpu_float32_to_vulkan_bool_conversion_matches_cpu(vulkan_backend):
+    source = torch.tensor([1.5, 0.0, -0.0, float("nan")])
+    actual = source.to(device=vulkan_backend, dtype=torch.bool)
+    pytorch_vulkan._C.synchronize()
+    assert torch.equal(actual.cpu(), source.to(torch.bool))
 
 
 @pytest.mark.parametrize(

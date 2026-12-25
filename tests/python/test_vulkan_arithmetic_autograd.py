@@ -204,33 +204,22 @@ def test_vk_sum_rejects_mixed_expanded_and_overlapping_read_layout(vulkan_backen
         torch.sum(overlapping, dim=2)
 
 
-@pytest.mark.parametrize("dtype", [torch.bool, torch.int64])
+@pytest.mark.parametrize("dtype", [torch.bool, torch.int32, torch.int64])
 @pytest.mark.parametrize("schema,dims", [("default", None), ("dim", []), ("dim", [0])])
 @pytest.mark.parametrize("output_dtype", [None, torch.float32])
-def test_vk_scalar_sum_dtype_contract_before_copy(
+def test_vk_integer_scalar_sum_matches_cpu(
     vulkan_backend, dtype, schema, output_dtype, dims
 ):
-    vk_x = torch.tensor([1], dtype=dtype).to(vulkan_backend).select(0, 0)
-    if dtype == torch.bool and schema == "default" and output_dtype is None:
-        # Global Bool count is now a reusable generated-reduction prerequisite.
-        expected = torch.tensor(True).sum()
-        actual = torch.sum(vk_x)
-        pytorch_vulkan._C.synchronize()
-        assert actual.dtype == expected.dtype == torch.int64
-        torch.testing.assert_close(actual.cpu(), expected)
-        return
-    pytorch_vulkan._C.synchronize()
-    pytorch_vulkan._C.reset_execution_counters()
-    message = ("Vulkan Bool sum supports only int64 output"
-               if dtype == torch.bool and schema == "default"
-               else "Vulkan sum supports only float32 tensors")
-    with pytest.raises(RuntimeError, match=message):
+    def evaluate(x):
         if schema == "default":
-            torch.sum(vk_x, dtype=output_dtype)
-        else:
-            torch.sum(vk_x, dim=dims, dtype=output_dtype)
+            return torch.sum(x, dtype=output_dtype)
+        return torch.sum(x, dim=dims, dtype=output_dtype)
+
+    expected = evaluate(torch.tensor(1, dtype=dtype))
+    actual = evaluate(torch.tensor([1], dtype=dtype).to(vulkan_backend).select(0, 0))
     pytorch_vulkan._C.synchronize()
-    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 0, 0, 0)
+    assert actual.dtype == expected.dtype
+    torch.testing.assert_close(actual.cpu(), expected)
 
 
 @pytest.mark.parametrize(

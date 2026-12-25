@@ -1,5 +1,6 @@
 // Unary math, activations and the few composites built from them. Gradients of
 // the plain math functions come from PyTorch's generated formulas.
+#include "integer.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -127,6 +128,12 @@ at::Tensor &softplus_out(const at::Tensor &self, const at::Scalar &beta,
 
 at::Tensor clamp_values(const at::Tensor &self, const std::optional<at::Scalar> &min,
                         const std::optional<at::Scalar> &max) {
+    namespace ints = pytorch_vulkan::integer;
+    if (ints::is_integer(self.scalar_type())) {
+        TORCH_CHECK(min || max, "torch.clamp: At least one of 'min' or 'max' must not be None");
+        at::Tensor result = min ? ints::binary(ints::Op::Max, self, *min) : self;
+        return max ? ints::binary(ints::Op::Min, result, *max) : result;
+    }
     TORCH_CHECK(min || max, "torch.clamp: At least one of 'min' or 'max' must not be None");
     constexpr double inf = std::numeric_limits<double>::infinity();
     return apply(self, Op::Clamp, min ? min->toDouble() : -inf, max ? max->toDouble() : inf);
@@ -174,6 +181,15 @@ at::Tensor silu_backward(const at::Tensor &grad, const at::Tensor &self) {
 }
 at::Tensor &silu_backward_out(const at::Tensor &grad, const at::Tensor &self, at::Tensor &out) {
     return write_out(::silu_backward(grad, self), out);
+}
+// The gradient of threshold and of in-place relu.
+at::Tensor threshold_backward(const at::Tensor &grad, const at::Tensor &self,
+                              const at::Scalar &threshold) {
+    return at::where(at::gt(self, threshold), grad, at::zeros_like(grad));
+}
+at::Tensor &threshold_backward_out(const at::Tensor &grad, const at::Tensor &self,
+                                   const at::Scalar &threshold, at::Tensor &out) {
+    return write_out(::threshold_backward(grad, self, threshold), out);
 }
 at::Tensor mish_backward(const at::Tensor &grad, const at::Tensor &self) {
     return times_grad(apply(self, Op::MishGrad), grad);
@@ -244,6 +260,11 @@ at::Tensor &glu_backward_out(const at::Tensor &grad, const at::Tensor &self, int
 
 at::Tensor &cumsum_out(const at::Tensor &self, int64_t dim,
                        std::optional<at::ScalarType> dtype, at::Tensor &out) {
+    namespace ints = pytorch_vulkan::integer;
+    if (self.scalar_type() != at::kFloat) {
+        TORCH_CHECK(!dtype || *dtype == at::kLong, "Vulkan integer cumsum produces int64");
+        return ints::write_out(ints::cumsum(self, dim), out);
+    }
     TORCH_CHECK(!dtype || *dtype == at::kFloat, "Vulkan cumsum supports only float32");
     if (self.dim() == 0 || self.numel() == 0)
         return write_out(self, out);
@@ -320,6 +341,8 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("linalg_vector_norm.out", &linalg_vector_norm_out);
 
     m.impl("silu_backward.grad_input", &silu_backward_out);
+    m.impl("threshold_backward", &::threshold_backward);
+    m.impl("threshold_backward.grad_input", &threshold_backward_out);
     m.impl("mish_backward", &mish_backward);
     m.impl("hardswish_backward", &hardswish_backward);
     m.impl("hardsigmoid_backward.grad_input", &hardsigmoid_backward_out);

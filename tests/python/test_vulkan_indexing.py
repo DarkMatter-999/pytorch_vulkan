@@ -94,9 +94,11 @@ def test_argmax_returns_empty_result_for_empty_non_reduced_dimension(vulkan_back
     assert result.numel() == 0
 
 
-def test_arbitrary_vulkan_int64_allocation_is_rejected(vulkan_backend):
-    with pytest.raises(RuntimeError, match="dtype|float32|bool"):
-        torch.empty((2,), dtype=torch.int64, device=vulkan_backend)
+@pytest.mark.parametrize("dtype", [torch.int32, torch.int64])
+def test_vulkan_integer_allocation_is_supported(vulkan_backend, dtype):
+    value = torch.empty((2,), dtype=dtype, device=vulkan_backend)
+    assert value.dtype == dtype
+    assert value.fill_(7).cpu().tolist() == [7, 7]
 
 
 def test_argmax_out_validates_metadata_before_dispatch(vulkan_backend):

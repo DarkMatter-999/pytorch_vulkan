@@ -1,0 +1,277 @@
+#version 450
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+// Integer arithmetic, dtype conversion, and the indexing primitives, over
+// contiguous buffers. Values are widened to int64 on load and narrowed on
+// store. Keep the operation numbers in step with IntegerOperation.
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer AWords { uint a_words[]; };
+layout(set = 0, binding = 0, std430) readonly buffer ABytes { uint8_t a_bytes[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BWords { uint b_words[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BBytes { uint8_t b_bytes[]; };
+layout(set = 0, binding = 2, std430) readonly buffer CWords { uint c_words[]; };
+layout(set = 0, binding = 2, std430) readonly buffer CBytes { uint8_t c_bytes[]; };
+layout(set = 0, binding = 3, std430) buffer OutWords { uint out_words[]; };
+layout(set = 0, binding = 3, std430) buffer OutBytes { uint8_t out_bytes[]; };
+
+layout(push_constant) uniform Params {
+  uint count;
+  uint operation;
+  uint a_type;  // 0 float32, 1 int32, 2 int64, 3 bool
+  uint b_type;
+  uint out_type;
+  uint flags;   // 1: a is the scalar, 2: b is the scalar, 4: descending
+  uint a_offset;
+  uint b_offset;
+  uint c_offset;
+  uint line_length;  // line operations: elements per line
+  uint inner;   // line operations: stride between them
+  uint a_low;   // scalar operands, as int64 words
+  uint a_high;
+  uint b_low;
+  uint b_high;
+} params;
+
+bool nan(float v) { return (floatBitsToUint(v) & 0x7fffffffu) > 0x7f800000u; }
+
+#define LOAD_INT(NAME, TYPE, WORDS, BYTES)                                   \
+  int64_t NAME(uint type, uint i) {                                          \
+    if (type == 1u) return int64_t(int(WORDS[i]));                           \
+    if (type == 2u)                                                          \
+      return packInt2x32(ivec2(int(WORDS[2u * i]), int(WORDS[2u * i + 1u]))); \
+    if (type == 3u) return int64_t(BYTES[i]);                                \
+    float f = uintBitsToFloat(WORDS[i]);                                     \
+    return nan(f) ? int64_t(0) : int64_t(f);                                 \
+  }
+LOAD_INT(load_a, a_type, a_words, a_bytes)
+LOAD_INT(load_b, b_type, b_words, b_bytes)
+LOAD_INT(load_c, c_type, c_words, c_bytes)
+
+int64_t a_value(uint i) {
+  if ((params.flags & 1u) != 0u) return packInt2x32(ivec2(int(params.a_low), int(params.a_high)));
+  return load_a(params.a_type, params.a_offset + i);
+}
+int64_t b_value(uint i) {
+  if ((params.flags & 2u) != 0u) return packInt2x32(ivec2(int(params.b_low), int(params.b_high)));
+  return load_b(params.b_type, params.b_offset + i);
+}
+int64_t index_value(uint i) { return load_c(2u, params.c_offset + i); }
+
+void store(uint i, int64_t v) {
+  if (params.out_type == 1u) {
+    out_words[i] = uint(int(v));
+  } else if (params.out_type == 2u) {
+    ivec2 w = unpackInt2x32(v);
+    out_words[2u * i] = uint(w.x);
+    out_words[2u * i + 1u] = uint(w.y);
+  } else if (params.out_type == 3u) {
+    out_bytes[i] = uint8_t(v != int64_t(0) ? 1 : 0);
+  } else {
+    out_words[i] = floatBitsToUint(float(v));
+  }
+}
+
+int64_t load_out(uint i) {
+  if (params.out_type == 1u) return int64_t(int(out_words[i]));
+  return packInt2x32(ivec2(int(out_words[2u * i]), int(out_words[2u * i + 1u])));
+}
+
+// Copy element `from` of a (or b) to element `to` of the output, bit for bit.
+void copy_from_a(uint to, uint from) {
+  uint s = params.a_offset + from;
+  if (params.a_type == 3u) out_bytes[to] = a_bytes[s];
+  else if (params.a_type == 2u) {
+    out_words[2u * to] = a_words[2u * s];
+    out_words[2u * to + 1u] = a_words[2u * s + 1u];
+  } else out_words[to] = a_words[s];
+}
+void copy_from_b(uint to, uint from) {
+  uint s = params.b_offset + from;
+  if (params.b_type == 3u) out_bytes[to] = b_bytes[s];
+  else if (params.b_type == 2u) {
+    out_words[2u * to] = b_words[2u * s];
+    out_words[2u * to + 1u] = b_words[2u * s + 1u];
+  } else out_words[to] = b_words[s];
+}
+
+// Truncating division that avoids the two undefined cases.
+int64_t quotient(int64_t a, int64_t b) {
+  if (b == int64_t(0)) return int64_t(0);
+  if (b == int64_t(-1)) return -a;
+  return a / b;
+}
+
+int64_t arithmetic(uint i) {
+  int64_t a = a_value(i);
+  if (params.operation == 9u) return -a;
+  if (params.operation == 10u) return a < int64_t(0) ? -a : a;
+  if (params.operation == 11u) return a;
+  int64_t b = b_value(i);
+  switch (params.operation) {
+  case 0u: return a + b;
+  case 1u: return a - b;
+  case 2u: return a * b;
+  case 4u: return quotient(a, b);
+  case 7u: return a < b ? a : b;
+  case 8u: return a > b ? a : b;
+  }
+  int64_t q = quotient(a, b);
+  int64_t r = b == int64_t(0) ? int64_t(0) : a - q * b;
+  if (params.operation == 6u) return r;  // fmod: sign of the dividend
+  bool adjust = r != int64_t(0) && ((r < int64_t(0)) != (b < int64_t(0)));
+  if (params.operation == 3u) return adjust ? q - int64_t(1) : q;
+  return adjust ? r + b : r;  // remainder: sign of the divisor
+}
+
+bool compare(uint i) {
+  int64_t a = a_value(i), b = b_value(i);
+  switch (params.operation) {
+  case 13u: return a == b;
+  case 14u: return a != b;
+  case 15u: return a > b;
+  case 16u: return a >= b;
+  case 17u: return a < b;
+  default: return a <= b;
+  }
+}
+
+// Total order over a's elements for line operations; NaN sorts above numbers.
+bool value_less(uint x, uint y) {
+  uint sx = params.a_offset + x, sy = params.a_offset + y;
+  if (params.a_type == 0u) {
+    float fx = uintBitsToFloat(a_words[sx]), fy = uintBitsToFloat(a_words[sy]);
+    if (nan(fx)) return false;
+    if (nan(fy)) return true;
+    return fx < fy;
+  }
+  return load_a(params.a_type, sx) < load_a(params.a_type, sy);
+}
+
+// Stable order of line positions i and j: by value, then by position.
+bool before(uint start, uint i, uint j) {
+  uint x = start + i * params.inner, y = start + j * params.inner;
+  bool descending = (params.flags & 4u) != 0u;
+  if (descending ? value_less(y, x) : value_less(x, y)) return true;
+  if (descending ? value_less(x, y) : value_less(y, x)) return false;
+  return i < j;
+}
+
+uint position(uint start, uint k) { return start + k * params.inner; }
+uint heap_get(uint start, uint k) { return out_words[2u * position(start, k)]; }
+void heap_set(uint start, uint k, uint v) {
+  out_words[2u * position(start, k)] = v;
+  out_words[2u * position(start, k) + 1u] = 0u;
+}
+
+// In-place heapsort of line positions into the int64 output.
+void sift(uint start, uint root, uint size) {
+  uint item = heap_get(start, root);
+  while (2u * root + 1u < size) {
+    uint child = 2u * root + 1u;
+    if (child + 1u < size && before(start, heap_get(start, child), heap_get(start, child + 1u)))
+      ++child;
+    uint candidate = heap_get(start, child);
+    if (!before(start, item, candidate)) break;
+    heap_set(start, root, candidate);
+    root = child;
+  }
+  heap_set(start, root, item);
+}
+
+void sort_line(uint start) {
+  uint n = params.line_length;
+  for (uint k = 0u; k < n; ++k) heap_set(start, k, k);
+  for (uint root = n / 2u; root-- > 0u;) sift(start, root, n);
+  for (uint size = n; size > 1u; --size) {
+    uint top = heap_get(start, 0u);
+    heap_set(start, 0u, heap_get(start, size - 1u));
+    heap_set(start, size - 1u, top);
+    sift(start, 0u, size - 1u);
+  }
+}
+
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  uint op = params.operation;
+
+  // Serial operations: one invocation walks all elements, so that repeated
+  // indices accumulate (or overwrite) in order.
+  if (op >= 27u && op <= 29u) {
+    if (i != 0u) return;
+    for (uint k = 0u; k < params.count; ++k) {
+      if (op == 29u) {  // bincount
+        uint target = uint(load_a(params.a_type, params.a_offset + k));
+        store(target, load_out(target) + int64_t(1));
+        continue;
+      }
+      uint target = uint(index_value(k));
+      if (op == 27u) copy_from_b(target, k);
+      else if (params.out_type == 0u)
+        out_words[target] = floatBitsToUint(uintBitsToFloat(out_words[target]) +
+                                            uintBitsToFloat(b_words[params.b_offset + k]));
+      else store(target, load_out(target) + load_b(params.b_type, params.b_offset + k));
+    }
+    return;
+  }
+
+  if (i >= params.count) return;
+  if (op >= 19u && op <= 25u && op != 23u) {
+    // One invocation per line of `length` elements, `inner` apart.
+    uint block = params.line_length * params.inner;
+    if (op == 24u || op == 25u) {
+      // Count is the element total here; only line heads do work.
+      if ((i / params.inner) % params.line_length != 0u) return;
+      if (op == 25u) { sort_line(i); return; }
+      int64_t total = int64_t(0);
+      for (uint k = 0u; k < params.line_length; ++k) {
+        total += load_a(params.a_type, params.a_offset + position(i, k));
+        store(position(i, k), total);
+      }
+      return;
+    }
+    uint start = (i / params.inner) * block + i % params.inner;
+    if (op == 19u) {  // sum
+      int64_t total = int64_t(0);
+      for (uint k = 0u; k < params.line_length; ++k)
+        total += load_a(params.a_type, params.a_offset + position(start, k));
+      store(i, total);
+      return;
+    }
+    // argmax (20) / argmin (22): the first extreme, and NaN beats everything.
+    uint best = 0u;
+    bool floating = params.a_type == 0u;
+    for (uint k = 1u; k < params.line_length; ++k) {
+      uint x = position(start, k), y = position(start, best);
+      if (floating) {
+        float fx = uintBitsToFloat(a_words[params.a_offset + x]);
+        float fy = uintBitsToFloat(a_words[params.a_offset + y]);
+        if (nan(fy)) break;
+        if (nan(fx) || (op == 20u ? fx > fy : fx < fy)) best = k;
+      } else if (op == 20u ? value_less(y, x) : value_less(x, y)) {
+        best = k;
+      }
+    }
+    store(i, int64_t(best));
+    return;
+  }
+
+  if (op == 12u) {  // where(c, a, b)
+    bool chosen = c_bytes[params.c_offset + i] != uint8_t(0);
+    store(i, chosen ? a_value(i) : b_value(i));
+  } else if (op >= 13u && op <= 18u) {
+    out_bytes[i] = uint8_t(compare(i) ? 1 : 0);
+  } else if (op == 26u) {  // take: out[i] = a[index[i]]
+    copy_from_a(i, uint(index_value(i)));
+  } else if (op == 11u && params.a_type == 0u && params.out_type == 0u) {
+    out_words[i] = a_words[params.a_offset + i];
+  } else if (op == 11u && params.a_type == 0u && params.out_type == 3u) {
+    out_bytes[i] = uint8_t(uintBitsToFloat(a_words[params.a_offset + i]) != 0.0 ||
+                           nan(uintBitsToFloat(a_words[params.a_offset + i])) ? 1 : 0);
+  } else {
+    store(i, arithmetic(i));
+  }
+}

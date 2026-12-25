@@ -15,6 +15,7 @@
 #include "vulkan/shaders/generated/operator_spv.h"
 #include "vulkan/shaders/generated/elementwise_spv.h"
 #include "vulkan/shaders/generated/select_spv.h"
+#include "vulkan/shaders/generated/integer_spv.h"
 #include "vulkan/shaders/generated/pointwise_spv.h"
 #include "vulkan/shaders/generated/pooling_spv.h"
 #include "vulkan/shaders/generated/interpolation_spv.h"
@@ -709,6 +710,11 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                          select_op_pipeline_layout_, select_op_pipeline_,
                          vulkan_select_shader::kCode, vulkan_select_shader::kCodeSize,
                          sizeof(SelectParams), 4);
+        if (platform.supports_bool_pointwise())
+            create_extra("integer", int_op_descriptor_layout_, int_op_shader_,
+                         int_op_pipeline_layout_, int_op_pipeline_,
+                         vulkan_integer_shader::kCode, vulkan_integer_shader::kCodeSize,
+                         sizeof(IntegerParams), 4);
         create_extra("nll_loss", nll_loss_descriptor_layout_,
                      nll_loss_shader_, nll_loss_pipeline_layout_,
                      nll_loss_pipeline_, vulkan_nll_loss_shader::kCode,
@@ -1099,6 +1105,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         normalization_pipeline_ = VK_NULL_HANDLE;
         elementwise_pipeline_ = VK_NULL_HANDLE;
         select_op_pipeline_ = VK_NULL_HANDLE;
+        int_op_pipeline_ = VK_NULL_HANDLE;
         nll_loss_pipeline_ = VK_NULL_HANDLE;
         transformer_pipeline_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_ = VK_NULL_HANDLE;
@@ -1119,6 +1126,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         normalization_pipeline_layout_ = VK_NULL_HANDLE;
         elementwise_pipeline_layout_ = VK_NULL_HANDLE;
         select_op_pipeline_layout_ = VK_NULL_HANDLE;
+        int_op_pipeline_layout_ = VK_NULL_HANDLE;
         nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
         transformer_pipeline_layout_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1139,6 +1147,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         normalization_shader_ = VK_NULL_HANDLE;
         elementwise_shader_ = VK_NULL_HANDLE;
         select_op_shader_ = VK_NULL_HANDLE;
+        int_op_shader_ = VK_NULL_HANDLE;
         nll_loss_shader_ = VK_NULL_HANDLE;
         transformer_shader_ = VK_NULL_HANDLE;
         f32_to_double_shader_ = VK_NULL_HANDLE;
@@ -1217,6 +1226,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyShaderModule(device_, elementwise_shader_, nullptr);
         if (select_op_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, select_op_shader_, nullptr);
+        if (int_op_shader_ != VK_NULL_HANDLE)
+            vkDestroyShaderModule(device_, int_op_shader_, nullptr);
         if (nll_loss_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
         if (transformer_shader_ != VK_NULL_HANDLE)
@@ -1261,6 +1272,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyPipelineLayout(device_, elementwise_pipeline_layout_, nullptr);
         if (select_op_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, select_op_pipeline_layout_, nullptr);
+        if (int_op_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(device_, int_op_pipeline_layout_, nullptr);
         if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
         if (transformer_pipeline_layout_ != VK_NULL_HANDLE)
@@ -1315,6 +1328,9 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         if (select_op_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, select_op_descriptor_layout_,
                                          nullptr);
+        if (int_op_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, int_op_descriptor_layout_,
+                                         nullptr);
         if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
                                          nullptr);
@@ -1346,6 +1362,7 @@ VulkanCompute::~VulkanCompute() {
     normalization_pipeline_ = VK_NULL_HANDLE;
     elementwise_pipeline_ = VK_NULL_HANDLE;
     select_op_pipeline_ = VK_NULL_HANDLE;
+    int_op_pipeline_ = VK_NULL_HANDLE;
     nll_loss_pipeline_ = VK_NULL_HANDLE;
     transformer_pipeline_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_ = VK_NULL_HANDLE;
@@ -1368,6 +1385,7 @@ VulkanCompute::~VulkanCompute() {
     normalization_pipeline_layout_ = VK_NULL_HANDLE;
     elementwise_pipeline_layout_ = VK_NULL_HANDLE;
     select_op_pipeline_layout_ = VK_NULL_HANDLE;
+    int_op_pipeline_layout_ = VK_NULL_HANDLE;
     nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
     transformer_pipeline_layout_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1413,6 +1431,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, elementwise_pipeline_, nullptr);
     if (select_op_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, select_op_pipeline_, nullptr);
+    if (int_op_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, int_op_pipeline_, nullptr);
     if (nll_loss_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, nll_loss_pipeline_, nullptr);
     if (transformer_pipeline_ != VK_NULL_HANDLE)
@@ -1441,6 +1461,7 @@ VulkanCompute::~VulkanCompute() {
     normalization_shader_ = VK_NULL_HANDLE;
     elementwise_shader_ = VK_NULL_HANDLE;
     select_op_shader_ = VK_NULL_HANDLE;
+    int_op_shader_ = VK_NULL_HANDLE;
     nll_loss_shader_ = VK_NULL_HANDLE;
     transformer_shader_ = VK_NULL_HANDLE;
     f32_to_double_shader_ = VK_NULL_HANDLE;
@@ -1483,6 +1504,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyShaderModule(device_, elementwise_shader_, nullptr);
     if (select_op_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, select_op_shader_, nullptr);
+    if (int_op_shader_ != VK_NULL_HANDLE)
+        vkDestroyShaderModule(device_, int_op_shader_, nullptr);
     if (nll_loss_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
     if (transformer_shader_ != VK_NULL_HANDLE)
@@ -1533,6 +1556,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipelineLayout(device_, elementwise_pipeline_layout_, nullptr);
     if (select_op_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, select_op_pipeline_layout_, nullptr);
+    if (int_op_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, int_op_pipeline_layout_, nullptr);
     if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
     if (transformer_pipeline_layout_ != VK_NULL_HANDLE)
@@ -1590,6 +1615,9 @@ VulkanCompute::~VulkanCompute() {
                                      nullptr);
     if (select_op_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, select_op_descriptor_layout_,
+                                     nullptr);
+    if (int_op_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, int_op_descriptor_layout_,
                                      nullptr);
     if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
@@ -3386,6 +3414,21 @@ void VulkanCompute::select(const VulkanBuffer *const *inputs,
                           sizeof(params), nullptr, 0, select_op_pipeline_,
                           select_op_pipeline_layout_, select_op_descriptor_layout_,
                           params.count, 3, 1, 4, false);
+}
+
+void VulkanCompute::integer(const VulkanBuffer *const *inputs,
+                            const VulkanTensorLayout *const *input_layouts,
+                            const VulkanBuffer &output,
+                            const VulkanTensorLayout &output_layout,
+                            const IntegerParams &params, uint32_t invocations) const {
+    if (int_op_pipeline_ == VK_NULL_HANDLE)
+        throw std::runtime_error("Vulkan integer operations require 8-bit storage support");
+    const VulkanBuffer *outputs[] = {&output};
+    const VulkanTensorLayout *output_layouts[] = {&output_layout};
+    dispatch_multi_output(inputs, input_layouts, outputs, output_layouts, &params,
+                          sizeof(params), nullptr, 0, int_op_pipeline_,
+                          int_op_pipeline_layout_, int_op_descriptor_layout_, invocations,
+                          3, 1, 4, false);
 }
 
 void VulkanCompute::cat_gather(VkBuffer input, VkDeviceSize input_range,

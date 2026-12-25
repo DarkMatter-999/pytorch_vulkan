@@ -105,7 +105,7 @@ def test_unary_out_variant_is_supported(vulkan_backend, operation):
 
 @pytest.mark.parametrize(
     ("operation", "method"),
-    [(torch.neg, "neg_"), (torch.abs, "abs_"), (torch.relu, "relu_")],
+    [(torch.neg, "neg_"), (torch.abs, "abs_")],
 )
 def test_unary_inplace_variant_is_rejected(vulkan_backend, operation, method):
     tensor = torch.tensor([1.0, -2.0], dtype=torch.float32, device=vulkan_backend)
@@ -113,6 +113,25 @@ def test_unary_inplace_variant_is_rejected(vulkan_backend, operation, method):
 
     _assert_unary_rejected(lambda: getattr(tensor, method)(), "in-place")
     torch.testing.assert_close(tensor.cpu(), before)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.int64])
+def test_relu_inplace_matches_cpu(vulkan_backend, dtype):
+    cpu = torch.tensor([1, -2, 0, 5], dtype=dtype)
+    tensor = cpu.to(vulkan_backend)
+    assert tensor.relu_() is tensor
+    torch.testing.assert_close(tensor.cpu(), cpu.relu_(), rtol=0, atol=0)
+
+
+def test_relu_inplace_gradient_matches_cpu(vulkan_backend):
+    values = torch.tensor([1.0, -2.0, 3.0])
+    gradients = []
+    for device in ("cpu", vulkan_backend):
+        leaf = values.clone().to(device).requires_grad_()
+        leaf.mul(2).relu_().sum().backward()
+        pytorch_vulkan._C.synchronize()
+        gradients.append(leaf.grad.cpu())
+    torch.testing.assert_close(*gradients)
 
 
 @pytest.mark.parametrize("operation", UNARY_OPERATIONS)

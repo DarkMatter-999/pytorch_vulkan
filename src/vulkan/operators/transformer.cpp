@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "transformer.h"
 
 #include "nll_loss.h"
@@ -114,6 +115,8 @@ void write_out(at::Tensor &out, const at::Tensor &result) {
 }
 
 at::Tensor index_select(const at::Tensor &self, int64_t dim, const at::Tensor &index) {
+    if (self.scalar_type() != at::kFloat)
+        return integer::index_select(self, dim, index);
     check(self, at::kFloat, "index_select input");
     TORCH_CHECK(index.device() == kVulkan && index.scalar_type() == at::kLong,
                 "Vulkan index_select requires an int64 vk:0 index");
@@ -283,6 +286,10 @@ at::Tensor &arange_into(const at::Scalar &start, const at::Scalar &end,
     TORCH_CHECK(length <= std::numeric_limits<int32_t>::max(),
                 "Vulkan arange length exceeds the supported range");
     const auto size = static_cast<int64_t>(length);
+    if (out.scalar_type() == at::kInt) {
+        const at::Tensor wide = at::arange(start, end, step, out.options().dtype(at::kLong));
+        return integer::write_out(integer::convert(wide, at::kInt), out);
+    }
     const bool is_long = out.scalar_type() == at::kLong;
     TORCH_CHECK(out.device() == kVulkan && (is_long || out.scalar_type() == at::kFloat),
                 "Vulkan arange supports int64 and float32 outputs");

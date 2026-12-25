@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "transformer.h"
 #include "out.h"
 
@@ -270,6 +271,8 @@ at::Tensor &dispatch_unary_out(const at::Tensor &input, at::Tensor &out,
 at::Tensor &dispatch_tensor_tensor_out(const at::Tensor &lhs, const at::Tensor &rhs,
                                        const at::Scalar &alpha, at::Tensor &out,
                                        PointwiseOperation operation, const char *name) {
+    if (integer::handles(lhs, rhs))
+        return integer::write_out(integer::pointwise(operation, lhs, rhs, alpha), out);
     const bool lhs_wrapped_number = lhs.device().is_cpu() && lhs.dim() == 0 &&
                                     lhs.unsafeGetTensorImpl()->is_wrapped_number();
     const bool rhs_wrapped_number = rhs.device().is_cpu() && rhs.dim() == 0 &&
@@ -346,6 +349,9 @@ at::Tensor &dispatch_tensor_scalar_out(const at::Tensor &tensor,
                                        const at::Scalar &alpha, at::Tensor &out,
                                        PointwiseOperation operation, const char *name,
                                        bool scalar_left) {
+    if (integer::is_integer(tensor.scalar_type()))
+        return integer::write_out(
+            integer::pointwise(operation, tensor, scalar, alpha, scalar_left), out);
     const auto tensor_layout = validate_input(tensor, operation, name);
     pytorch_vulkan::validate_scalar_dtype(tensor.scalar_type(), operation, name);
     TORCH_CHECK(alpha.toDouble() == 1.0, "Vulkan ", name, " supports only alpha == 1");
@@ -399,6 +405,8 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
                                          PointwiseOperation operation,
                                          const char *name,
                                          bool allow_broadcast) {
+    if (integer::handles(self, other))
+        return integer::assign(self, integer::pointwise(operation, self, other, alpha));
     const auto self_layout = validate_alias_input(self, name);
     const bool wrapped_scalar = other.device().is_cpu() && other.dim() == 0 &&
                                 other.unsafeGetTensorImpl()->is_wrapped_number();
@@ -482,6 +490,9 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
 at::Tensor &dispatch_tensor_scalar_alias(at::Tensor &self, const at::Scalar &scalar,
                                          PointwiseOperation operation,
                                          const char *name) {
+    if (integer::is_integer(self.scalar_type()))
+        return integer::assign(
+            self, integer::pointwise(operation, self, scalar, at::Scalar(1), false));
     const auto layout = validate_alias_input(self, name);
     const float value = scalar_to_float(scalar, name);
     if (layout.numel == 0) {
@@ -499,6 +510,8 @@ at::Tensor &dispatch_tensor_scalar_alias(at::Tensor &self, const at::Scalar &sca
 
 at::Tensor &dispatch_fill_impl(at::Tensor &self, const at::Scalar &value,
                                const char *name) {
+    if (integer::is_integer(self.scalar_type()))
+        return self.copy_(integer::full(self, value));
     if (self.scalar_type() == at::kBool)
         return fill_bool(self, value.toBool());
     const auto layout = validate_alias_input(self, name);

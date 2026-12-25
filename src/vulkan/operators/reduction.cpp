@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "reduction.h"
 #include "reduction_support.h"
 #include "capability.h"
@@ -436,6 +437,10 @@ at::Tensor global_min(const at::Tensor &input) {
 }
 at::Tensor sum_tensor(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims,
                       bool keepdim, c10::optional<at::ScalarType> dtype) {
+    if (integer::is_integer(input.scalar_type()) || input.scalar_type() == at::kBool) {
+        const at::Tensor total = integer::sum(input, dims, keepdim);
+        return !dtype || *dtype == at::kLong ? total : integer::convert(total, *dtype);
+    }
     TORCH_CHECK(!dtype || *dtype == at::kFloat,
                 "Vulkan sum supports only float32 output");
     if (input.dim() == 0) {
@@ -710,6 +715,8 @@ at::Tensor &log_softmax_out(const at::Tensor &input, int64_t dim, bool half_to_f
 at::Tensor &sum_out(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims,
                     bool keepdim, c10::optional<at::ScalarType> dtype,
                     at::Tensor &out) {
+    if (integer::is_integer(input.scalar_type()) || input.scalar_type() == at::kBool)
+        return integer::write_out(sum_tensor(input, dims, keepdim, dtype), out);
     TORCH_CHECK(out.device() == input.device() && out.scalar_type() == at::kFloat &&
                     out.is_contiguous(),
                 "Vulkan sum out requires contiguous float32 Vulkan output");
@@ -734,7 +741,9 @@ at::Tensor autograd_mean(const at::Tensor &input, c10::OptionalArrayRef<int64_t>
     return ReductionAutograd<true>::apply(input, dims, keepdim, dtype);
 }
 at::Tensor sum_default(const at::Tensor &input, c10::optional<at::ScalarType> dtype) {
-    if (input.scalar_type() == at::kBool)
+    if (integer::is_integer(input.scalar_type()))
+        return sum_tensor(input, c10::nullopt, false, dtype);
+    if (input.scalar_type() == at::kBool && (!dtype || *dtype == at::kLong))
         return reduction_bool_sum(input, dtype);
     return sum_tensor(input, c10::nullopt, false, dtype);
 }

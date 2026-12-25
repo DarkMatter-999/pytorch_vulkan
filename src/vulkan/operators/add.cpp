@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "normalization.h"
 #include <ATen/ExpandUtils.h>
 #include "autograd.h"
@@ -14,6 +15,7 @@
 #include <ATen/ExpandUtils.h>
 #include <c10/core/DeviceType.h>
 #include <c10/util/Exception.h>
+#include <ATen/ops/div.h>
 #include <torch/library.h>
 
 #include <algorithm>
@@ -182,6 +184,8 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
                                      const at::Scalar &alpha,
                                      PointwiseOperation operation,
                                      const char *operation_name) {
+    if (integer::handles(lhs, rhs))
+        return integer::pointwise(operation, lhs, rhs, alpha);
     const bool lhs_wrapped_number = lhs.device().is_cpu() && lhs.dim() == 0 &&
                                     lhs.unsafeGetTensorImpl()->is_wrapped_number();
     const bool rhs_wrapped_number = rhs.device().is_cpu() && rhs.dim() == 0 &&
@@ -288,6 +292,8 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
 
 at::Tensor add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
                       const at::Scalar &alpha) {
+    if (integer::handles(lhs, rhs))
+        return integer::pointwise(PointwiseOperation::Add, lhs, rhs, alpha);
     // Stock attention adds (L, L) and (N, 1, 1, L) masks, so out-of-place add
     // broadcasts by expanding the Vulkan operands to the common shape.
     if (is_vulkan_device(lhs.device()) && is_vulkan_device(rhs.device()) &&
@@ -315,12 +321,16 @@ at::Tensor div_tensor(const at::Tensor &lhs, const at::Tensor &rhs) {
 at::Tensor pointwise_tensor_scalar(const at::Tensor &tensor, const at::Scalar &scalar,
                                    PointwiseOperation operation, bool scalar_left,
                                    const char *operation_name) {
+    if (integer::is_integer(tensor.scalar_type()))
+        return integer::pointwise(operation, tensor, scalar, at::Scalar(1), scalar_left);
     return dispatch_tensor_scalar(tensor, scalar_to_float(scalar, operation_name),
                                   operation, scalar_left, operation_name);
 }
 
 at::Tensor add_scalar(const at::Tensor &tensor, const at::Scalar &scalar,
                       const at::Scalar &alpha) {
+    if (integer::is_integer(tensor.scalar_type()))
+        return integer::pointwise(PointwiseOperation::Add, tensor, scalar, alpha, false);
     const float alpha_value = scalar_to_float(alpha, "add");
     const float scalar_value = scalar_to_float(scalar, "add");
     return dispatch_tensor_scalar(tensor, scalar_value, PointwiseOperation::Add,
@@ -331,6 +341,10 @@ at::Tensor &add_out(const at::Tensor &lhs, const at::Tensor &rhs,
                     const at::Scalar &alpha, at::Tensor &out) {
     return pytorch_vulkan::dispatch_tensor_tensor_out(
         lhs, rhs, alpha, out, pytorch_vulkan::PointwiseOperation::Add, "add");
+}
+
+at::Tensor &div_out(const at::Tensor &lhs, const at::Tensor &rhs, at::Tensor &out) {
+    return pytorch_vulkan::integer::write_out(at::div(lhs, rhs), out);
 }
 
 at::Tensor &add_scalar_out(const at::Tensor &tensor, const at::Scalar &scalar,
@@ -378,6 +392,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("add.Tensor", &pytorch_vulkan::add_tensor);
     m.impl("add.Scalar", &pytorch_vulkan::add_scalar);
     m.impl("add.out", &pytorch_vulkan::add_out);
+    m.impl("div.out", &pytorch_vulkan::div_out);
     m.impl("add.Scalar_out", &pytorch_vulkan::add_scalar_out);
     m.impl("add_.Tensor", &pytorch_vulkan::add_inplace_tensor);
     m.impl("add_.Scalar", &pytorch_vulkan::add_inplace_scalar);

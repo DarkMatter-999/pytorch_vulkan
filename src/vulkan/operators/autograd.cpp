@@ -102,7 +102,7 @@ bool is_matrix_stack(at::TensorList tensors, int64_t dim) {
     if (tensors.empty() || (dim != 0 && dim != 1))
         return true; // stack_raw reports these
     for (const auto &tensor : tensors)
-        if (tensor.dim() != 2 || !tensor.is_contiguous())
+        if (tensor.scalar_type() != at::kFloat || tensor.dim() != 2 || !tensor.is_contiguous())
             return false;
     return true;
 }

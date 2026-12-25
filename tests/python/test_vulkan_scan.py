@@ -109,12 +109,6 @@ def test_nontrivial_cumprod_backward_matches_cpu(values, graph):
     expected = torch.autograd.grad(cpu.cumprod(0), cpu, seed_cpu, create_graph=graph)[0]
     vk = cpu.detach().to('vk:0').requires_grad_()
     seed = seed_cpu.detach().to('vk:0').requires_grad_()
-    if not graph and 0. in values:
-        # Stock cumprod_backward locates the first zero with int64 indices,
-        # which are not supported yet. A recorded contract, not a detached success.
-        with pytest.raises(RuntimeError, match='dtype int64 is limited'):
-            torch.autograd.grad(vk.cumprod(0), vk, seed, create_graph=graph)
-        return
     actual = torch.autograd.grad(vk.cumprod(0), vk, seed, create_graph=graph)[0]
     assert actual.requires_grad == expected.requires_grad
     torch.testing.assert_close(read(actual), expected)

@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "transformer.h"
 #include <ATen/native/Resize.h>
 #include "unary.h"
@@ -15,6 +16,7 @@
 #include "vulkan_platform.h"
 
 #include <ATen/ops/abs.h>
+#include <ATen/ops/clamp_min.h>
 #include <ATen/ops/neg.h>
 #include <ATen/ops/relu.h>
 #include <c10/core/DeviceType.h>
@@ -117,10 +119,14 @@ at::Tensor dispatch_unary(const at::Tensor &input,
 namespace pytorch_vulkan {
 
 at::Tensor neg_tensor(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::unary(integer::Op::Neg, input);
     return dispatch_unary(input, PointwiseOperation::Neg, "neg");
 }
 
 at::Tensor abs_tensor(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::unary(integer::Op::Abs, input);
     return dispatch_unary(input, PointwiseOperation::Abs, "abs");
 }
 
@@ -234,11 +240,15 @@ at::Tensor &gelu_backward_out(const at::Tensor &grad_output, const at::Tensor &i
 }
 
 at::Tensor &neg_out(const at::Tensor &input, at::Tensor &out) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::write_out(integer::unary(integer::Op::Neg, input), out);
     return pytorch_vulkan::dispatch_unary_out(input, out, PointwiseOperation::Neg,
                                               "neg");
 }
 
 at::Tensor &abs_out(const at::Tensor &input, at::Tensor &out) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::write_out(integer::unary(integer::Op::Abs, input), out);
     return pytorch_vulkan::dispatch_unary_out(input, out, PointwiseOperation::Abs,
                                               "abs");
 }
@@ -290,9 +300,8 @@ at::Tensor &reject_abs_inplace(at::Tensor &self) {
     return self;
 }
 
-at::Tensor &reject_relu_inplace(at::Tensor &self) {
-    TORCH_CHECK(false, "Vulkan relu in-place variants are unsupported");
-    return self;
+at::Tensor &relu_inplace(at::Tensor &self) {
+    return at::clamp_min_(self, 0);
 }
 
 at::Tensor &reject_ceil_inplace(at::Tensor &self) {
@@ -339,7 +348,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("gelu.out", &pytorch_vulkan::gelu_out);
     m.impl("neg_", &pytorch_vulkan::reject_neg_inplace);
     m.impl("abs_", &pytorch_vulkan::reject_abs_inplace);
-    m.impl("relu_", &pytorch_vulkan::reject_relu_inplace);
+    m.impl("relu_", &pytorch_vulkan::relu_inplace);
     m.impl("ceil_", &pytorch_vulkan::reject_ceil_inplace);
     m.impl("sigmoid_", &pytorch_vulkan::reject_sigmoid_inplace);
     m.impl("tanh_", &pytorch_vulkan::reject_tanh_inplace);

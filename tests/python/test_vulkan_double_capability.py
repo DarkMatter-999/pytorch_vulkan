@@ -98,8 +98,10 @@ def test_vulkan_f32_to_cpu_double_is_not_silently_returned_as_f32(vulkan_backend
 
 def test_cpu_f32_to_vulkan_bool_is_not_silently_returned_as_f32(vulkan_backend):
     source = torch.tensor([1.0, 0.0], dtype=torch.float32)
-    with pytest.raises(RuntimeError, match=re.escape(REQUESTED_DTYPE_ERROR)):
-        source.to(device=vulkan_backend, dtype=torch.bool)
+    converted = source.to(device=vulkan_backend, dtype=torch.bool)
+    pytorch_vulkan._C.synchronize()
+    assert converted.dtype == torch.bool
+    assert torch.equal(converted.cpu(), source.to(torch.bool))
 
 
 def test_same_dtype_f32_cpu_vulkan_transfers_preserve_dtype(vulkan_backend):

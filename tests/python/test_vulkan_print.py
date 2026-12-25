@@ -155,7 +155,8 @@ def test_masked_select_rejects_broadcasting_and_unsupported_metadata(vulkan_back
     values = torch.arange(4, dtype=torch.float32).to(vulkan_backend)
     mask = torch.ones(4, dtype=torch.bool).to(vulkan_backend)
 
-    with pytest.raises(RuntimeError, match="equal shapes"):
+    # Shapes that do not broadcast are an error, as on the CPU.
+    with pytest.raises(RuntimeError, match="must match"):
         torch.masked_select(values.view(2, 2), mask)
 
 

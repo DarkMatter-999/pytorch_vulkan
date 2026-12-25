@@ -1,3 +1,4 @@
+#include "vulkan/operators/integer.h"
 #include "vulkan_transfer.h"
 
 #include "vulkan_allocator.h"
@@ -471,13 +472,10 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
 
     const bool cpu_to_vulkan = source.device().is_cpu();
     const bool vulkan_to_vulkan = !destination.device().is_cpu() && !cpu_to_vulkan;
+    // Uploaded labels keep their mark through copies.
     const bool label_copy = vulkan_to_vulkan && source.scalar_type() == at::kLong &&
                             destination.scalar_type() == at::kLong &&
-                            source.dim() != 0; // scalar counters are not labels
-    if (label_copy) {
-        TORCH_CHECK(is_validated_label_allocation(source.storage().data_ptr()),
-                    "Vulkan int64 copy has no validated label provenance");
-    }
+                            is_validated_label_allocation(source.storage().data_ptr());
     const auto mark_label_copy = [&] {
         if (label_copy)
             mark_validated_label_allocation(destination.storage().data_ptr());
@@ -527,6 +525,7 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
                             (source.scalar_type() == at::kFloat ||
                              source.scalar_type() == at::kBool ||
                              source.scalar_type() == at::kByte ||
+                             source.scalar_type() == at::kInt ||
                              source.scalar_type() == at::kLong);
     const bool bulk_contiguous = bulk_dtype &&
                                  source.is_contiguous() && destination.is_contiguous();
@@ -662,6 +661,20 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
 
 at::Tensor &copy_tensor(at::Tensor &destination, const at::Tensor &source,
                         bool non_blocking) {
+    // Copies between float32, bool and integer dtypes convert on the source's
+    // device first.
+    const auto convertible = [](at::ScalarType type) {
+        return type == at::kFloat || type == at::kBool || integer::is_integer(type);
+    };
+    if (destination.scalar_type() != source.scalar_type() && !non_blocking &&
+        convertible(destination.scalar_type()) && convertible(source.scalar_type())) {
+        const at::Tensor converted =
+            source.device().is_cpu() ? source.to(destination.scalar_type())
+            : destination.device().is_cpu()
+                ? source.to(at::kCPU).to(destination.scalar_type())
+                : integer::convert(source, destination.scalar_type());
+        return copy_tensor(destination, converted, non_blocking);
+    }
     // F32 pairs that can be classified async (non_blocking host transfers, or any
     // Vulkan-to-Vulkan copy) go through async_copy_tensor. Plain blocking host
     // copies and every non-F32 pair keep the unchanged blocking implementation, so

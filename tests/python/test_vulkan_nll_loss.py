@@ -541,11 +541,11 @@ def test_uint8_targets_are_a_documented_vulkan_limitation(vulkan_backend):
     _rejects(".", lambda: aten.nll_loss_forward(lp_vk, target, None, 1, -100))
 
 
-@pytest.mark.parametrize("dtype", [torch.int32, torch.int16, torch.int8])
+@pytest.mark.parametrize("dtype", [torch.int16, torch.int8])
 def test_other_integer_target_dtypes_cannot_be_uploaded(vulkan_backend, dtype):
     # Same documented limitation as uint8: only int64 labels exist on vk:0.
     target = torch.tensor([0, 1, 1, 0]).to(dtype)
-    _rejects("supports only float32, bool, and traced int64", lambda: target.to(vulkan_backend))
+    _rejects("supports only float32, bool, int32 and int64", lambda: target.to(vulkan_backend))
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bool])
@@ -677,3 +677,11 @@ def test_log_softmax_widened_shapes_match_cpu(vulkan_backend, shape, dim):
     _sync()
     torch.testing.assert_close(out.detach().cpu(), cpu.detach(), rtol=1e-5, atol=1e-5)
     torch.testing.assert_close(leaf.grad.cpu(), cpu_leaf.grad, rtol=1e-5, atol=1e-5)
+
+
+def test_int32_labels_are_rejected_like_cpu(vulkan_backend):
+    logits = torch.tensor([[1.0, 2.0]])
+    target = torch.tensor([1], dtype=torch.int32)
+    for device in ("cpu", vulkan_backend):
+        with pytest.raises(RuntimeError):
+            F.nll_loss(logits.to(device), target.to(device))
