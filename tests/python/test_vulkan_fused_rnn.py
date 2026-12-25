@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import torch
 import pytorch_vulkan
+from loaded_build import loaded_build_dir
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -544,7 +545,7 @@ def test_rnn_sequence_rejects_new_submission_after_device_loss(vulkan_backend):
     environment = os.environ.copy()
     environment.pop("VK_INSTANCE_LAYERS", None)
     environment["PYTHONPATH"] = os.pathsep.join(
-        [str(ROOT / "build"), environment.get("PYTHONPATH", "")]
+        [loaded_build_dir(), environment.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     result = subprocess.run(
         [sys.executable, "-c", script],

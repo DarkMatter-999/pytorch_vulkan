@@ -14,7 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "build"), str(ROOT)]
+# build/ is only a fallback: a caller's PYTHONPATH picks the backend build.
+sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT / "build"))
 
 import torch
 
