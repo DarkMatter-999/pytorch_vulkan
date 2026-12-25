@@ -2,6 +2,7 @@
 // the plain math functions come from PyTorch's generated formulas.
 #include "binary.h"
 #include "integer.h"
+#include "random.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -31,7 +32,8 @@ enum class Op : uint32_t {
 // One dispatch over contiguous operands of one shape; `second` is the input
 // again for unary operations.
 at::Tensor run(const at::Tensor &input, const at::Tensor &second, uint32_t op,
-               double a = 0.0, double b = 0.0, double c = 0.0) {
+               double a = 0.0, double b = 0.0, double c = 0.0,
+               const pytorch_vulkan::random::Stream *stream = nullptr) {
     TORCH_CHECK(input.numel() <= std::numeric_limits<uint32_t>::max(),
                 "Vulkan elementwise element count exceeds the supported range");
     return pytorch_vulkan::with_vulkan_operation(
@@ -51,6 +53,12 @@ at::Tensor run(const at::Tensor &input, const at::Tensor &second, uint32_t op,
             params.a = static_cast<float>(a);
             params.b = static_cast<float>(b);
             params.c = static_cast<float>(c);
+            if (stream) {
+                params.seed_low = static_cast<uint32_t>(stream->seed);
+                params.seed_high = static_cast<uint32_t>(stream->seed >> 32);
+                params.call_low = static_cast<uint32_t>(stream->call);
+                params.call_high = static_cast<uint32_t>(stream->call >> 32);
+            }
             const auto source_layout =
                 pytorch_vulkan::inspect_vulkan_tensor_layout(source, "elementwise");
             const auto other_layout =
@@ -345,6 +353,20 @@ at::Tensor float_binary(FloatBinary operation, const at::Tensor &self,
     const at::Tensor left = prepare(self), right = prepare(other);
     return run(left, right, static_cast<uint32_t>(operation));
 }
+
+namespace random {
+
+at::Tensor generate(Fill fill, const at::Tensor &like, double a, double b,
+                    const Stream &stream) {
+    // Only BernoulliFrom reads the input; the others take its shape.
+    const at::Tensor source =
+        fill == Fill::BernoulliFrom ? like
+                                    : at::empty(like.sizes(), like.options().dtype(at::kFloat));
+    require_float(source);
+    return run(source, source, static_cast<uint32_t>(fill), a, b, 0.0, &stream);
+}
+
+}  // namespace random
 
 }  // namespace pytorch_vulkan
 

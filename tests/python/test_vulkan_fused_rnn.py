@@ -247,6 +247,11 @@ def test_rnn_sequence_rejects_noncontiguous_and_mismatched_dimensions_without_ac
     vulkan_backend,
 ):
     inputs = _rnn_inputs(vulkan_backend)
+    # Built before counting: creating them is real device work.
+    wrong_weight = torch.randn(9, 5, device=vulkan_backend)
+    wrong_bias = torch.randn(6, device=vulkan_backend)
+    wrong_recurrent = torch.randn(6, 6, device=vulkan_backend)
+    pytorch_vulkan._C.synchronize()
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
             inputs[0].transpose(1, 2), inputs[1], inputs[2], inputs[3]
@@ -254,17 +259,17 @@ def test_rnn_sequence_rejects_noncontiguous_and_mismatched_dimensions_without_ac
     )
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
-            inputs[0], torch.randn(9, 5, device=vulkan_backend), inputs[2], inputs[3]
+            inputs[0], wrong_weight, inputs[2], inputs[3]
         )
     )
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
-            inputs[0], inputs[1], inputs[2], torch.randn(6, device=vulkan_backend)
+            inputs[0], inputs[1], inputs[2], wrong_bias
         )
     )
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
-            inputs[0], inputs[1], torch.randn(6, 6, device=vulkan_backend), inputs[3]
+            inputs[0], inputs[1], wrong_recurrent, inputs[3]
         )
     )
 

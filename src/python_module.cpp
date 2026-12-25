@@ -1,4 +1,5 @@
 #include "vulkan_python_lifecycle.h" // Python feature macros must precede system headers.
+#include "vulkan/operators/random.h"
 #include "vulkan/descriptor_arena.h"
 #include "vulkan/pipeline_cache.h"
 #include "vulkan/shader_registry.h"
@@ -162,6 +163,14 @@ PYBIND11_MODULE(_C, python_module) {
                [] { python_platform()->compute().begin_training_step(); });
     module.def("execution_mode", [] {
         return python_platform()->async_execution_enabled() ? "async" : "sync";
+    });
+    module.def("manual_seed", &pytorch_vulkan::random::manual_seed);
+    module.def("get_rng_state", [] {
+        const auto state = pytorch_vulkan::random::state();
+        return std::make_pair(state.seed, state.call);
+    });
+    module.def("set_rng_state", [](uint64_t seed, uint64_t call) {
+        pytorch_vulkan::random::set_state({seed, call});
     });
     module.def("synchronize", [] {
         python_platform()->synchronize_execution();

@@ -2,6 +2,7 @@ import contextlib
 import os
 
 import torch
+import torch.utils.checkpoint
 import inspect
 
 from . import _C
@@ -55,17 +56,44 @@ class _VulkanDeviceModule:
         # to inherited_fork_state() so the two cannot disagree.
         return os.getpid() != _INITIAL_PID
 
-    # manual_seed_all is deliberately NOT implemented. Seeding a device RNG is
-    # meaningless here: the Vulkan backend has no device random ops
-    # (src/random_ops.cpp is not in the build, and torch.randn(device="vk:0")
-    # is unsupported). PyTorch's warning that seeding "does not take effect" is
-    # therefore accurate and is left in place rather than silenced by a stub
-    # that would appear to work while doing nothing. Adding it properly requires
-    # a device RNG, which is out of scope.
+    # No autocast dtype exists yet. checkpoint() enters a disabled autocast
+    # region for its device, which needs this answer; PyTorch warns once.
+    @staticmethod
+    def get_amp_supported_dtype():
+        return []
+
+    # torch.manual_seed reaches the device generator through this.
+    @staticmethod
+    def manual_seed_all(seed):
+        _C.manual_seed(seed & 0xFFFFFFFFFFFFFFFF)
+
+    manual_seed = manual_seed_all
+
+    # torch.utils.checkpoint saves and replays the generator of an
+    # "initialized" device, so that dropout repeats its mask.
+    _initialized = True
+
+    @staticmethod
+    def get_rng_state(device="vk"):
+        seed, call = _C.get_rng_state()
+        return torch.frombuffer(
+            bytearray(seed.to_bytes(8, "little") + call.to_bytes(8, "little")),
+            dtype=torch.uint8)
+
+    @staticmethod
+    def set_rng_state(state, device="vk"):
+        data = bytes(state.tolist())
+        _C.set_rng_state(int.from_bytes(data[:8], "little"),
+                         int.from_bytes(data[8:], "little"))
 
 
 torch.utils.rename_privateuse1_backend("vk")
 torch._register_device_module("vk", _VulkanDeviceModule)
+
+# checkpoint() restores generator states, which are CPU tensors, to its default
+# device type. That is "cuda" unless a machine without CUDA says otherwise.
+if not torch.cuda.is_available():
+    torch.utils.checkpoint.DefaultDeviceType.set_device_type("vk")
 
 
 def _materialize_optimizer_parameters(parameters):

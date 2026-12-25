@@ -72,6 +72,10 @@ struct ElementwiseParams {
     float b;
     float c;
     uint32_t second_offset;
+    uint32_t seed_low;
+    uint32_t seed_high;
+    uint32_t call_low;
+    uint32_t call_high;
 };
 
 /// Push constants of select.comp.
