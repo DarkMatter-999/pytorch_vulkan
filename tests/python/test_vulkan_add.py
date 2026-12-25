@@ -500,10 +500,24 @@ def test_zero_dim_tensor_add_operands_are_supported(vulkan_backend):
     torch.testing.assert_close(result.cpu(), torch.tensor(5.0))
 
 
-def test_broadcasting_add_is_rejected(vulkan_backend):
-    lhs = torch.empty((2, 1), dtype=torch.float32, device=vulkan_backend)
-    rhs = torch.empty((2, 3), dtype=torch.float32, device=vulkan_backend)
-    _assert_add_rejected(lambda: torch.add(lhs, rhs), "broadcast")
+@pytest.mark.parametrize(
+    "lhs_shape,rhs_shape",
+    [((2, 1), (2, 3)), ((2, 3), (3,)), ((4, 4), (2, 1, 1, 4)), ((0, 1), (1, 3))],
+)
+def test_broadcasting_add_matches_cpu_with_gradients(vulkan_backend, lhs_shape, rhs_shape):
+    generator = torch.Generator().manual_seed(0)
+    values = [torch.randn(shape, generator=generator) for shape in (lhs_shape, rhs_shape)]
+    outputs, grads = [], []
+    for device in ("cpu", vulkan_backend):
+        leaves = [v.to(device).detach().requires_grad_(True) for v in values]
+        out = torch.add(*leaves, alpha=0.5)
+        out.backward(torch.ones_like(out))
+        pytorch_vulkan._C.synchronize()
+        outputs.append(out.detach().cpu())
+        grads.append([leaf.grad.cpu() for leaf in leaves])
+    torch.testing.assert_close(outputs[1], outputs[0])
+    for got, expected in zip(grads[1], grads[0]):
+        torch.testing.assert_close(got, expected)
 
 
 def test_shape_mismatch_add_is_rejected(vulkan_backend):
@@ -966,7 +980,7 @@ def test_scalar_mixed_cpu_vulkan_tensor_is_rejected(vulkan_backend, operation):
     _assert_zero_work()
 
 
-@pytest.mark.parametrize("operation", [torch.add, torch.sub])
+@pytest.mark.parametrize("operation", [torch.sub])  # add broadcasts; see above
 def test_scalar_tensor_broadcasting_is_rejected(vulkan_backend, operation):
     lhs = torch.empty((2, 1), dtype=torch.float32, device=vulkan_backend)
     rhs = torch.empty((2, 3), dtype=torch.float32, device=vulkan_backend)

@@ -169,12 +169,13 @@ def test_non_contiguous_stock_reshape_copy_records_one_vulkan_copy_operation(vul
     completions = pytorch_vulkan._C.transfer_completion_count()
     waits = pytorch_vulkan._C.transfer_wait_count()
     copy_commands = pytorch_vulkan._C.copy_command_count()
+    compute_submissions = pytorch_vulkan._C.compute_submitted_count()
 
     torch.testing.assert_close(result.cpu(), source.cpu().transpose(0, 1).reshape(-1))
     assert operations == 1
-    # PyTorch's stock clone(contiguous)+_unsafe_view route reaches copy_ once;
-    # the current unbatched strided leaf submits one command per element.
-    assert submissions == 32
+    # PyTorch's stock clone(contiguous)+_unsafe_view route reaches copy_ once, and
+    # the strided leaf is one batched submission, not one per element.
+    assert submissions + compute_submissions == 1
     assert completions == submissions
     assert waits >= submissions
     assert copy_commands == submissions

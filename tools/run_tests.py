@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Run the Python suite fast: CPU-only files in parallel, GPU files one at a time.
+"""Run the Python tests: backend tests by default, tooling tests with --all.
 
-Every test file runs exactly once. A file is CPU-only when its name says it
-checks tooling or evidence and it is not listed in USES_GPU; anything else,
-including every new file, runs in the single GPU process.
+Tooling and evidence files are recognised by name; anything else, including
+every new file, is a backend test. Backend and other GPU files always run in one
+process. With --all, the CPU-only tooling files run alongside in parallel.
 
-    PYTHONPATH=.:build .venv/bin/python tools/run_tests.py [pytest options]
+    PYTHONPATH=.:build .venv/bin/python tools/run_tests.py [--all] [pytest options]
+
+Run --all after changing tools/ or evidence files, and before a release.
 """
 import os
 import pathlib
@@ -15,7 +17,7 @@ import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-CPU_ONLY = re.compile(
+TOOLING = re.compile(
     r"evidence|bootstrap|epoch|qualification|capability_|publication|coverage|"
     r"supervisor|harness|toolchain|shader|mnist|wrapper_tooling|composed_generation|"
     r"ctest_import")
@@ -29,9 +31,12 @@ USES_GPU = {
 
 
 def main(options):
+    everything = "--all" in options
+    options = [option for option in options if option != "--all"]
     files = sorted((ROOT / "tests/python").glob("test_*.py"))
-    cpu = [f for f in files if CPU_ONLY.search(f.name) and f.name not in USES_GPU]
-    gpu = [f for f in files if f not in cpu]
+    tooling = [f for f in files if TOOLING.search(f.name)]
+    cpu = [f for f in tooling if f.name not in USES_GPU] if everything else []
+    gpu = [f for f in files if f not in cpu and (everything or f not in tooling)]
     base = [sys.executable, str(ROOT / "tools/vulkan_wrapper_pytest.py"), "-q",
             "-p", "no:cacheprovider", *options]
     logs = ROOT / "tmp"
@@ -39,6 +44,8 @@ def main(options):
     started = time.monotonic()
     running = {}
     for name, extra, group in (("cpu", ["-n", WORKERS], cpu), ("gpu", [], gpu)):
+        if not group:
+            continue
         log = open(logs / f"run_tests_{name}.log", "w")
         running[name] = (subprocess.Popen(
             [*base, *extra, f"--basetemp={logs / ('pt-' + name)}", *map(str, group)],

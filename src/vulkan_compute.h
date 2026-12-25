@@ -49,6 +49,20 @@ struct VulkanInterpolation2dGeometry {
     bool align_corners;
 };
 
+// Push constants of transformer.comp.
+struct TransformerParams {
+    uint32_t operation = 0;
+    uint32_t count = 0;
+    uint32_t a_offset = 0;
+    uint32_t b_offset = 0;
+    uint32_t out_offset = 0;
+    uint32_t dim0 = 0;
+    uint32_t dim1 = 0;
+    uint32_t dim2 = 0;
+    int32_t start = 0;
+    int32_t step = 0;
+};
+
 class VulkanCompute final {
   public:
     explicit VulkanCompute(const VulkanPlatform &platform);
@@ -275,6 +289,12 @@ class VulkanCompute final {
                               uint32_t input_count, uint32_t output_count,
                               uint32_t invocation_count, const void *params,
                               uint32_t params_size, bool nll_loss) const;
+    // Two inputs (bindings 0, 1) and two outputs (bindings 2, 3).
+    void transformer(const VulkanBuffer *const *inputs,
+                     const VulkanTensorLayout *const *input_layouts,
+                     const VulkanBuffer *const *outputs,
+                     const VulkanTensorLayout *const *output_layouts,
+                     const TransformerParams &params) const;
     void f32_to_double(VkBuffer input, VkBuffer output, VkDeviceSize input_bytes,
                        VkDeviceSize output_bytes, uint32_t element_count) const;
     void formatter_double(VkBuffer input, VkBuffer rhs, VkBuffer output,
@@ -454,9 +474,13 @@ class VulkanCompute final {
     VkShaderModule normalization_shader_ = VK_NULL_HANDLE;
     VkPipeline normalization_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout nll_loss_descriptor_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout transformer_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout transformer_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule nll_loss_shader_ = VK_NULL_HANDLE;
+    VkShaderModule transformer_shader_ = VK_NULL_HANDLE;
     VkPipeline nll_loss_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline transformer_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout masked_count_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout masked_count_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule masked_count_shader_ = VK_NULL_HANDLE;

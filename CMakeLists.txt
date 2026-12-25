@@ -83,6 +83,8 @@ if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
                      src/vulkan/shaders/generated/interpolation_spv.sha256
                      src/vulkan/shaders/generated/nll_loss_spv.h
                      src/vulkan/shaders/generated/nll_loss_spv.sha256
+                     src/vulkan/shaders/generated/transformer_spv.h
+                     src/vulkan/shaders/generated/transformer_spv.sha256
                     src/vulkan/shaders/generated/f32_to_double_spv.h
                     src/vulkan/shaders/generated/linear_relu_backward_spv.h
                     src/vulkan/shaders/generated/linear_relu_backward_spv.sha256
@@ -382,6 +384,7 @@ if(BUILD_PYTHON_EXTENSION)
               src/vulkan/operators/scan.cpp src/vulkan/operators/scan.h
               src/vulkan/operators/interpolation.cpp src/vulkan/operators/interpolation.h
               src/vulkan/operators/nll_loss.cpp src/vulkan/operators/nll_loss.h
+              src/vulkan/operators/transformer.cpp src/vulkan/operators/transformer.h
                src/vulkan/operators/comparison.h src/vulkan/operators/optimizer.h
                 src/vulkan/operators/normalization.cpp src/vulkan/operators/normalization.h
                 src/vulkan/operators/f32_to_double.cpp
@@ -527,6 +530,8 @@ if(BUILD_PYTHON_EXTENSION)
                       COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_pooling_spv.py)
            add_test(NAME vulkan_interpolation_shader_integrity
                       COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_interpolation_spv.py)
+           add_test(NAME vulkan_transformer_shader_integrity
+                      COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_transformer_spv.py)
            add_test(NAME vulkan_nll_loss_shader_integrity
                       COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_nll_loss_spv.py)
            add_test(NAME vulkan_formatter_double_shader_integrity

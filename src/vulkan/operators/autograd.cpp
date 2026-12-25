@@ -344,8 +344,7 @@ class GeluAutogradFunction final
     static at::Tensor forward(torch::autograd::AutogradContext *ctx,
                               const at::Tensor &input, c10::string_view approximate) {
         at::AutoDispatchBelowAutograd guard;
-        TORCH_CHECK(approximate == "tanh",
-                    "Vulkan gelu supports only approximate=\"tanh\"");
+        ctx->saved_data["exact"] = approximate == "none";
         return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         ctx->save_for_backward({input});
         return gelu_tensor(input, approximate);
@@ -361,7 +360,8 @@ class GeluAutogradFunction final
             return {at::Tensor(), at::Tensor()};
         return with_vulkan_operation(allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
-        return {gelu_backward_tensor(ctx->get_saved_variables()[0], grads[0], "tanh"),
+        return {gelu_backward_tensor(ctx->get_saved_variables()[0], grads[0],
+                                     ctx->saved_data["exact"].toBool() ? "none" : "tanh"),
                  at::Tensor()};
         });
     }

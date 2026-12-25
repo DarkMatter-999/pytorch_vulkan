@@ -531,10 +531,13 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
         mark_label_copy();
         return destination;
     }
-    if (vulkan_to_vulkan && platform.execution_context().recording()) {
+    if (vulkan_to_vulkan) {
         const auto &source_buffer = allocation_buffer(source.storage().data_ptr());
         auto &destination_buffer = allocation_buffer(destination.storage().data_ptr());
+        // Outside a training scope the strided copy stays a transfer: one batched
+        // submission, and no compute dispatch.
         const bool gather_candidate =
+            platform.execution_context().recording() &&
             source.scalar_type() == at::kFloat && !source.is_contiguous() &&
             destination.is_contiguous() &&
             destination_layout.vulkan_layout.storage_offset == 0 &&
@@ -574,8 +577,17 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
                     source_layout.element_bytes, "source"));
             regions.push_back({source_offset, destination_offset, element_size});
         }
-        record_vulkan_copies(platform, source_buffer.buffer(),
-                             destination_buffer.buffer(), regions);
+        if (platform.execution_context().recording()) {
+            record_vulkan_copies(platform, source_buffer.buffer(),
+                                 destination_buffer.buffer(), regions);
+        } else {
+            std::vector<VulkanBufferCopy> copies;
+            copies.reserve(regions.size());
+            for (const auto &region : regions)
+                copies.push_back({source_buffer.buffer(), destination_buffer.buffer(),
+                                  region.srcOffset, region.dstOffset, region.size});
+            platform.copy_buffers_sync(copies);
+        }
         mark_label_copy();
         return destination;
     }
@@ -597,13 +609,6 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
                 platform.copy_buffer_sync(staging->buffer(), vulkan_buffer.buffer(),
                                           element_size, 0, destination_offset);
             }
-        } else if (vulkan_to_vulkan) {
-            const auto &source_buffer = allocation_buffer(source.storage().data_ptr());
-            auto &destination_buffer =
-                allocation_buffer(destination.storage().data_ptr());
-            platform.copy_buffer_sync(source_buffer.buffer(),
-                                      destination_buffer.buffer(), element_size,
-                                      source_offset, destination_offset);
         } else {
             if (host_visible) {
                 vulkan_buffer.read(cpu_destination + destination_offset, element_size,

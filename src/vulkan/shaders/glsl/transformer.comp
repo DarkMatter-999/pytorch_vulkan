@@ -1,0 +1,121 @@
+#version 450
+// Stage 1 Transformer leaves. Inputs are dense (contiguous) tensors addressed by an
+// element offset, so no stride metadata is needed. Bindings: 0 A, 1 B, 2 out, 3 status.
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer AWords { uint a_words[]; };
+layout(set = 0, binding = 0, std430) readonly buffer ABytes { uint8_t a_bytes[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BWords { uint b_words[]; };
+layout(set = 0, binding = 2, std430) buffer OutWords { uint out_words[]; };
+layout(set = 0, binding = 2, std430) buffer OutBytes { uint8_t out_bytes[]; };
+layout(set = 0, binding = 3, std430) buffer Status { uint status[]; };
+
+layout(push_constant) uniform Params {
+  uint operation;
+  uint count;      // invocations
+  uint a_offset;   // elements of A (bytes for Bool)
+  uint b_offset;
+  uint out_offset;
+  uint dim0;
+  uint dim1;
+  uint dim2;
+  int start;
+  int step;
+} p;
+
+const uint INDEX_SELECT = 0u;
+const uint CHECK_INDICES = 1u;
+const uint EMBEDDING_BACKWARD = 2u;
+const uint GELU = 3u;
+const uint GELU_BACKWARD = 4u;
+const uint TRIL = 5u;
+const uint TRIU = 6u;
+const uint LOGICAL_NOT = 7u;
+const uint FILL_BOOL = 8u;
+const uint ARANGE_LONG = 9u;
+const uint CHECK_ALL = 10u;
+
+float load_a(uint i) { return uintBitsToFloat(a_words[p.a_offset + i]); }
+float load_b(uint i) { return uintBitsToFloat(b_words[p.b_offset + i]); }
+void store(uint i, float v) { out_words[p.out_offset + i] = floatBitsToUint(v); }
+
+// Chebyshev fit of erfc with relative error about 1.2e-7 (Numerical Recipes "erfcc").
+float erfc_approx(float x) {
+  float z = abs(x);
+  float t = 1.0 / (1.0 + 0.5 * z);
+  float poly = -1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 +
+               t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 +
+               t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))));
+  float r = isinf(z) ? 0.0 : t * exp(-z * z + poly);
+  return x >= 0.0 ? r : 2.0 - r;
+}
+
+float normal_cdf(float x) { return 0.5 * erfc_approx(-x * 0.70710678118654752); }
+
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= p.count) return;
+
+  if (p.operation == INDEX_SELECT) {
+    // A: [outer, dim0, dim1]; B: int64 index of dim2 entries; out: [outer, dim2, dim1].
+    uint inner = i % p.dim1;
+    uint rest = i / p.dim1;
+    uint j = rest % p.dim2;
+    uint outer = rest / p.dim2;
+    uint index = b_words[2u * (p.b_offset + j)];
+    out_words[p.out_offset + i] = a_words[p.a_offset + (outer * p.dim0 + index) * p.dim1 + inner];
+  } else if (p.operation == CHECK_INDICES) {
+    // B: int64 index; dim0: number of rows.
+    uint low = b_words[2u * (p.b_offset + i)];
+    uint high = b_words[2u * (p.b_offset + i) + 1u];
+    if (high != 0u || low >= p.dim0) atomicOr(status[0], 1u);
+  } else if (p.operation == CHECK_ALL) {
+    if (uint(a_bytes[p.a_offset + i]) == 0u) atomicOr(status[0], 1u);
+  } else if (p.operation == EMBEDDING_BACKWARD) {
+    // A: grad_output [dim0, count]; B: int64 indices; out: zeroed [rows, count].
+    // One invocation owns a column and walks the indices in order, so repeated
+    // indices accumulate without float atomics.
+    for (uint row = 0u; row < p.dim0; ++row) {
+      uint index = b_words[2u * (p.b_offset + row)];
+      if (p.start >= 0 && index == uint(p.start)) continue;
+      uint target = p.out_offset + index * p.count + i;
+      float sum = uintBitsToFloat(out_words[target]) + load_a(row * p.count + i);
+      out_words[target] = floatBitsToUint(sum);
+    }
+  } else if (p.operation == GELU) {
+    float x = load_a(i);
+    store(i, x * normal_cdf(x));
+  } else if (p.operation == GELU_BACKWARD) {
+    // A: input; B: grad_output.
+    float x = load_a(i);
+    float pdf = exp(-0.5 * x * x) * 0.39894228040143268;
+    store(i, load_b(i) * (normal_cdf(x) + x * pdf));
+  } else if (p.operation == TRIL || p.operation == TRIU) {
+    // dim0 rows, dim1 columns, start diagonal; dim2 != 0 for Bool.
+    int column = int(i % p.dim1);
+    int row = int((i / p.dim1) % p.dim0);
+    bool keep = p.operation == TRIL ? column - row <= p.start : column - row >= p.start;
+    if (p.dim2 != 0u)
+      out_bytes[p.out_offset + i] = keep ? a_bytes[p.a_offset + i] : uint8_t(0);
+    else
+      out_words[p.out_offset + i] = keep ? a_words[p.a_offset + i] : 0u;
+  } else if (p.operation == LOGICAL_NOT) {
+    bool zero = p.dim0 != 0u  // float32 input: +0 and -0 are both false
+        ? (a_words[p.a_offset + i] & 0x7FFFFFFFu) == 0u
+        : uint(a_bytes[p.a_offset + i]) == 0u;
+    out_bytes[p.out_offset + i] = uint8_t(zero ? 1 : 0);
+  } else if (p.operation == FILL_BOOL) {
+    out_bytes[p.out_offset + i] = uint8_t(p.start);
+  } else if (p.operation == ARANGE_LONG) {
+    if (p.dim0 != 0u) {  // float32: start and step are bit patterns
+      store(i, intBitsToFloat(p.start) + float(i) * intBitsToFloat(p.step));
+      return;
+    }
+    int value = p.start + int(i) * p.step;
+    out_words[2u * (p.out_offset + i)] = uint(value);
+    out_words[2u * (p.out_offset + i) + 1u] = value < 0 ? 0xFFFFFFFFu : 0u;
+  }
+}

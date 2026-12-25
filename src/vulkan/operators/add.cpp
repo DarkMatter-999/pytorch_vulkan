@@ -1,3 +1,4 @@
+#include <ATen/ExpandUtils.h>
 #include "autograd.h"
 #include "binary.h"
 #include "capability.h"
@@ -286,6 +287,18 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
 
 at::Tensor add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
                       const at::Scalar &alpha) {
+    // Stock attention adds (L, L) and (N, 1, 1, L) masks, so out-of-place add
+    // broadcasts by expanding the Vulkan operands to the common shape.
+    if (is_vulkan_device(lhs.device()) && is_vulkan_device(rhs.device()) &&
+        lhs.dim() != 0 && rhs.dim() != 0 && !lhs.sizes().equals(rhs.sizes())) {
+        const auto shape = at::infer_size(lhs.sizes(), rhs.sizes());
+        const auto widen = [&](const at::Tensor &tensor) {
+            return tensor.sizes().equals(shape) ? tensor
+                                                : tensor.expand(shape).contiguous();
+        };
+        return pointwise_tensor_operands(widen(lhs), widen(rhs), alpha,
+                                         PointwiseOperation::Add, "add");
+    }
     return pointwise_tensor_operands(lhs, rhs, alpha, PointwiseOperation::Add, "add");
 }
 

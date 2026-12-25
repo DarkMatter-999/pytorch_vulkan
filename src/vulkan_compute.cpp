@@ -17,6 +17,7 @@
 #include "vulkan/shaders/generated/pooling_spv.h"
 #include "vulkan/shaders/generated/interpolation_spv.h"
 #include "vulkan/shaders/generated/nll_loss_spv.h"
+#include "vulkan/shaders/generated/transformer_spv.h"
 #include "vulkan/shaders/generated/reduction_indexing_spv.h"
 #include "vulkan/shaders/generated/rnn_sequence_spv.h"
 #include "vulkan_buffer.h"
@@ -702,6 +703,10 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                      nll_loss_pipeline_, vulkan_nll_loss_shader::kCode,
                      vulkan_nll_loss_shader::kCodeSize, kNllLossPushConstantBytes,
                      8);
+        create_extra("transformer", transformer_descriptor_layout_,
+                     transformer_shader_, transformer_pipeline_layout_,
+                     transformer_pipeline_, vulkan_transformer_shader::kCode,
+                     vulkan_transformer_shader::kCodeSize, sizeof(TransformerParams), 4);
         if (platform.supports_formatter_double()) {
             create_extra("f32_to_double", f32_to_double_descriptor_layout_,
                          f32_to_double_shader_, f32_to_double_pipeline_layout_,
@@ -1082,6 +1087,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         interpolation_pipeline_ = VK_NULL_HANDLE;
         normalization_pipeline_ = VK_NULL_HANDLE;
         nll_loss_pipeline_ = VK_NULL_HANDLE;
+        transformer_pipeline_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_ = VK_NULL_HANDLE;
         gemm_pipeline_ = VK_NULL_HANDLE;
         rnn_pipeline_ = VK_NULL_HANDLE;
@@ -1099,6 +1105,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         interpolation_pipeline_layout_ = VK_NULL_HANDLE;
         normalization_pipeline_layout_ = VK_NULL_HANDLE;
         nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
+        transformer_pipeline_layout_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
         gemm_pipeline_layout_ = VK_NULL_HANDLE;
         rnn_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1116,6 +1123,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         interpolation_shader_ = VK_NULL_HANDLE;
         normalization_shader_ = VK_NULL_HANDLE;
         nll_loss_shader_ = VK_NULL_HANDLE;
+        transformer_shader_ = VK_NULL_HANDLE;
         f32_to_double_shader_ = VK_NULL_HANDLE;
         rnn_shader_ = VK_NULL_HANDLE;
         for (auto pipeline : pipelines_) {
@@ -1190,6 +1198,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyShaderModule(device_, normalization_shader_, nullptr);
         if (nll_loss_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
+        if (transformer_shader_ != VK_NULL_HANDLE)
+            vkDestroyShaderModule(device_, transformer_shader_, nullptr);
         for (auto layout : pipeline_layouts_) {
             if (layout != VK_NULL_HANDLE) {
                 vkDestroyPipelineLayout(device_, layout, nullptr);
@@ -1228,6 +1238,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyPipelineLayout(device_, normalization_pipeline_layout_, nullptr);
         if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
+        if (transformer_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(device_, transformer_pipeline_layout_, nullptr);
         if (gemm_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, gemm_pipeline_layout_, nullptr);
         for (auto layout : descriptor_set_layouts_) {
@@ -1275,6 +1287,9 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
                                          nullptr);
+        if (transformer_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, transformer_descriptor_layout_,
+                                         nullptr);
         if (gemm_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, gemm_descriptor_layout_, nullptr);
         if (rnn_descriptor_layout_ != VK_NULL_HANDLE)
@@ -1299,6 +1314,7 @@ VulkanCompute::~VulkanCompute() {
     interpolation_pipeline_ = VK_NULL_HANDLE;
     normalization_pipeline_ = VK_NULL_HANDLE;
     nll_loss_pipeline_ = VK_NULL_HANDLE;
+    transformer_pipeline_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_ = VK_NULL_HANDLE;
     gemm_pipeline_ = VK_NULL_HANDLE;
     rnn_pipeline_ = VK_NULL_HANDLE;
@@ -1318,6 +1334,7 @@ VulkanCompute::~VulkanCompute() {
     interpolation_pipeline_layout_ = VK_NULL_HANDLE;
     normalization_pipeline_layout_ = VK_NULL_HANDLE;
     nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
+    transformer_pipeline_layout_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
     gemm_pipeline_layout_ = VK_NULL_HANDLE;
     rnn_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1359,6 +1376,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, normalization_pipeline_, nullptr);
     if (nll_loss_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, nll_loss_pipeline_, nullptr);
+    if (transformer_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, transformer_pipeline_, nullptr);
     if (f32_to_double_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, f32_to_double_pipeline_, nullptr);
     if (formatter_double_pipeline_ != VK_NULL_HANDLE)
@@ -1382,6 +1401,7 @@ VulkanCompute::~VulkanCompute() {
     interpolation_shader_ = VK_NULL_HANDLE;
     normalization_shader_ = VK_NULL_HANDLE;
     nll_loss_shader_ = VK_NULL_HANDLE;
+    transformer_shader_ = VK_NULL_HANDLE;
     f32_to_double_shader_ = VK_NULL_HANDLE;
     for (auto module : shader_modules_) {
         if (module != VK_NULL_HANDLE) {
@@ -1420,6 +1440,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyShaderModule(device_, normalization_shader_, nullptr);
     if (nll_loss_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
+    if (transformer_shader_ != VK_NULL_HANDLE)
+        vkDestroyShaderModule(device_, transformer_shader_, nullptr);
     if (f32_to_double_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, f32_to_double_shader_, nullptr);
     if (formatter_double_shader_ != VK_NULL_HANDLE)
@@ -1464,6 +1486,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipelineLayout(device_, normalization_pipeline_layout_, nullptr);
     if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
+    if (transformer_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, transformer_pipeline_layout_, nullptr);
     if (f32_to_double_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, f32_to_double_pipeline_layout_, nullptr);
     if (formatter_double_pipeline_layout_ != VK_NULL_HANDLE)
@@ -1514,6 +1538,9 @@ VulkanCompute::~VulkanCompute() {
                                      nullptr);
     if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
+                                     nullptr);
+    if (transformer_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, transformer_descriptor_layout_,
                                      nullptr);
     if (f32_to_double_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, f32_to_double_descriptor_layout_,
@@ -3186,6 +3213,17 @@ void VulkanCompute::compute_multi_output(
                           params_size, nullptr, 0, *pipeline, *pipeline_layout,
                           *descriptor_layout, invocation_count, input_count,
                           output_count, nll_loss ? 8 : 10, nll_loss);
+}
+
+void VulkanCompute::transformer(const VulkanBuffer *const *inputs,
+                                const VulkanTensorLayout *const *input_layouts,
+                                const VulkanBuffer *const *outputs,
+                                const VulkanTensorLayout *const *output_layouts,
+                                const TransformerParams &params) const {
+    dispatch_multi_output(inputs, input_layouts, outputs, output_layouts, &params,
+                          sizeof(params), nullptr, 0, transformer_pipeline_,
+                          transformer_pipeline_layout_, transformer_descriptor_layout_,
+                          params.count, 2, 2, 4, false);
 }
 
 uint32_t VulkanCompute::validate_dispatch_extra_limits(

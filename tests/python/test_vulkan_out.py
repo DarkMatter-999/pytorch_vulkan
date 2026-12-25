@@ -777,30 +777,29 @@ def test_unary_out_with_a_requires_grad_input_is_rejected_like_pytorch(
     _assert_zero_work()
 
 
-# --- gelu.out accepts approximate="tanh" only -----------------------------------
+# --- gelu.out accepts approximate="tanh" or "none" ------------------------------
 
 
-@pytest.mark.parametrize("approximate", ["none", "erf", ""])
-def test_gelu_out_rejects_any_approximation_other_than_tanh_with_zero_work(
+@pytest.mark.parametrize("approximate", ["erf", ""])
+def test_gelu_out_rejects_unknown_approximation_with_zero_work(
     vulkan_backend, approximate
 ):
     source = _vk(_UNARY_OUT_VALUES)
     out = torch.empty(6, device=vulkan_backend)
     pytorch_vulkan._C.synchronize()
     pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match='Vulkan gelu supports only approximate="tanh"'):
+    with pytest.raises(RuntimeError, match="approximate argument must be either none or tanh"):
         torch.ops.aten.gelu.out(source, approximate=approximate, out=out)
     _assert_zero_work()
 
 
-def test_gelu_out_default_approximation_is_rejected_like_the_functional_form(vulkan_backend):
+def test_gelu_out_default_approximation_matches_cpu_exact_gelu(vulkan_backend):
     source = _vk(_UNARY_OUT_VALUES)
     out = torch.empty(6, device=vulkan_backend)
+    torch._C._nn.gelu(source, out=out)
     pytorch_vulkan._C.synchronize()
-    pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match='Vulkan gelu supports only approximate="tanh"'):
-        torch._C._nn.gelu(source, out=out)
-    _assert_zero_work()
+    values = source.cpu()
+    torch.testing.assert_close(out.cpu(), torch.nn.functional.gelu(values), rtol=2e-6, atol=2e-6)
 
 
 def test_gelu_out_matches_the_functional_tanh_gelu_exactly(vulkan_backend):

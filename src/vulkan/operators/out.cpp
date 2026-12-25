@@ -1,3 +1,4 @@
+#include "transformer.h"
 #include "out.h"
 
 #include "capability.h"
@@ -495,6 +496,8 @@ at::Tensor &dispatch_tensor_scalar_alias(at::Tensor &self, const at::Scalar &sca
 
 at::Tensor &dispatch_fill_impl(at::Tensor &self, const at::Scalar &value,
                                const char *name) {
+    if (self.scalar_type() == at::kBool)
+        return fill_bool(self, value.toBool());
     const auto layout = validate_alias_input(self, name);
     // PyTorch's fill_empty_deterministic_ uses NaN for newly grown floating
     // storage. Preserve that native fill_ contract; other scalar paths remain

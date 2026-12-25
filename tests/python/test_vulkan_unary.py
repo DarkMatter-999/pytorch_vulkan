@@ -277,7 +277,7 @@ def test_activation_empty_result_is_vulkan_resident(vulkan_backend, operation):
     assert pytorch_vulkan._C.fallback_count() == 0
 
 
-def test_gelu_tanh_matches_cpu_and_rejects_exact_mode(vulkan_backend):
+def test_gelu_tanh_and_exact_mode_match_cpu(vulkan_backend):
     values = torch.tensor([-4.0, -1.5, 0.0, 1.5, 4.0], dtype=torch.float32)
     tensor = values.to(vulkan_backend)
 
@@ -290,23 +290,26 @@ def test_gelu_tanh_matches_cpu_and_rejects_exact_mode(vulkan_backend):
     )
 
     pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match="approximate.*tanh|GELU"):
-        torch.nn.functional.gelu(tensor, approximate="none")
-    assert pytorch_vulkan._C.compute_dispatch_count() == 0
-    assert pytorch_vulkan._C.vulkan_copy_count() == 0
+    exact = torch.nn.functional.gelu(tensor, approximate="none")
     assert pytorch_vulkan._C.fallback_count() == 0
+    torch.testing.assert_close(
+        exact.cpu(),
+        torch.nn.functional.gelu(values, approximate="none"),
+        rtol=2e-6,
+        atol=2e-6,
+    )
 
 
 # sigmoid.out and tanh.out are supported since the unary out= suite in
-# test_vulkan_out.py replaced their old rejection; gelu.out is supported for
-# approximate="tanh" only, so the unsupported approximation stays rejected.
+# test_vulkan_out.py replaced their old rejection; gelu.out accepts "tanh" and
+# "none", so only an unknown approximation stays rejected.
 def test_gelu_out_with_unsupported_approximation_does_not_dispatch(vulkan_backend):
     tensor = torch.ones(2, dtype=torch.float32, device=vulkan_backend)
     output = torch.empty_like(tensor)
     pytorch_vulkan._C.reset_execution_counters()
 
-    with pytest.raises(RuntimeError, match="Vulkan gelu supports only approximate"):
-        torch._C._nn.gelu(tensor, approximate="none", out=output)
+    with pytest.raises(RuntimeError, match="approximate argument must be either"):
+        torch._C._nn.gelu(tensor, approximate="erf", out=output)
     assert pytorch_vulkan._C.compute_dispatch_count() == 0
     assert pytorch_vulkan._C.vulkan_copy_count() == 0
     assert pytorch_vulkan._C.fallback_count() == 0
