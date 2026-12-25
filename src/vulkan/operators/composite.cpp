@@ -11,6 +11,9 @@
 #include <ATen/ops/empty.h>
 #include <ATen/ops/mean.h>
 #include <ATen/ops/zeros.h>
+#include <ATen/ops/zeros_like.h>
+#include <ATen/ops/where.h>
+#include <ATen/ops/full_like.h>
 #include <c10/util/Exception.h>
 #include <torch/library.h>
 
@@ -234,12 +237,183 @@ VK_PAD(replication_pad2d, Replicate, 2)
 VK_PAD(replication_pad3d, Replicate, 3)
 #undef VK_PAD
 
+// ---- losses -----------------------------------------------------------------
+
+// at::Reduction: 0 none, 1 mean, 2 sum.
+at::Tensor reduce_loss(const at::Tensor &loss, int64_t reduction) {
+    TORCH_CHECK(reduction >= 0 && reduction <= 2, "invalid reduction");
+    if (reduction == 0)
+        return loss;
+    return reduction == 1 ? loss.mean() : loss.sum();
+}
+
+// A backward's gradient of the unreduced loss, from that of the reduced one.
+at::Tensor loss_gradient(const at::Tensor &derivative, const at::Tensor &grad_output,
+                         int64_t reduction) {
+    const at::Tensor grad = derivative * grad_output;
+    return reduction == 1 ? grad.div(static_cast<double>(derivative.numel())) : grad;
+}
+
+at::Tensor &assign(at::Tensor &out, const at::Tensor &result) {
+    at::native::resize_output(out, result.sizes());
+    return out.copy_(result);
+}
+
+// Quadratic for |x - t| below `bend`, then linear with slope `bend` / `scale`.
+at::Tensor bent_loss(const at::Tensor &self, const at::Tensor &target, double bend,
+                     double scale) {
+    const at::Tensor distance = (self - target).abs();
+    if (bend == 0)
+        return distance;
+    return at::where(distance.lt(bend), distance * distance * (0.5 / scale),
+                     (distance - 0.5 * bend) * (bend / scale));
+}
+
+at::Tensor bent_gradient(const at::Tensor &self, const at::Tensor &target, double bend,
+                         double scale) {
+    const at::Tensor difference = self - target;
+    if (bend == 0) {
+        const at::Tensor zero = at::zeros_like(difference);
+        return at::where(difference.gt(0), zero + 1,
+                         at::where(difference.lt(0), zero - 1, zero));
+    }
+    return difference.clamp(-bend, bend) / scale;
+}
+
+at::Tensor vk_smooth_l1_loss(const at::Tensor &self, const at::Tensor &target,
+                          int64_t reduction, double beta) {
+    TORCH_CHECK(beta >= 0, "smooth_l1_loss does not support negative values for beta.");
+    return reduce_loss(bent_loss(self, target, beta, beta), reduction);
+}
+at::Tensor &vk_smooth_l1_loss_out(const at::Tensor &self, const at::Tensor &target,
+                               int64_t reduction, double beta, at::Tensor &out) {
+    return assign(out, vk_smooth_l1_loss(self, target, reduction, beta));
+}
+at::Tensor vk_smooth_l1_loss_backward(const at::Tensor &grad_output, const at::Tensor &self,
+                                   const at::Tensor &target, int64_t reduction, double beta) {
+    return loss_gradient(bent_gradient(self, target, beta, beta), grad_output, reduction);
+}
+at::Tensor &vk_smooth_l1_loss_backward_out(const at::Tensor &grad_output, const at::Tensor &self,
+                                        const at::Tensor &target, int64_t reduction,
+                                        double beta, at::Tensor &out) {
+    return assign(out, vk_smooth_l1_loss_backward(grad_output, self, target, reduction, beta));
+}
+
+at::Tensor vk_huber_loss(const at::Tensor &self, const at::Tensor &target, int64_t reduction,
+                      double delta) {
+    TORCH_CHECK(delta > 0, "huber_loss does not support non-positive values for delta.");
+    return reduce_loss(bent_loss(self, target, delta, 1.0), reduction);
+}
+at::Tensor &vk_huber_loss_out(const at::Tensor &self, const at::Tensor &target,
+                           int64_t reduction, double delta, at::Tensor &out) {
+    return assign(out, vk_huber_loss(self, target, reduction, delta));
+}
+at::Tensor vk_huber_loss_backward(const at::Tensor &grad_output, const at::Tensor &self,
+                               const at::Tensor &target, int64_t reduction, double delta) {
+    return loss_gradient(bent_gradient(self, target, delta, 1.0), grad_output, reduction);
+}
+at::Tensor &vk_huber_loss_backward_out(const at::Tensor &grad_output, const at::Tensor &self,
+                                    const at::Tensor &target, int64_t reduction,
+                                    double delta, at::Tensor &out) {
+    return assign(out, vk_huber_loss_backward(grad_output, self, target, reduction, delta));
+}
+
+using Weight = c10::optional<at::Tensor>;
+
+// The logarithms are clamped at -100, as on the CPU. Unlike the CPU, inputs
+// outside [0, 1] are not rejected: that would read the tensor back every call.
+at::Tensor vk_binary_cross_entropy(const at::Tensor &self, const at::Tensor &target,
+                                const Weight &weight, int64_t reduction) {
+    TORCH_CHECK(self.sizes().equals(target.sizes()),
+                "Using a target size that is different to the input size is not supported");
+    at::Tensor loss = -(target * self.log().clamp_min(-100) +
+                        (1 - target) * (1 - self).log().clamp_min(-100));
+    if (weight && weight->defined())
+        loss = loss * *weight;
+    return reduce_loss(loss, reduction);
+}
+at::Tensor &vk_binary_cross_entropy_out(const at::Tensor &self, const at::Tensor &target,
+                                     const Weight &weight, int64_t reduction,
+                                     at::Tensor &out) {
+    return assign(out, vk_binary_cross_entropy(self, target, weight, reduction));
+}
+at::Tensor vk_binary_cross_entropy_backward(const at::Tensor &grad_output,
+                                         const at::Tensor &self, const at::Tensor &target,
+                                         const Weight &weight, int64_t reduction) {
+    at::Tensor derivative = (self - target) / ((1 - self) * self).clamp_min(1e-12);
+    if (weight && weight->defined())
+        derivative = derivative * *weight;
+    return loss_gradient(derivative, grad_output, reduction);
+}
+at::Tensor &vk_binary_cross_entropy_backward_out(const at::Tensor &grad_output,
+                                              const at::Tensor &self,
+                                              const at::Tensor &target, const Weight &weight,
+                                              int64_t reduction, at::Tensor &out) {
+    return assign(out, vk_binary_cross_entropy_backward(grad_output, self, target, weight,
+                                                     reduction));
+}
+
+// ---- xlogy and PReLU --------------------------------------------------------
+
+at::Tensor vk_xlogy(const at::Tensor &self, const at::Tensor &other) {
+    // A Python number arrives as a CPU scalar tensor.
+    const at::Tensor x =
+        self.device().is_cpu() ? at::full_like(other, self.item()) : self;
+    const at::Tensor y =
+        other.device().is_cpu() ? at::full_like(self, other.item()) : other;
+    const at::Tensor product = x * y.log();
+    // x == 0 gives 0 unless y is NaN.
+    return at::where(x.eq(0).logical_and(y.eq(y)), at::zeros_like(product), product);
+}
+at::Tensor &vk_xlogy_out(const at::Tensor &self, const at::Tensor &other, at::Tensor &out) {
+    return assign(out, vk_xlogy(self, other));
+}
+at::Tensor &vk_xlogy_scalar_other_out(const at::Tensor &self, const at::Scalar &other,
+                                   at::Tensor &out) {
+    return assign(out, vk_xlogy(self, at::full_like(self, other)));
+}
+at::Tensor &vk_xlogy_scalar_self_out(const at::Scalar &self, const at::Tensor &other,
+                                  at::Tensor &out) {
+    return assign(out, vk_xlogy(at::full_like(other, self), other));
+}
+
+// The weight arrives shaped to broadcast against the input.
+at::Tensor vk_prelu_kernel(const at::Tensor &self, const at::Tensor &weight) {
+    return at::where(self.gt(0), self, weight * self);
+}
+std::tuple<at::Tensor, at::Tensor> vk_prelu_kernel_backward(const at::Tensor &grad_output,
+                                                         const at::Tensor &self,
+                                                         const at::Tensor &weight) {
+    const at::Tensor positive = self.gt(0);
+    const at::Tensor scaled = grad_output * weight;
+    const at::Tensor along_weight = self * grad_output;
+    return {at::where(positive, grad_output, scaled.expand_as(grad_output)),
+            at::where(positive, at::zeros_like(along_weight), along_weight)};
+}
+
 }  // namespace
 }  // namespace pytorch_vulkan::composite
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     using namespace pytorch_vulkan::composite;
     // A view: the stock implementation only rearranges sizes and strides.
+    m.impl("smooth_l1_loss", &vk_smooth_l1_loss);
+    m.impl("smooth_l1_loss.out", &vk_smooth_l1_loss_out);
+    m.impl("smooth_l1_loss_backward", &vk_smooth_l1_loss_backward);
+    m.impl("smooth_l1_loss_backward.grad_input", &vk_smooth_l1_loss_backward_out);
+    m.impl("huber_loss", &vk_huber_loss);
+    m.impl("huber_loss.out", &vk_huber_loss_out);
+    m.impl("huber_loss_backward", &vk_huber_loss_backward);
+    m.impl("huber_loss_backward.out", &vk_huber_loss_backward_out);
+    m.impl("binary_cross_entropy", &vk_binary_cross_entropy);
+    m.impl("binary_cross_entropy.out", &vk_binary_cross_entropy_out);
+    m.impl("binary_cross_entropy_backward", &vk_binary_cross_entropy_backward);
+    m.impl("binary_cross_entropy_backward.grad_input", &vk_binary_cross_entropy_backward_out);
+    m.impl("xlogy.OutTensor", &vk_xlogy_out);
+    m.impl("xlogy.OutScalar_Other", &vk_xlogy_scalar_other_out);
+    m.impl("xlogy.OutScalar_Self", &vk_xlogy_scalar_self_out);
+    m.impl("_prelu_kernel", &vk_prelu_kernel);
+    m.impl("_prelu_kernel_backward", &vk_prelu_kernel_backward);
     m.impl("unfold", TORCH_FN(at::native::unfold));
     m.impl("unfold_backward", &unfold_backward);
     m.impl("var_mean.correction", &var_mean_correction);
