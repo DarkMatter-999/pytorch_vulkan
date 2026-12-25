@@ -53,6 +53,11 @@ at::Tensor flip_tensor(const at::Tensor &self, at::IntArrayRef dims) {
                     " appears multiple times in the list of dims");
         mask |= bit;
     }
+    // Broadcast-expanded inputs, which cumsum's gradient flips, are read from a
+    // dense copy. Other overlapping layouts stay rejected below.
+    for (int64_t i = 0; i < self.dim(); ++i)
+        if (self.stride(i) == 0 && self.size(i) > 1)
+            return scan_copy(self.contiguous(), mask, true);
     return scan_copy(self, mask, true);
 }
 }

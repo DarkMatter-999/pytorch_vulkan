@@ -189,6 +189,11 @@ at::Tensor &eq_tensor_out(const at::Tensor &self, const at::Tensor &other,
 
 at::Tensor &bitwise_and_tensor_out(const at::Tensor &self, const at::Tensor &other,
                                    at::Tensor &out) {
+    if (!self.sizes().equals(other.sizes())) {
+        const auto shape = at::infer_size(self.sizes(), other.sizes());
+        return bitwise_and_tensor_out(self.expand(shape).contiguous(),
+                                      other.expand(shape).contiguous(), out);
+    }
     TORCH_CHECK(
         self.device().type() == c10::DeviceType::PrivateUse1 &&
             other.device() == self.device() && out.device() == self.device() &&

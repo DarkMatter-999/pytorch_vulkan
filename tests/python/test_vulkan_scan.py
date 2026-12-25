@@ -103,32 +103,44 @@ def test_cumprod_trivial_generated_backward(shape, graph):
 
 @pytest.mark.parametrize('values', [[2., 3., 4.], [2., 0., 3.], [0., 0., 3.]])
 @pytest.mark.parametrize('graph', [False, True])
-def test_nontrivial_cumprod_backward_explicit_missing_dependency(values, graph):
-    # This is a recorded unsupported contract, not a detached-success allowance.
-    # Scalar equality is now positively qualified in test_vulkan_global_prod.
-    # The next independent stock cumprod_backward blocker is Bool any.
+def test_nontrivial_cumprod_backward_matches_cpu(values, graph):
     cpu = torch.tensor(values, requires_grad=True)
     seed_cpu = torch.tensor([2., 3., 4.], requires_grad=True)
     expected = torch.autograd.grad(cpu.cumprod(0), cpu, seed_cpu, create_graph=graph)[0]
-    if graph:
-        assert expected.requires_grad
     vk = cpu.detach().to('vk:0').requires_grad_()
     seed = seed_cpu.detach().to('vk:0').requires_grad_()
-    with pytest.raises(NotImplementedError, match='aten::any.all_out'):
-        torch.autograd.grad(vk.cumprod(0), vk, seed, create_graph=graph)
+    if not graph and 0. in values:
+        # Stock cumprod_backward locates the first zero with int64 indices,
+        # which are not supported yet. A recorded contract, not a detached success.
+        with pytest.raises(RuntimeError, match='dtype int64 is limited'):
+            torch.autograd.grad(vk.cumprod(0), vk, seed, create_graph=graph)
+        return
+    actual = torch.autograd.grad(vk.cumprod(0), vk, seed, create_graph=graph)[0]
+    assert actual.requires_grad == expected.requires_grad
+    torch.testing.assert_close(read(actual), expected)
 
 
-def test_exclusive_requested_input_graph_errors_instead_of_detaching():
+def test_exclusive_requested_input_graph_matches_cpu():
     cpu = torch.tensor([2., 0., 3.], requires_grad=True)
     expected = torch.autograd.grad(exclusive(cpu), cpu, torch.tensor([2., 3., 4.]), create_graph=True)[0]
-    assert expected.requires_grad
     vk = cpu.detach().to('vk:0').requires_grad_()
-    with pytest.raises(NotImplementedError, match='aten::any.all_out'):
-        torch.autograd.grad(exclusive(vk), vk, torch.tensor([2., 3., 4.]).to('vk:0'), create_graph=True)
+    actual = torch.autograd.grad(exclusive(vk), vk, torch.tensor([2., 3., 4.]).to('vk:0'), create_graph=True)[0]
+    assert actual.requires_grad == expected.requires_grad
+    torch.testing.assert_close(read(actual), expected)
 
 
-@pytest.mark.parametrize('operation', ['cumprod', 'flip'])
-@pytest.mark.parametrize('case', ['bool', 'rank9', 'expanded', 'dtype'])
+def test_flip_of_expanded_input():
+    values = torch.arange(3, dtype=torch.float32).reshape(3, 1)
+    actual = values.to('vk:0').expand(3, 4).flip((0, 1))
+    torch.testing.assert_close(read(actual), values.expand(3, 4).flip((0, 1)))
+
+
+# Broadcast-expanded flip is supported; only cumprod still rejects that layout.
+@pytest.mark.parametrize('operation,case', [
+    (operation, case) for operation in ('cumprod', 'flip')
+    for case in ('bool', 'rank9', 'expanded', 'dtype')
+    if (operation, case) != ('flip', 'expanded')
+])
 def test_scan_contract_rejections_before_work(operation, case):
     vk = torch.tensor([2., 3.]).to('vk:0')
     if case == 'bool': vk = torch.tensor([True, False]).to('vk:0')

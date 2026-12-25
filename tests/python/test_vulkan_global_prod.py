@@ -154,16 +154,17 @@ def test_second_reverse_nozero_and_empty(values):
 
 
 @pytest.mark.parametrize('values', [[0., 3., 2.], [0., 0., 3.]])
-def test_zero_second_reverse_reports_actual_scan_blocker(values):
+def test_zero_second_reverse_matches_cpu(values):
     cpu = torch.tensor(values, requires_grad=True)
     cg = torch.autograd.grad(cpu.prod(), cpu, create_graph=True)[0]
-    assert torch.autograd.grad(cg, cpu, torch.ones_like(cg), create_graph=True)[0].requires_grad
+    cg2 = torch.autograd.grad(cg, cpu, torch.ones_like(cg), create_graph=True)[0]
     vk = cpu.detach().to('vk:0').requires_grad_()
     vg = torch.autograd.grad(vk.prod(), vk, create_graph=True)[0]
     assert vg.requires_grad
     torch.testing.assert_close(read(vg), cg)
-    with pytest.raises(NotImplementedError, match='aten::any.all_out'):
-        torch.autograd.grad(vg, vk, torch.ones_like(vg), create_graph=True)
+    vg2 = torch.autograd.grad(vg, vk, torch.ones_like(vg), create_graph=True)[0]
+    assert vg2.requires_grad == cg2.requires_grad
+    torch.testing.assert_close(read(vg2), cg2)
 
 
 @pytest.mark.parametrize('length', [31, 32, 33, 63, 64, 65, 255, 256, 257])

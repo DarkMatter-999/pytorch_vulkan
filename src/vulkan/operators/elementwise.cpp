@@ -6,6 +6,7 @@
 #include "vulkan_platform.h"
 
 #include <ATen/ATen.h>
+#include <ATen/WrapDimUtils.h>
 #include <ATen/native/Resize.h>
 #include <c10/core/GradMode.h>
 #include <torch/library.h>
@@ -21,7 +22,7 @@ enum class Op : uint32_t {
     Exp, Log, Sin, Cos, Erf, Rsqrt, Floor, Round, Pow,
     Silu, SiluGrad, LeakyRelu, LeakyReluGrad, Elu, EluGrad, Mish, MishGrad,
     Softplus, SoftplusGrad, Hardswish, HardswishGrad, Clamp, HardtanhGrad,
-    LogSigmoid, LogSigmoidGrad, Hardsigmoid, HardsigmoidGrad, Reciprocal
+    LogSigmoid, LogSigmoidGrad, Hardsigmoid, HardsigmoidGrad, Reciprocal, Cumsum
 };
 
 at::Tensor apply(const at::Tensor &input, Op op, double a = 0.0, double b = 0.0,
@@ -95,6 +96,10 @@ at::Tensor &hardswish_(at::Tensor &self) { return self.copy_(apply(self, Op::Har
 
 at::Tensor &pow_out(const at::Tensor &self, const at::Scalar &exponent, at::Tensor &out) {
     return write_out(apply(self, Op::Pow, exponent.toDouble()), out);
+}
+
+at::Tensor &pow_(at::Tensor &self, const at::Scalar &exponent) {
+    return self.copy_(apply(self, Op::Pow, exponent.toDouble()));
 }
 
 at::Tensor &leaky_relu_out(const at::Tensor &self, const at::Scalar &slope, at::Tensor &out) {
@@ -237,6 +242,22 @@ at::Tensor &glu_backward_out(const at::Tensor &grad, const at::Tensor &self, int
     return write_out(::glu_backward(grad, self, dim), out);
 }
 
+at::Tensor &cumsum_out(const at::Tensor &self, int64_t dim,
+                       std::optional<at::ScalarType> dtype, at::Tensor &out) {
+    TORCH_CHECK(!dtype || *dtype == at::kFloat, "Vulkan cumsum supports only float32");
+    if (self.dim() == 0 || self.numel() == 0)
+        return write_out(self, out);
+    dim = at::maybe_wrap_dim(dim, self.dim());
+    int64_t stride = 1;
+    for (int64_t i = dim + 1; i < self.dim(); ++i)
+        stride *= self.size(i);
+    // The line length and stride reach the shader as floats.
+    TORCH_CHECK(self.size(dim) <= (1 << 24) && stride <= (1 << 24),
+                "Vulkan cumsum dimension exceeds the supported range");
+    return write_out(apply(self, Op::Cumsum, static_cast<double>(self.size(dim)),
+                           static_cast<double>(stride)), out);
+}
+
 at::Tensor &linalg_vector_norm_out(const at::Tensor &self, const at::Scalar &ord,
                                    at::OptionalIntArrayRef dim, bool keepdim,
                                    std::optional<at::ScalarType> dtype, at::Tensor &out) {
@@ -269,6 +290,8 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("reciprocal.out", &reciprocal_out);
     m.impl("pow.Tensor_Scalar_out", &pow_out);
 
+    m.impl("pow_.Scalar", &pow_);
+
     m.impl("silu.out", &silu_out);
     m.impl("silu_", &silu_);
     m.impl("mish.out", &mish_out);
@@ -293,6 +316,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("clamp_", &clamp_);
     m.impl("clamp_min_", &clamp_min_);
     m.impl("clamp_max_", &clamp_max_);
+    m.impl("cumsum.out", &cumsum_out);
     m.impl("linalg_vector_norm.out", &linalg_vector_norm_out);
 
     m.impl("silu_backward.grad_input", &silu_backward_out);

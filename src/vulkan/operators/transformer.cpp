@@ -232,7 +232,9 @@ at::Tensor &logical_not_out(const at::Tensor &self, at::Tensor &out) {
 }
 
 // bool(mask.all()), which PyTorch uses to detect causal attention masks.
-at::Tensor &all_out(const at::Tensor &self, at::Tensor &out) {
+at::Tensor &all_out(const at::Tensor &input, at::Tensor &out) {
+    // A float is true when non-zero, NaN included.
+    const at::Tensor self = input.scalar_type() == at::kFloat ? at::ne(input, 0.0) : input;
     check(self, at::kBool, "all input");
     check(out, at::kBool, "all output");
     bool every = true;

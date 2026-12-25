@@ -136,5 +136,15 @@ float apply(float x) {
 void main() {
   uint index = gl_GlobalInvocationID.x;
   if (index >= params.count) return;
+  if (params.operation == 28u) {  // cumsum(length=a) over elements b apart
+    uint length = uint(params.a), stride = uint(params.b);
+    if ((index / stride) % length != 0u) return;  // one invocation per line
+    float total = 0.0;
+    for (uint k = 0u; k < length; ++k) {
+      total += x_data[params.offset + index + k * stride];
+      y_data[index + k * stride] = total;
+    }
+    return;
+  }
   y_data[index] = apply(x_data[params.offset + index]);
 }

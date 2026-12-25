@@ -73,6 +73,18 @@ struct ElementwiseParams {
     float c;
 };
 
+/// Push constants of select.comp.
+struct SelectParams {
+    uint32_t count;
+    uint32_t operation;
+    uint32_t flags;
+    uint32_t a_offset;
+    uint32_t b_offset;
+    uint32_t mask_offset;
+    float a_scalar;
+    float b_scalar;
+};
+
 class VulkanCompute final {
   public:
     explicit VulkanCompute(const VulkanPlatform &platform);
@@ -100,6 +112,9 @@ class VulkanCompute final {
                              const VulkanTensorLayout &tensor_layout, VkBuffer output,
                              const VulkanTensorLayout &output_layout,
                              uint32_t operation = 0, bool bool_dtype = false) const;
+    void select(const VulkanBuffer *const *inputs,
+                const VulkanTensorLayout *const *input_layouts, const VulkanBuffer &output,
+                const VulkanTensorLayout &output_layout, const SelectParams &params) const;
     void elementwise(VkBuffer input, VkDeviceSize input_bytes, VkBuffer output,
                      const ElementwiseParams &params) const;
     void unary(VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer output,
@@ -483,12 +498,16 @@ class VulkanCompute final {
     VkPipeline interpolation_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout normalization_descriptor_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout elementwise_descriptor_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout select_op_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout normalization_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout elementwise_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout select_op_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule normalization_shader_ = VK_NULL_HANDLE;
     VkShaderModule elementwise_shader_ = VK_NULL_HANDLE;
+    VkShaderModule select_op_shader_ = VK_NULL_HANDLE;
     VkPipeline normalization_pipeline_ = VK_NULL_HANDLE;
     VkPipeline elementwise_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline select_op_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout nll_loss_descriptor_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout transformer_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout nll_loss_pipeline_layout_ = VK_NULL_HANDLE;

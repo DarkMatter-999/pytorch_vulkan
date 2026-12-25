@@ -171,3 +171,25 @@ def test_inplace_clamp():
     check(y.clamp_(-1.0, 2.0), x.clone().clamp_(-1.0, 2.0))
     check(y.clamp_(min=0.0), x.clone().clamp_(-1.0, 2.0).clamp_(min=0.0))
     check(y.clamp_(max=1.0), x.clone().clamp_(0.0, 1.0))
+
+
+@pytest.mark.parametrize("dim", [0, 1, -1])
+def test_cumsum_forward_and_gradient(dim):
+    values = torch.linspace(-2.0, 3.0, 24).reshape(2, 3, 4)
+    x = values.clone().requires_grad_()
+    y = values.to(DEVICE).requires_grad_()
+    a, b = x.cumsum(dim), y.cumsum(dim)
+    check(b.detach(), a.detach())
+    a.pow(2).sum().backward()
+    b.pow(2).sum().backward()
+    check(y.grad, x.grad)
+    check(y.detach().transpose(0, 2).cumsum(dim), values.transpose(0, 2).cumsum(dim))
+
+
+@pytest.mark.parametrize("dim", [0, 1])
+def test_cumsum_gradient_of_a_plain_sum(dim):
+    x = torch.ones(3, 4, requires_grad=True)
+    y = torch.ones(3, 4).to(DEVICE).requires_grad_()
+    x.cumsum(dim).sum().backward()
+    y.cumsum(dim).sum().backward()
+    check(y.grad, x.grad)

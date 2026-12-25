@@ -1,4 +1,5 @@
 #include "formatter_double.h"
+#include "select.h"
 
 #include "binary.h"
 #include "reduction_support.h"
@@ -120,6 +121,8 @@ at::Tensor formatter_double_div(const at::Tensor &input, const at::Tensor &other
     return dispatch(input, kDiv, "div.Tensor", false, 0.0, 0, false, &other);
 }
 at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other) {
+    if (input.scalar_type() == at::kFloat)
+        return ne_float(input, other);
     if (input.scalar_type() == at::kFloat && other.scalar_type() == at::kFloat) {
         TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1 &&
                         input.device().index() == 0 && input.is_contiguous() &&
@@ -163,11 +166,15 @@ at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other)
     return dispatch(input, kNe, "ne.Tensor", true, 0.0, 0, false, &other);
 }
 at::Tensor formatter_double_gt(const at::Tensor &input, const at::Scalar &other) {
+    if (input.scalar_type() == at::kFloat)
+        return gt_float(input, other);
     TORCH_CHECK(!other.isComplex(),
                 "Vulkan formatter Double gt.Scalar requires a real scalar");
     return dispatch(input, kGt, "gt.Scalar", true, other.toDouble());
 }
 at::Tensor formatter_double_lt(const at::Tensor &input, const at::Scalar &other) {
+    if (input.scalar_type() == at::kFloat)
+        return lt_float(input, other);
     TORCH_CHECK(!other.isComplex(),
                 "Vulkan formatter Double lt.Scalar requires a real scalar");
     return dispatch(input, kLt, "lt.Scalar", true, other.toDouble());
