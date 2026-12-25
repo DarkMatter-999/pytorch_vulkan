@@ -407,8 +407,11 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
             scalar_to_float(other.item(), name) * scalar_to_float(alpha, name);
         return dispatch_tensor_scalar_alias(self, at::Scalar(scalar), operation, name);
     }
+    // General broadcasting is add-only so far; a 0-dim factor is what
+    // foreach gradient clipping multiplies by.
     const bool permit_broadcast =
-        allow_broadcast && operation == PointwiseOperation::Add;
+        allow_broadcast && (operation == PointwiseOperation::Add ||
+                            (operation == PointwiseOperation::Mul && other.dim() == 0));
     auto other_layout = validate_alias_input(other, name, permit_broadcast);
     TORCH_CHECK(
         other_layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No ||

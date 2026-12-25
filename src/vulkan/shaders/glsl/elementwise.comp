@@ -1,0 +1,140 @@
+#version 450
+
+// Unary math and activations over one contiguous F32 buffer. `offset` is the
+// input view's first element; the output is always freshly allocated.
+// Keep the operation numbers in step with ElementwiseOperation.
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer Input { float x_data[]; };
+layout(set = 0, binding = 1, std430) writeonly buffer Output { float y_data[]; };
+
+layout(push_constant) uniform Params {
+  uint count;
+  uint offset;
+  uint operation;
+  float a;
+  float b;
+  float c;
+} params;
+
+const float LN2 = 0.6931471805599453;
+
+float infinity() { return uintBitsToFloat(0x7f800000u); }
+float not_a_number() { return uintBitsToFloat(0x7fc00000u); }
+
+float sigmoid(float x) { return 1.0 / (1.0 + exp(-x)); }
+
+// log(1 + u) and exp(y) - 1 lose all relative precision near zero.
+float log1p_(float u) { return u < 1e-3 ? u * (1.0 - u * (0.5 - u / 3.0)) : log(1.0 + u); }
+float expm1_(float y) {
+  return abs(y) < 0.05 ? y * (1.0 + y * (0.5 + y * (1.0 / 6.0 + y / 24.0))) : exp(y) - 1.0;
+}
+float softplus(float x) { return max(x, 0.0) + log1p_(exp(-abs(x))); }
+float tanh_(float x) {
+  float y = expm1_(-2.0 * abs(x));
+  return sign(x) * (-y / (2.0 + y));
+}
+
+// Reduce to [-pi, pi] with a three-part 2*pi; driver sin/cos drift far from zero.
+float reduce_angle(float x) {
+  if (abs(x) <= 3.14159265) return x;
+  precise float k = roundEven(x * 0.15915494309189535);
+  precise float r = x - k * 6.28125;
+  r = r - k * 0.0019353071693331003;
+  r = r - k * 1.0253131677018246e-11;
+  return r;
+}
+
+float erf_(float x) {
+  float z = abs(x);
+  if (z < 0.5) {
+    float s = x * x;
+    return 1.1283791670955126 * x *
+        (1.0 + s * (-1.0 / 3.0 + s * (0.1 + s * (-1.0 / 42.0 + s / 216.0))));
+  }
+  float t = 1.0 / (1.0 + 0.5 * z);
+  float tail = t * exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 +
+      t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 +
+      t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return sign(x) * (1.0 - tail);
+}
+
+float power(float x, float p) {
+  if (p == 0.0) return 1.0;
+  if (p == 1.0) return x;
+  if (p == 2.0) return x * x;
+  if (p == 3.0) return x * x * x;
+  if (p == -1.0) return 1.0 / x;
+  if (p == -2.0) return 1.0 / (x * x);
+  if (isnan(x) || isnan(p)) return not_a_number();
+  if (p == 0.5) return x < 0.0 ? not_a_number() : sqrt(x);
+  if (p == -0.5) return x < 0.0 ? not_a_number() : (x == 0.0 ? infinity() : inversesqrt(x));
+  bool integral = p == roundEven(p);
+  bool odd = integral && mod(abs(p), 2.0) == 1.0;
+  bool negative = (floatBitsToUint(x) & 0x80000000u) != 0u;
+  float magnitude;
+  if (x == 0.0) magnitude = p > 0.0 ? 0.0 : infinity();
+  else if (isinf(x)) magnitude = p > 0.0 ? infinity() : 0.0;
+  else if (negative && !integral) return not_a_number();
+  else magnitude = exp2(p * log2(abs(x)));
+  return negative && odd ? -magnitude : magnitude;
+}
+
+float apply(float x) {
+  float a = params.a, b = params.b, c = params.c;
+  switch (params.operation) {
+  case 0u: return exp(x);
+  case 1u:
+    if (x < 0.0) return not_a_number();
+    if (x == 0.0) return -infinity();
+    return isinf(x) || isnan(x) ? x : log(x);
+  case 2u: return sin(reduce_angle(x));
+  case 3u: return cos(reduce_angle(x));
+  case 4u: return erf_(x);
+  case 5u:
+    if (x < 0.0) return not_a_number();
+    if (x == 0.0) return 1.0 / x;
+    return isinf(x) ? 0.0 : inversesqrt(x);
+  case 6u: return floor(x);
+  case 7u: return roundEven(x);
+  case 8u: return power(x, a);
+  case 9u: return x * sigmoid(x);                       // silu
+  case 10u: {                                           // silu gradient
+    float s = sigmoid(x);
+    return s * (1.0 + x * sigmoid(-x));
+  }
+  case 11u: return x > 0.0 ? x : a * x;                 // leaky_relu(slope=a)
+  case 12u: return x > 0.0 ? 1.0 : a;
+  // elu(alpha=a, scale=b, input_scale=c)
+  case 13u: return x > 0.0 ? b * x : b * a * expm1_(c * x);
+  case 14u: return x > 0.0 ? b : b * a * c * exp(c * x);
+  case 15u: return x * tanh_(softplus(x));              // mish
+  case 16u: {
+    float t = tanh_(softplus(x));
+    return t + x * sigmoid(x) * (1.0 - t * t);
+  }
+  case 17u: return a * x > b ? x : softplus(a * x) / a; // softplus(beta=a, threshold=b)
+  case 18u: return a * x > b ? 1.0 : sigmoid(a * x);
+  case 19u:                                             // hardswish
+    return x < -3.0 ? 0.0 : (x > 3.0 ? x : x * (x + 3.0) / 6.0);
+  case 20u: return x < -3.0 ? 0.0 : (x <= 3.0 ? x / 3.0 + 0.5 : 1.0);
+  case 21u: {                                           // clamp / hardtanh(a, b)
+    float low = x < a ? a : x;
+    return low > b ? b : low;
+  }
+  case 22u: return x <= a || x >= b ? 0.0 : 1.0;
+  case 23u: return min(x, 0.0) - log1p_(exp(-abs(x)));  // logsigmoid
+  case 24u: return sigmoid(-x);
+  case 25u:                                             // hardsigmoid
+    return x <= -3.0 ? 0.0 : (x >= 3.0 ? 1.0 : x / 6.0 + 0.5);
+  case 26u: return x > -3.0 && x < 3.0 ? 1.0 / 6.0 : 0.0;
+  default: return 1.0 / x;                              // reciprocal
+  }
+}
+
+void main() {
+  uint index = gl_GlobalInvocationID.x;
+  if (index >= params.count) return;
+  y_data[index] = apply(x_data[params.offset + index]);
+}

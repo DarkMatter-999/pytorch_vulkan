@@ -108,7 +108,7 @@ def test_unsupported_vulkan_operator_fails_without_cpu_fallback(vulkan_backend):
     x = torch.tensor([1.0, -2.0], device=vulkan_backend, requires_grad=True)
 
     with pytest.raises(RuntimeError, match="Could not run|not implemented|Vulkan"):
-        torch.sin(x)
+        torch.lgamma(x)
 
 
 def test_saved_vulkan_view_survives_forward_scope_and_backward(vulkan_backend):

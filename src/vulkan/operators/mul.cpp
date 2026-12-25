@@ -29,7 +29,7 @@ at::Tensor &mul_scalar_out(const at::Tensor &tensor, const at::Scalar &scalar,
 
 at::Tensor &mul_inplace_tensor(at::Tensor &self, const at::Tensor &other) {
     return pytorch_vulkan::dispatch_tensor_tensor_alias(
-        self, other, at::Scalar(1), pytorch_vulkan::PointwiseOperation::Mul, "mul_");
+        self, other, at::Scalar(1), pytorch_vulkan::PointwiseOperation::Mul, "mul_", true);
 }
 
 at::Tensor &mul_inplace_scalar(at::Tensor &self, const at::Scalar &other) {

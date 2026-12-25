@@ -63,6 +63,16 @@ struct TransformerParams {
     int32_t step = 0;
 };
 
+/// Push constants of elementwise.comp.
+struct ElementwiseParams {
+    uint32_t count;
+    uint32_t offset;
+    uint32_t operation;
+    float a;
+    float b;
+    float c;
+};
+
 class VulkanCompute final {
   public:
     explicit VulkanCompute(const VulkanPlatform &platform);
@@ -90,6 +100,8 @@ class VulkanCompute final {
                              const VulkanTensorLayout &tensor_layout, VkBuffer output,
                              const VulkanTensorLayout &output_layout,
                              uint32_t operation = 0, bool bool_dtype = false) const;
+    void elementwise(VkBuffer input, VkDeviceSize input_bytes, VkBuffer output,
+                     const ElementwiseParams &params) const;
     void unary(VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer output,
                const VulkanTensorLayout &output_layout, uint32_t operation,
                bool bool_dtype = false) const;
@@ -470,9 +482,13 @@ class VulkanCompute final {
     VkShaderModule interpolation_shader_ = VK_NULL_HANDLE;
     VkPipeline interpolation_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout normalization_descriptor_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout elementwise_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout normalization_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout elementwise_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule normalization_shader_ = VK_NULL_HANDLE;
+    VkShaderModule elementwise_shader_ = VK_NULL_HANDLE;
     VkPipeline normalization_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline elementwise_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout nll_loss_descriptor_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout transformer_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout nll_loss_pipeline_layout_ = VK_NULL_HANDLE;

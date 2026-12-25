@@ -13,6 +13,7 @@
 #include "vulkan/shaders/generated/masked_select_spv.h"
 #include "vulkan/shaders/generated/model_spv.h"
 #include "vulkan/shaders/generated/operator_spv.h"
+#include "vulkan/shaders/generated/elementwise_spv.h"
 #include "vulkan/shaders/generated/pointwise_spv.h"
 #include "vulkan/shaders/generated/pooling_spv.h"
 #include "vulkan/shaders/generated/interpolation_spv.h"
@@ -698,6 +699,10 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                      normalization_pipeline_, vulkan_normalization_shader::kCode,
                      vulkan_normalization_shader::kCodeSize, sizeof(OperatorParams),
                      10);
+        create_extra("elementwise", elementwise_descriptor_layout_,
+                     elementwise_shader_, elementwise_pipeline_layout_,
+                     elementwise_pipeline_, vulkan_elementwise_shader::kCode,
+                     vulkan_elementwise_shader::kCodeSize, sizeof(ElementwiseParams));
         create_extra("nll_loss", nll_loss_descriptor_layout_,
                      nll_loss_shader_, nll_loss_pipeline_layout_,
                      nll_loss_pipeline_, vulkan_nll_loss_shader::kCode,
@@ -1086,6 +1091,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         pooling_pipeline_ = VK_NULL_HANDLE;
         interpolation_pipeline_ = VK_NULL_HANDLE;
         normalization_pipeline_ = VK_NULL_HANDLE;
+        elementwise_pipeline_ = VK_NULL_HANDLE;
         nll_loss_pipeline_ = VK_NULL_HANDLE;
         transformer_pipeline_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_ = VK_NULL_HANDLE;
@@ -1104,6 +1110,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         pooling_pipeline_layout_ = VK_NULL_HANDLE;
         interpolation_pipeline_layout_ = VK_NULL_HANDLE;
         normalization_pipeline_layout_ = VK_NULL_HANDLE;
+        elementwise_pipeline_layout_ = VK_NULL_HANDLE;
         nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
         transformer_pipeline_layout_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1122,6 +1129,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         pooling_shader_ = VK_NULL_HANDLE;
         interpolation_shader_ = VK_NULL_HANDLE;
         normalization_shader_ = VK_NULL_HANDLE;
+        elementwise_shader_ = VK_NULL_HANDLE;
         nll_loss_shader_ = VK_NULL_HANDLE;
         transformer_shader_ = VK_NULL_HANDLE;
         f32_to_double_shader_ = VK_NULL_HANDLE;
@@ -1196,6 +1204,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyShaderModule(device_, masked_compact_shader_, nullptr);
         if (normalization_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, normalization_shader_, nullptr);
+        if (elementwise_shader_ != VK_NULL_HANDLE)
+            vkDestroyShaderModule(device_, elementwise_shader_, nullptr);
         if (nll_loss_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
         if (transformer_shader_ != VK_NULL_HANDLE)
@@ -1236,6 +1246,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyPipelineLayout(device_, masked_compact_pipeline_layout_, nullptr);
         if (normalization_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, normalization_pipeline_layout_, nullptr);
+        if (elementwise_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(device_, elementwise_pipeline_layout_, nullptr);
         if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
         if (transformer_pipeline_layout_ != VK_NULL_HANDLE)
@@ -1284,6 +1296,9 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         if (normalization_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, normalization_descriptor_layout_,
                                          nullptr);
+        if (elementwise_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, elementwise_descriptor_layout_,
+                                         nullptr);
         if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
                                          nullptr);
@@ -1313,6 +1328,7 @@ VulkanCompute::~VulkanCompute() {
     pooling_pipeline_ = VK_NULL_HANDLE;
     interpolation_pipeline_ = VK_NULL_HANDLE;
     normalization_pipeline_ = VK_NULL_HANDLE;
+    elementwise_pipeline_ = VK_NULL_HANDLE;
     nll_loss_pipeline_ = VK_NULL_HANDLE;
     transformer_pipeline_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_ = VK_NULL_HANDLE;
@@ -1333,6 +1349,7 @@ VulkanCompute::~VulkanCompute() {
     pooling_pipeline_layout_ = VK_NULL_HANDLE;
     interpolation_pipeline_layout_ = VK_NULL_HANDLE;
     normalization_pipeline_layout_ = VK_NULL_HANDLE;
+    elementwise_pipeline_layout_ = VK_NULL_HANDLE;
     nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
     transformer_pipeline_layout_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1374,6 +1391,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, masked_compact_pipeline_, nullptr);
     if (normalization_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, normalization_pipeline_, nullptr);
+    if (elementwise_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, elementwise_pipeline_, nullptr);
     if (nll_loss_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, nll_loss_pipeline_, nullptr);
     if (transformer_pipeline_ != VK_NULL_HANDLE)
@@ -1400,6 +1419,7 @@ VulkanCompute::~VulkanCompute() {
     pooling_shader_ = VK_NULL_HANDLE;
     interpolation_shader_ = VK_NULL_HANDLE;
     normalization_shader_ = VK_NULL_HANDLE;
+    elementwise_shader_ = VK_NULL_HANDLE;
     nll_loss_shader_ = VK_NULL_HANDLE;
     transformer_shader_ = VK_NULL_HANDLE;
     f32_to_double_shader_ = VK_NULL_HANDLE;
@@ -1438,6 +1458,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyShaderModule(device_, masked_compact_shader_, nullptr);
     if (normalization_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, normalization_shader_, nullptr);
+    if (elementwise_shader_ != VK_NULL_HANDLE)
+        vkDestroyShaderModule(device_, elementwise_shader_, nullptr);
     if (nll_loss_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
     if (transformer_shader_ != VK_NULL_HANDLE)
@@ -1484,6 +1506,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipelineLayout(device_, masked_compact_pipeline_layout_, nullptr);
     if (normalization_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, normalization_pipeline_layout_, nullptr);
+    if (elementwise_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, elementwise_pipeline_layout_, nullptr);
     if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
     if (transformer_pipeline_layout_ != VK_NULL_HANDLE)
@@ -1535,6 +1559,9 @@ VulkanCompute::~VulkanCompute() {
                                      nullptr);
     if (normalization_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, normalization_descriptor_layout_,
+                                     nullptr);
+    if (elementwise_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, elementwise_descriptor_layout_,
                                      nullptr);
     if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
@@ -3307,6 +3334,15 @@ void VulkanCompute::dispatch_extra(
         fail_recording("reduction dispatch", error);
     }
     });
+}
+
+void VulkanCompute::elementwise(VkBuffer input, VkDeviceSize input_bytes,
+                                VkBuffer output, const ElementwiseParams &params) const {
+    dispatch_extra(input, output, input_bytes,
+                   static_cast<VkDeviceSize>(params.count) * sizeof(float),
+                   elementwise_pipeline_, elementwise_pipeline_layout_,
+                   elementwise_descriptor_layout_, &params, sizeof(params), params.count,
+                   nullptr, 0, false);
 }
 
 void VulkanCompute::cat_gather(VkBuffer input, VkDeviceSize input_range,

@@ -1,3 +1,4 @@
+#include <ATen/ops/cat.h>
 #include "autograd.h"
 #include "formatter_double.h"
 
@@ -96,6 +97,27 @@ at::Tensor stack_raw(at::TensorList tensors, int64_t dim) {
     return pytorch_vulkan::vulkan_stack_copy(tensors, dim);
 }
 
+// Stacks of other ranks compose from cat, which carries its own gradient.
+bool is_matrix_stack(at::TensorList tensors, int64_t dim) {
+    if (tensors.empty() || (dim != 0 && dim != 1))
+        return true; // stack_raw reports these
+    for (const auto &tensor : tensors)
+        if (tensor.dim() != 2 || !tensor.is_contiguous())
+            return false;
+    return true;
+}
+
+at::Tensor stack_by_cat(at::TensorList tensors, int64_t dim) {
+    std::vector<at::Tensor> parts;
+    parts.reserve(tensors.size());
+    for (const auto &tensor : tensors) {
+        TORCH_CHECK(tensor.sizes().equals(tensors[0].sizes()),
+                    "stack expects each tensor to be equal size");
+        parts.push_back(tensor.unsqueeze(dim));
+    }
+    return at::cat(parts, dim);
+}
+
 class StackAutogradFunction final
     : public torch::autograd::Function<StackAutogradFunction> {
   public:
@@ -129,6 +151,7 @@ class StackAutogradFunction final
 } // namespace
 
 at::Tensor autograd_stack(at::TensorList tensors, int64_t dim) {
+    if (!is_matrix_stack(tensors, dim)) return stack_by_cat(tensors, dim);
     if (tensors.empty()) return StackAutogradFunction::apply(tensors, dim);
     return with_vulkan_operation(allocation_runtime(tensors[0].storage().data_ptr()), [&]() -> at::Tensor {
         return StackAutogradFunction::apply(tensors, dim);
@@ -136,6 +159,7 @@ at::Tensor autograd_stack(at::TensorList tensors, int64_t dim) {
 }
 
 at::Tensor stack(at::TensorList tensors, int64_t dim) {
+    if (!is_matrix_stack(tensors, dim)) return stack_by_cat(tensors, dim);
     return stack_raw(tensors, dim);
 }
 
