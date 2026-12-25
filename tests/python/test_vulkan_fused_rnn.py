@@ -539,7 +539,7 @@ def test_rnn_sequence_rejects_new_submission_after_device_loss(vulkan_backend):
         assert not pytorch_vulkan._C.training_step_active()
         assert pytorch_vulkan._C.pending_compute_count() == 0
         assert pytorch_vulkan._C.execution_counter_snapshot() == before
-        print("fused-rnn-device-loss-ok")
+        print("fused-rnn-device-loss-ok", flush=True)
         """
     )
     environment = os.environ.copy()
@@ -554,8 +554,11 @@ def test_rnn_sequence_rejects_new_submission_after_device_loss(vulkan_backend):
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "fused-rnn-device-loss-ok" in result.stdout
+    # Device loss is a failed run: a lost device cannot be torn down, so shutdown
+    # contains it with exit 70. That skips Python's flush, hence flush=True above.
+    assert result.returncode == 70, result.stdout + result.stderr
+    assert "fused-rnn-device-loss-ok" in result.stdout, result.stderr
+    assert "Vulkan terminal fault: Python completion barrier failed" in result.stderr
 
 
 def test_rnn_sequence_training_step_updates_parameters_with_one_lifecycle(vulkan_backend):

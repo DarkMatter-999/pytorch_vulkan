@@ -325,7 +325,8 @@ def test_device_loss_quarantines_timing_context_and_rejects_new_work(timestamp_q
         else:
             raise AssertionError("device-loss context accepted new work")
         assert pytorch_vulkan._C.gpu_timing_snapshot() == []
-        print("timing-device-loss-ok")
+        pytorch_vulkan._C.cancel_training_step()
+        print("timing-device-loss-ok", flush=True)
         """
     )
     environment = os.environ.copy()
@@ -341,8 +342,11 @@ def test_device_loss_quarantines_timing_context_and_rejects_new_work(timestamp_q
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "timing-device-loss-ok" in result.stdout
+    # Device loss is a failed run: a lost device cannot be torn down, so shutdown
+    # contains it with exit 70. That skips Python's flush, hence flush=True above.
+    assert result.returncode == 70, result.stdout + result.stderr
+    assert "timing-device-loss-ok" in result.stdout, result.stderr
+    assert "Vulkan terminal fault: Python completion barrier failed" in result.stderr
 
 
 def test_runtime_foundation_benchmark_schema_is_machine_readable():
