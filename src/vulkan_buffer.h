@@ -110,6 +110,11 @@ class VulkanBuffer {
     VulkanBufferMapOps map_ops_for_testing_{};
     VulkanBufferResourceOps resource_ops_for_testing_{};
     void *mapped_base_ = nullptr;
+    VkMemoryPropertyFlags requested_properties_ = 0;
+
+    // Fixtures that inject driver calls own their handles; they are never pooled.
+    bool poolable() const;
+    bool recycle();
 
     VkResult map_memory(void **mapped) const;
     void unmap_memory() const;

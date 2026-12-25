@@ -196,6 +196,11 @@ PYBIND11_MODULE(_C, python_module) {
     module.def("training_step_active", [] {
         return python_platform()->compute().training_step_active();
     });
+    module.def_python("buffer_pool_snapshot", [] {
+        const auto pool = pytorch_vulkan::with_vulkan_python_native(
+            [] { return python_platform()->buffer_pool().snapshot(); });
+        return py::make_tuple(pool.hits, pool.buffers, pool.bytes);
+    });
     module.def("explicit_transfer_count",
                [] { return python_platform()->explicit_transfer_count(); });
     module.def("fallback_count", [] {

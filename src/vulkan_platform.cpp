@@ -513,7 +513,7 @@ VulkanPlatform::VulkanPlatform(bool enable_validation,
                 if (command_pool_ != VK_NULL_HANDLE)
                     vkDestroyCommandPool(device_, command_pool_, nullptr);
                 if (device_ != VK_NULL_HANDLE)
-                    vkDestroyDevice(device_, nullptr);
+                    destroy_device();
                 command_pool_ = VK_NULL_HANDLE;
                 device_ = VK_NULL_HANDLE;
             }
@@ -747,7 +747,7 @@ void VulkanPlatform::cleanup() noexcept {
         command_pool_ = VK_NULL_HANDLE;
     }
     if (device_ != VK_NULL_HANDLE) {
-        vkDestroyDevice(device_, nullptr);
+        destroy_device();
         device_ = VK_NULL_HANDLE;
     }
     if (debug_messenger_ != VK_NULL_HANDLE) {
@@ -989,7 +989,7 @@ void VulkanPlatform::destroy_empty_native_services() {
     std::lock_guard<std::mutex> queue(queue_mutex_);
     if (command_pool_ != VK_NULL_HANDLE) vkDestroyCommandPool(device_, command_pool_, nullptr);
     command_pool_ = VK_NULL_HANDLE;
-    if (device_ != VK_NULL_HANDLE) vkDestroyDevice(device_, nullptr);
+    if (device_ != VK_NULL_HANDLE) destroy_device();
     device_ = VK_NULL_HANDLE;
     if (debug_messenger_ != VK_NULL_HANDLE) {
         const auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(

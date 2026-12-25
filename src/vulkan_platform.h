@@ -1,5 +1,6 @@
 #pragma once
 
+#include "vulkan_buffer_pool.h"
 #include "vulkan_execution.h"
 #include "vulkan_lifecycle.h"
 
@@ -217,6 +218,7 @@ class VulkanPlatform {
                           uint32_t data) const;
     void copy_buffer(VkBuffer source, VkBuffer destination, VkDeviceSize size) const;
     VulkanBuffer &staging_buffer(VkDeviceSize size) const;
+    VulkanBufferPool &buffer_pool() const { return buffer_pool_; }
     // Reserves a transfer slot (flushing an open recording and waiting under capacity
     // pressure), THEN allocates exclusive host-visible staging. Call with no queue,
     // transfer or execution lock held. Never aliases staging_buffer().
@@ -339,6 +341,11 @@ class VulkanPlatform {
     mutable std::chrono::steady_clock::time_point completion_hold_deadline_{};
     mutable std::size_t completion_hold_expiry_count_ = 0;
     mutable std::unique_ptr<VulkanBuffer> staging_buffer_;
+    mutable VulkanBufferPool buffer_pool_;
+    void destroy_device() const {
+        VulkanBufferPool::destroy(device_, buffer_pool_.drain());
+        vkDestroyDevice(device_, nullptr);
+    }
     mutable VulkanTimingCounters timing_;
 };
 

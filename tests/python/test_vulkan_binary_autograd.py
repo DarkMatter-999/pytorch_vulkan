@@ -171,8 +171,8 @@ def test_binary_rejections_remain_explicit(vulkan_backend):
     rhs = cpu_rhs.to(vulkan_backend)
     torch.testing.assert_close(torch.mul(lhs, rhs).cpu(), torch.mul(cpu_lhs, cpu_rhs))
 
-    equal_lhs = torch.empty((2,), device=vulkan_backend)
-    equal_rhs = torch.empty((2,), device=vulkan_backend)
+    equal_lhs = torch.zeros((2,), device=vulkan_backend)
+    equal_rhs = torch.zeros((2,), device=vulkan_backend)
     torch.testing.assert_close(
         torch.add(equal_lhs, equal_rhs, alpha=2).cpu(),
         torch.add(equal_lhs.cpu(), equal_rhs.cpu(), alpha=2),
