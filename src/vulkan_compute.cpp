@@ -2021,16 +2021,16 @@ void VulkanCompute::validate_gemm_preflight(
                                      static_cast<uint32_t>(c_layout->strides[0]),
                                      m, n, "C");
         if (sizeof(GemmParams) > max_push_constants_size_ ||
-            2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_)
+            2U * 64U * 32U * sizeof(float) > max_compute_shared_memory_size_)
             throw std::invalid_argument("Vulkan batched GEMM exceeds device limits");
         return;
     }
-    const uint64_t m_groups = (static_cast<uint64_t>(m) + 15) / 16;
-    const uint64_t n_groups = (static_cast<uint64_t>(n) + 15) / 16;
+    const uint64_t m_groups = (static_cast<uint64_t>(m) + 63) / 64;
+    const uint64_t n_groups = (static_cast<uint64_t>(n) + 63) / 64;
     if (m == 0 || n == 0 || k == 0 || sizeof(GemmParams) > max_push_constants_size_ ||
         m_groups > max_compute_workgroup_count_y_ ||
         n_groups > max_compute_workgroup_count_x_ ||
-        2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_)
+        2U * 64U * 32U * sizeof(float) > max_compute_shared_memory_size_)
         throw std::invalid_argument("Vulkan GEMM exceeds device limits");
 
     const auto validate_matrix = [&](const VulkanTensorLayout &layout, uint32_t rows,
@@ -2194,15 +2194,15 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
             throw std::invalid_argument(
                 "Vulkan GEMM bias byte range is smaller than its footprint");
     };
-    const uint64_t m_groups = (static_cast<uint64_t>(m) + 15) / 16;
-    const uint64_t n_groups = (static_cast<uint64_t>(n) + 15) / 16;
+    const uint64_t m_groups = (static_cast<uint64_t>(m) + 63) / 64;
+    const uint64_t n_groups = (static_cast<uint64_t>(n) + 63) / 64;
     if ((batched && (m == 0 || n == 0 || k == 0)) ||
         (batched && sizeof(GemmParams) > max_push_constants_size_) ||
         (batched && dispatch_batches > max_compute_workgroup_count_z_) ||
         (batched &&
          (m_groups > max_compute_workgroup_count_y_ ||
           n_groups > max_compute_workgroup_count_x_)) ||
-        (batched && 2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_))
+        (batched && 2U * 64U * 32U * sizeof(float) > max_compute_shared_memory_size_))
         throw std::invalid_argument("Vulkan GEMM exceeds device limits");
     if (batched) {
         validate_layout(a, a_layout, 2, m, k, "A", false);

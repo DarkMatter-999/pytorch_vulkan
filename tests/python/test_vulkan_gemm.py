@@ -346,8 +346,15 @@ def test_addmm_rejects_output_input_aliasing(vulkan_backend):
         torch.addmm(self_tensor, a, b, out=a)
 
 
+def test_mm_accepts_a_million_rows(vulkan_backend):
+    a = torch.arange(1 << 20, dtype=torch.float32).reshape(-1, 1)
+    result = torch.mm(a.to(vulkan_backend), torch.full((1, 1), 2.0).to(vulkan_backend))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(result.cpu(), a * 2.0, rtol=0, atol=0)
+
+
 def test_mm_rejects_oversized_dispatch_dimensions(vulkan_backend):
-    a = torch.ones(1 << 20, 1, device=vulkan_backend)
+    a = torch.ones(1 << 22, 1, device=vulkan_backend)
     b = torch.ones(1, 1, device=vulkan_backend)
     with pytest.raises(RuntimeError, match="device limits|dispatch|dimension"):
         torch.mm(a, b)

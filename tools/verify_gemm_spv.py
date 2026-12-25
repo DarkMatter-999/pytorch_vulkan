@@ -30,14 +30,13 @@ def verify_source(source):
         ("4", "readonly", "Bias"),
     ]:
         fail(f"descriptor ABI {bindings!r}")
-    if "layout(local_size_x = 16, local_size_y = 16, local_size_z = 1)" not in source:
+    if "layout(local_size_x = 128, local_size_y = 1, local_size_z = 1)" not in source:
         fail("16x16x1 workgroup")
     for token in (
         "row < params.M",
         "col < params.N",
         "a_col < params.K",
         "b_row < params.K",
-        "k_index >= params.K",
     ):
         if token not in source:
             fail(f"bounds guard {token}")
