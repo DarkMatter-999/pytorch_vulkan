@@ -12,7 +12,7 @@ Vulkan primitives and contracts needed to make those paths work. A growing list
 of narrow kernels or successful hand-adapted models is progress, not the final
 compatibility target. Performance equivalence is a separate measurement goal.
 
-The supported build currently targets PyTorch 2.4.0. Record the exact installed
+The supported build currently targets PyTorch 2.16.0. Record the exact installed
 version, corresponding upstream revision and relevant source locations for each
 design. Review dependency maps when upgrading PyTorch; upstream internal routes
 and schemas can change.

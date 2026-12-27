@@ -185,4 +185,4 @@ def test_documented_unsupported_late_import_retains_engine_failure():
     assert 'RuntimeError: 0 <= device.index()' in result.stderr
     assert 'device_ready_queues_.size()' in result.stderr
     assert 'INTERNAL ASSERT FAILED' in result.stderr
-    assert 'torch/csrc/autograd/engine.cpp":1448' in result.stderr
+    assert 'torch/csrc/autograd/engine.cpp"' in result.stderr

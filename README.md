@@ -23,7 +23,7 @@ already provides full compatibility.
 
 Use the existing `build/` directory or follow the complete source-build
 procedure in [README-build.md](README-build.md). The supported configuration is
-Linux, PyTorch 2.4.0, Vulkan headers and loader, and the Vulkan validation
+Linux, PyTorch 2.16.0, Vulkan headers and loader, and the Vulkan validation
 layer. The extension is built from source; this project makes no wheel or
 package availability claim.
 
@@ -45,7 +45,7 @@ model = torch.nn.Linear(4, 2).to("vk:0")
 optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
 ```
 
-Upstream PyTorch 2.4.0 remains a required dependency, not a replacement runtime.
+Upstream PyTorch 2.16.0 remains a required dependency, not a replacement runtime.
 Public APIs such as `Tensor`, `tensor`, dtypes, `nn`, `optim`, and `autograd` resolve
 to upstream objects; existing Vulkan optimizer validation remains installed.
 Package-owned device/compiler helpers and `save`/`load` take precedence. In

@@ -238,7 +238,7 @@ float apply(float x) {
   case 18u: return a * x > b ? 1.0 : sigmoid(a * x);
   case 19u:                                             // hardswish
     return x < -3.0 ? 0.0 : (x > 3.0 ? x : x * (x + 3.0) / 6.0);
-  case 20u: return x < -3.0 ? 0.0 : (x <= 3.0 ? x / 3.0 + 0.5 : 1.0);
+  case 20u: return x <= -3.0 ? 0.0 : (x < 3.0 ? x / 3.0 + 0.5 : 1.0);
   case 21u: {                                           // clamp / hardtanh(a, b)
     float low = x < a ? a : x;
     return low > b ? b : low;

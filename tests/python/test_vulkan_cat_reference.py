@@ -37,7 +37,7 @@ def test_cpu_cat_rejects_incompatible_extents(tensors, dim):
 def test_cpu_cat_rejects_scalar_and_empty_list():
     with pytest.raises(RuntimeError, match="zero-dimensional"):
         torch.cat([torch.tensor(1.0)])
-    with pytest.raises(RuntimeError, match="non-empty list"):
+    with pytest.raises(ValueError, match="non-empty list"):
         torch.cat([])
 
 

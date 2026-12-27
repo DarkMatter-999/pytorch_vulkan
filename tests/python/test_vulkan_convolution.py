@@ -1714,7 +1714,8 @@ def test_transposed_output_descriptor_size_rejects_before_allocation(vulkan_back
     pytorch_vulkan._C.reset_execution_counters()
     before_live = pytorch_vulkan._C.live_resource_snapshot()[6]
     before_creations = pytorch_vulkan._C.timing_breakdown()["buffer_creations"]
-    with pytest.raises(ValueError, match="convolution has an invalid descriptor range"):
+    # The native check throws std::invalid_argument, which PyTorch reports as RuntimeError.
+    with pytest.raises(RuntimeError, match="convolution has an invalid descriptor range"):
         torch.ops.aten.convolution.default(
             x, weight, None, [1, 1073741823], [0, 0], [1, 1], True, [0, 0], 1,
         )

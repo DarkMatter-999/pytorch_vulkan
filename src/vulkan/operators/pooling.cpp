@@ -8,6 +8,7 @@
 #include "vulkan_platform.h"
 #include "backward_out.h"
 #include <ATen/native/Pool.h>
+#include <ATen/native/PoolingChecks.h>
 #include <ATen/MemoryOverlap.h>
 #include <c10/util/Exception.h>
 #include <limits>
@@ -335,8 +336,8 @@ at::Tensor avg_pool2d_backward_impl(
     const auto a = normalize_pool2d("avg_pool2d", kernel_size, stride, padding, {1}, ceil_mode);
     check_divisor(divisor_override);
     const auto s = pool2d_shape("avg_pool2d_backward", input, a);
-    at::native::avg_pool2d_backward_shape_check(
-        input, grad_output, s.batch, a.kH, a.kW, a.dH, a.dW, a.padH, a.padW, s.planes,
+    at::native::pool2d_backward_shape_check(
+        input, grad_output, c10::nullopt, a.kH, a.kW, a.dH, a.dW, a.padH, a.padW, 1, 1, s.planes,
         s.height, s.width, s.out_height, s.out_width, s.memory_format);
     check_pool_limits("avg_pool2d_backward", a, s);
     const auto make_grad_input = [&] {
@@ -440,7 +441,7 @@ at::Tensor max_pool2d_with_indices_backward(
     check_pool_indices(indices, op);
     const auto a = normalize_pool2d("max_pool2d", kernel_size, stride, padding, dilation, ceil_mode);
     const auto s = pool2d_shape(op, input, a);
-    at::native::max_pool2d_backward_shape_check(
+    at::native::pool2d_backward_shape_check(
         input, grad_output, indices, a.kH, a.kW, a.dH, a.dW, a.padH, a.padW, a.dilH, a.dilW,
         s.planes, s.height, s.width, s.out_height, s.out_width, s.memory_format);
     check_pool_limits(op, a, s);

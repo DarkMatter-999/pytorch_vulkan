@@ -44,6 +44,9 @@ bool is_pinned_vulkan(const at::Tensor &self,
 at::Tensor pin_memory_vulkan(const at::Tensor &self,
                              c10::optional<c10::Device> device) {
     record_pinned_kernel_call();
+    // PyTorch pins CPU tensors itself and only reaches this kernel for others.
+    TORCH_CHECK(self.device().is_cpu(), "cannot pin '", self.toString(),
+                "' only dense CPU tensors can be pinned");
     TORCH_CHECK(!device.has_value() ||
                     (device->type() == c10::DeviceType::PrivateUse1 &&
                      device->index() <= 0),

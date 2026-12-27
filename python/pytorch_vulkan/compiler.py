@@ -14,8 +14,11 @@ class VulkanCompilerError(RuntimeError):
     """Raised when a graph is outside the Vulkan compiler contract."""
 
 
-_SUPPORTED_MODULES = (torch.nn.Flatten, torch.nn.Linear, torch.nn.ReLU)
+# torch.compile inlines modules: the graph holds functional calls, and weights and
+# biases arrive as extra placeholders.
 _SUPPORTED_FUNCTIONS = {
+    torch.nn.functional.linear,
+    torch.nn.functional.relu,
     torch.ops.aten.linear.default,
     torch.ops.aten.relu.default,
     torch.ops.aten.reshape.default,
@@ -75,25 +78,20 @@ def _validate_value(value):
             _validate_value(item)
 
 
+def _is_batch_flatten(node):
+    """Return whether node is x.flatten(1, -1), what nn.Flatten() inlines to."""
+    if node.op != "call_method" or node.target != "flatten" or node.kwargs:
+        return False
+    return tuple(node.args[1:]) == (1, -1)
+
+
 def _validate_graph(gm):
     for node in gm.graph.nodes:
         if node.op in ("placeholder", "get_attr", "output"):
             continue
-        if node.op == "call_module":
-            try:
-                module = gm.get_submodule(node.target)
-            except AttributeError as error:
-                raise VulkanCompilerError(
-                    f"unsupported FX node call_module {node.target!r}"
-                ) from error
-            if not isinstance(module, _SUPPORTED_MODULES):
-                raise VulkanCompilerError(
-                    f"unsupported FX node call_module {type(module).__name__}"
-                )
-            if isinstance(module, torch.nn.Flatten) and (module.start_dim != 1 or module.end_dim != -1):
-                raise VulkanCompilerError("unsupported FX node Flatten configuration")
-            continue
         if node.op == "call_function" and node.target in _SUPPORTED_FUNCTIONS:
+            continue
+        if _is_batch_flatten(node):
             continue
         raise VulkanCompilerError(f"unsupported FX node {node.op} {node.target!r}")
 
@@ -107,90 +105,53 @@ def compiler_stats():
 
 
 def _linear_relu_replay(gm, inputs):
-    output_nodes = [node for node in gm.graph.nodes if node.op == "output"]
-    nodes = [node for node in gm.graph.nodes if node.op != "output"]
-    if len(output_nodes) != 1 or len(output_nodes[0].args) != 1:
-        return None
-    returned = output_nodes[0].args[0]
-    if isinstance(returned, (tuple, list)):
-        if len(returned) != 1:
+    """Run [flatten,] linear, relu, linear with one fused kernel, or return None."""
+    values = {}
+    calls = []
+    output = None
+    for node in gm.graph.nodes:
+        if node.op == "placeholder":
+            if len(values) == len(inputs):
+                return None
+            values[node] = inputs[len(values)]
+        elif node.op == "output":
+            output = node.args[0]
+        else:
+            calls.append(node)
+    if isinstance(output, (tuple, list)):
+        if len(output) != 1:
             return None
-        returned = returned[0]
-    if returned is not nodes[-1]:
+        output = output[0]
+    flatten = calls.pop(0) if calls and _is_batch_flatten(calls[0]) else None
+    if len(calls) != 3 or output is not calls[-1]:
         return None
-    if len(nodes) == 4:
-        flatten = None
-        placeholder, first_node, relu_node, second_node = nodes
-    elif len(nodes) == 5:
-        placeholder, flatten, first_node, relu_node, second_node = nodes
-        if flatten.op != "call_module":
-            return None
-        flatten_module = gm.get_submodule(flatten.target)
-        if not isinstance(flatten_module, torch.nn.Flatten):
-            return None
-        if flatten_module.start_dim != 1 or flatten_module.end_dim != -1:
-            return None
-        if flatten.args != (placeholder,) or flatten.kwargs:
-            return None
-    else:
+    first, relu, second = calls
+    linear = torch.nn.functional.linear
+    if (first.target is not linear or second.target is not linear
+            or relu.target is not torch.nn.functional.relu):
         return None
-    if [node.op for node in nodes if node is not flatten] != [
-        "placeholder", "call_module", "call_module", "call_module"
-    ]:
+    if (first.kwargs or second.kwargs or len(first.args) != 3 or len(second.args) != 3
+            or relu.args != (first,) or second.args[0] is not relu):
         return None
-    if (
-        first_node.args != ((flatten if flatten is not None else placeholder),)
-        or relu_node.args != (first_node,)
-        or second_node.args != (relu_node,)
-        or any(node.kwargs for node in (first_node, relu_node, second_node))
-    ):
+    data = first.args[0] if flatten is None else flatten.args[0]
+    if flatten is not None and first.args[0] is not flatten:
         return None
-    if len({node.target for node in (first_node, relu_node, second_node)}) != 3:
+    parameters = (*first.args[1:], *second.args[1:])
+    if data not in values or any(node not in values for node in parameters):
         return None
-    first = gm.get_submodule(first_node.target)
-    relu = gm.get_submodule(relu_node.target)
-    second = gm.get_submodule(second_node.target)
-    if not isinstance(first, torch.nn.Linear) or not isinstance(relu, torch.nn.ReLU) or not isinstance(second, torch.nn.Linear):
+    x = values[data]
+    weight, bias, next_weight, next_bias = (values[node] for node in parameters)
+    if x.ndim < 2 or weight.ndim != 2 or next_weight.ndim != 2:
         return None
-    if len(inputs) != 1 or inputs[0].ndim < 2:
-        return None
-    if any(_is_symbolic_dimension(dim) for dim in inputs[0].shape):
-        return None
-    if inputs[0].ndim == 2:
-        input_features = inputs[0].shape[1]
-    else:
-        input_features = 1
-        for dimension in inputs[0].shape[1:]:
-            input_features *= dimension
-    if (
-        first.in_features != input_features
-        or first.out_features != second.in_features
-        or first.weight.ndim != 2
-        or tuple(first.weight.shape) != (first.out_features, first.in_features)
-        or second.weight.ndim != 2
-        or tuple(second.weight.shape) != (second.out_features, second.in_features)
-        or first.bias is None
-        or second.bias is None
-        or first.bias.ndim != 1
-        or tuple(first.bias.shape) != (first.out_features,)
-        or second.bias.ndim != 1
-        or tuple(second.bias.shape) != (second.out_features,)
-        or first.weight.dtype != second.weight.dtype
-        or first.weight.device != second.weight.device
-        or first.weight.layout != second.weight.layout
-        or first.bias.dtype != second.bias.dtype
-        or first.bias.device != second.bias.device
-        or first.bias.layout != second.bias.layout
-    ):
-        return None
-    fused_input = inputs[0]
     if flatten is not None:
-        fused_input = inputs[0].reshape(inputs[0].shape[0], first.in_features)
-    return (torch.nn.functional.linear(
-        torch.ops.pytorch_vulkan.linear_relu(fused_input, first.weight, first.bias),
-        second.weight,
-        second.bias,
-    ),)
+        x = x.flatten(1, -1)
+    if (x.shape[-1] != weight.shape[1]
+            or tuple(bias.shape) != (weight.shape[0],)
+            or next_weight.shape[1] != weight.shape[0]
+            or tuple(next_bias.shape) != (next_weight.shape[0],)):
+        return None
+    hidden = torch.ops.pytorch_vulkan.linear_relu(x, weight, bias)
+    return (linear(hidden, next_weight, next_bias),)
 
 
 def vulkan_backend(gm, example_inputs):

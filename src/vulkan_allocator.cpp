@@ -448,11 +448,6 @@ const at::Tensor &vulkan_resize_(
         concrete_size.push_back(value);
     }
 
-    // Match ResizeCommon.h's pinned named route: same-shape, no-format is a
-    // no-op; named shape changes and explicit formats reject before mutation.
-    if (self.has_names())
-        return at::native::resize_named_tensor_(self, concrete_size, memory_format);
-
     const auto old_sizes = impl->sym_sizes();
     if (old_sizes.equals(size) && !memory_format.has_value())
         return self;
@@ -486,7 +481,7 @@ const at::Tensor &vulkan_resize_(
         pytorch_vulkan::allocation_runtime(self.storage().data_ptr()), [&]() -> const at::Tensor& {
     if (!new_shape_is_empty &&
         static_cast<uint64_t>(target_bytes) > self.storage().nbytes()) {
-        at::GetPrivateUse1HooksInterface()->resizePrivateUse1Bytes(
+        at::detail::getPrivateUse1Hooks().resizePrivateUse1Bytes(
             self.storage(), static_cast<size_t>(target_bytes));
     }
 
@@ -570,7 +565,7 @@ at::Tensor &vulkan_set_storage_(at::Tensor &self, c10::Storage storage,
     // exceeds it. Route that growth through the accepted PrivateUse1 hook.
     if (!empty && required_bytes > storage.nbytes()) {
         TORCH_CHECK(storage.resizable(), "Trying to resize storage that is not resizable");
-        at::GetPrivateUse1HooksInterface()->resizePrivateUse1Bytes(storage, required_bytes);
+        at::detail::getPrivateUse1Hooks().resizePrivateUse1Bytes(storage, required_bytes);
     }
 
     auto *impl = self.unsafeGetTensorImpl();

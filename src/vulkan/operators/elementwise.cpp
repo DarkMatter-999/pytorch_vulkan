@@ -410,7 +410,7 @@ at::Tensor &pow_tensor_(at::Tensor &self, const at::Tensor &exponent) {
 }
 
 at::Tensor div_mode(const at::Tensor &self, const at::Tensor &other,
-                    c10::optional<c10::string_view> mode) {
+                    c10::optional<std::string_view> mode) {
     if (!mode)
         return at::div(self, other);
     TORCH_CHECK(*mode == "trunc" || *mode == "floor",
@@ -424,7 +424,7 @@ at::Tensor div_mode(const at::Tensor &self, const at::Tensor &other,
     return ints::binary(floor ? ints::Op::FloorDiv : ints::Op::TruncDiv, self, other);
 }
 at::Tensor &div_out_mode(const at::Tensor &self, const at::Tensor &other,
-                         c10::optional<c10::string_view> mode, at::Tensor &out) {
+                         c10::optional<std::string_view> mode, at::Tensor &out) {
     return write_out(div_mode(self, other, mode), out);
 }
 

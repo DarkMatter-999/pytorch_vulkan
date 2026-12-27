@@ -144,13 +144,13 @@ at::Tensor tanh_tensor(const at::Tensor &input) {
 }
 
 namespace {
-void check_gelu(c10::string_view approximate) {
+void check_gelu(std::string_view approximate) {
     TORCH_CHECK(approximate == "tanh" || approximate == "none",
                 "approximate argument must be either none or tanh");
 }
 } // namespace
 
-at::Tensor gelu_tensor(const at::Tensor &input, c10::string_view approximate) {
+at::Tensor gelu_tensor(const at::Tensor &input, std::string_view approximate) {
     check_gelu(approximate);
     if (approximate == "none")
         return gelu_exact(input);
@@ -199,7 +199,7 @@ at::Tensor tanh_backward_tensor(const at::Tensor &output, const at::Tensor &grad
 }
 
 at::Tensor gelu_backward_tensor(const at::Tensor &input, const at::Tensor &grad,
-                                c10::string_view approximate) {
+                                std::string_view approximate) {
     TORCH_CHECK(!c10::GradMode::is_enabled(),
                 "Vulkan gelu does not support higher-order gradients");
     check_gelu(approximate);
@@ -230,7 +230,7 @@ at::Tensor &tanh_backward_out(const at::Tensor &grad_output, const at::Tensor &o
 }
 
 at::Tensor &gelu_backward_out(const at::Tensor &grad_output, const at::Tensor &input,
-                              c10::string_view approximate, at::Tensor &grad_input) {
+                              std::string_view approximate, at::Tensor &grad_input) {
     check_gelu(approximate);
     if (approximate == "none")
         return grad_input.copy_(gelu_exact_backward(grad_output, input));
@@ -279,7 +279,7 @@ at::Tensor &tanh_out(const at::Tensor &input, at::Tensor &out) {
                                               "tanh");
 }
 
-at::Tensor &gelu_out(const at::Tensor &input, c10::string_view approximate,
+at::Tensor &gelu_out(const at::Tensor &input, std::string_view approximate,
                      at::Tensor &out) {
     check_gelu(approximate);
     if (approximate == "none") {
@@ -320,7 +320,7 @@ at::Tensor &reject_tanh_inplace(at::Tensor &self) {
     return self;
 }
 
-at::Tensor &reject_gelu_inplace(at::Tensor &self, c10::string_view approximate) {
+at::Tensor &reject_gelu_inplace(at::Tensor &self, std::string_view approximate) {
     (void)approximate;
     TORCH_CHECK(false, "Vulkan gelu in-place variants are unsupported");
     return self;

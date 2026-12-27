@@ -45,8 +45,8 @@ def test_environment_record_contains_versions_and_repository_provenance():
     assert isinstance(record["repository"]["submodules"], list)
     assert record["python"]["version"]
     assert record["torch"]["status"] == "available"
-    assert record["torch"]["version"].split("+", 1)[0] == "2.4.0"
-    assert record["torch"]["supported_2_4"] is True
+    assert record["torch"]["version"].split("+", 1)[0] == "2.16.0"
+    assert record["torch"]["supported"] is True
     assert record["tools"]["cmake"]["status"] in {"available", "unavailable"}
     assert record["tools"]["vulkaninfo"]["status"] in {"available", "unavailable"}
 
@@ -58,8 +58,8 @@ def test_environment_record_reports_unavailable_optional_command():
     assert record["probes"]["command-that-does-not-exist"]["error"]
 
 
-def test_supported_torch_version_requires_exact_2_4_0_base():
-    assert _supported_torch_version("2.4.0") is True
-    assert _supported_torch_version("2.4.0+cpu") is True
-    assert _supported_torch_version("2.4.1") is False
-    assert _supported_torch_version("2.4.0a0") is False
+def test_supported_torch_version_requires_exact_2_16_0_base():
+    assert _supported_torch_version("2.16.0") is True
+    assert _supported_torch_version("2.16.0+cpu") is True
+    assert _supported_torch_version("2.16.1") is False
+    assert _supported_torch_version("2.16.0a0") is False

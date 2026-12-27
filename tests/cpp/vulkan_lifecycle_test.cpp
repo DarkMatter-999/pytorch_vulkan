@@ -331,7 +331,19 @@ void child_case(const std::string& name, int fd) {
             if (clock.time == VulkanHostTime{} + std::chrono::seconds(20)) evidence.log("owner-deadline-20");
         };
         coordinator->close(native ? VulkanCloseBoundary::PythonNative : VulkanCloseBoundary::NativeEarly);
-        std::_Exit(125);
+        if (!native) std::_Exit(125);
+        // PyTorch leaves some tensors alive at interpreter exit. They leak, with
+        // the runtime and its services, instead of faulting the process.
+        expect(evidence.events.empty(), "leaked runtime must keep its services and root");
+        expect(clock.time < VulkanHostTime{} + std::chrono::seconds(20),
+               "a leaked owner must not hold exit for the whole close budget");
+        std::weak_ptr<void> leaked = opaque_tls;
+        opaque_tls.reset();
+        expect(!leaked.expired(), "leaked root must never be destroyed, even once released");
+        expect(!coordinator->observe(), "closed coordinator must not hand out the leaked root");
+        coordinator->check_late();
+        evidence.log("owner-leaked");
+        std::_Exit(0);
     }
     if (name == "owner-post-service-persistent") {
         std::weak_ptr<void> weak = root;
@@ -873,7 +885,7 @@ void run(const std::string& name) {
     }
     else if (name == "owner-reconciliation-persistent") {
         child_expect("owner-tail-persistent", 70, "complete\ncaptures-released\nowner-deadline-20\n");
-        child_expect("owner-tail-persistent-native", 70, "owner-deadline-20\n");
+        child_expect("owner-tail-persistent-native", 0, "owner-leaked\n");
         child_expect("owner-post-service-persistent", 70, "complete\ncaptures-released\nservices\nowner-deadline-20\n");
     }
     else if (name == "owner-reconciliation-cross-roots") owner_cross_roots();

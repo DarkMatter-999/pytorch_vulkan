@@ -1,7 +1,7 @@
 #pragma once
 
 #include <ATen/ATen.h>
-#include <c10/util/string_view.h>
+#include <string_view>
 #include <torch/autograd.h>
 #include "vulkan_allocator.h"
 
@@ -133,7 +133,7 @@ at::Tensor autograd_abs(const at::Tensor &input);
 at::Tensor autograd_relu(const at::Tensor &input);
 at::Tensor autograd_sigmoid(const at::Tensor &input);
 at::Tensor autograd_tanh(const at::Tensor &input);
-at::Tensor autograd_gelu(const at::Tensor &input, c10::string_view approximate);
+at::Tensor autograd_gelu(const at::Tensor &input, std::string_view approximate);
 at::Tensor neg_backward(const at::Tensor &grad);
 
 template <RawBinaryTensorForward Forward, RawBinaryTensorBackward BackwardLhs,
