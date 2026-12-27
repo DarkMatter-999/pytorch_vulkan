@@ -267,7 +267,7 @@ class RnnSequenceAutograd final : public torch::autograd::Function<RnnSequenceAu
         return with_vulkan_operation(allocation_platform(input.storage().data_ptr()).runtime_lifecycle(), [&]() -> at::Tensor {
         at::AutoDispatchBelowAutograd guard;
         auto output = rnn_sequence_forward(input, weight, recurrent_weight, bias);
-        ctx->save_for_backward({input, weight, recurrent_weight, bias, output});
+        ctx->save_for_backward({input, weight, recurrent_weight, bias, output.detach()});
         return output;
         });
     }
@@ -275,14 +275,14 @@ class RnnSequenceAutograd final : public torch::autograd::Function<RnnSequenceAu
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_gradients) {
-        at::AutoDispatchBelowAutograd guard;
         TORCH_CHECK(!c10::GradMode::is_enabled(),
                     "Vulkan RNN sequence does not support higher-order gradients");
         if (!incoming_gradients[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return with_vulkan_operation(allocation_platform(incoming_gradients[0].storage().data_ptr()).runtime_lifecycle(), [&]() -> torch::autograd::variable_list {
         auto gradients = std::move(incoming_gradients);
-        const auto saved = ctx->get_saved_variables();
         auto gradients_out = rnn_sequence_backward_impl(
             gradients[0], saved[0], saved[1], saved[2], saved[3], saved[4],
             saved[0].requires_grad(), saved[1].requires_grad(),

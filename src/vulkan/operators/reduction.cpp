@@ -73,12 +73,13 @@ class ReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
-        auto input = ctx->get_saved_variables()[0];
+        const at::Tensor &input = saved[0];
         pytorch_vulkan::validate_operator_rank(input.dim(),
                                                Mean ? "mean backward" : "sum backward");
         const at::Tensor &grad = grads[0];
@@ -345,7 +346,7 @@ class ExtendedReductionAutograd final
                                                 : "prod");
         // The backward shader reads a dense input; views get their gradient from
         // the dense shape and pass it on to their base.
-        ctx->save_for_backward({input.contiguous(), output});
+        ctx->save_for_backward({input.contiguous(), output.detach()});
         ctx->saved_data["dim"] = normalized[0];
         ctx->saved_data["keepdim"] = keepdim;
         return output;
@@ -354,12 +355,12 @@ class ExtendedReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
-        auto saved = ctx->get_saved_variables();
         return {reduction_backward_dispatch(saved[0], saved[1], grads[0],
                                             ctx->saved_data["dim"].toInt(),
                                             Operation == 4   ? 2u
@@ -381,7 +382,7 @@ class SoftmaxAutograd final : public torch::autograd::Function<SoftmaxAutograd> 
         auto output =
             logarithmic ? pytorch_vulkan::log_softmax_tensor(input, dim, half_to_float)
                         : pytorch_vulkan::softmax_tensor(input, dim, half_to_float);
-        ctx->save_for_backward({input.contiguous(), output});
+        ctx->save_for_backward({input.contiguous(), output.detach()});
         ctx->saved_data["dim"] = dim < 0 ? dim + input.dim() : dim;
         ctx->saved_data["logarithmic"] = logarithmic;
         return output;
@@ -390,12 +391,12 @@ class SoftmaxAutograd final : public torch::autograd::Function<SoftmaxAutograd> 
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
-        auto saved = ctx->get_saved_variables();
         return {reduction_backward_dispatch(
                     saved[0], saved[1], grads[0], ctx->saved_data["dim"].toInt(),
                     ctx->saved_data["logarithmic"].toBool() ? 4u : 3u, true),
