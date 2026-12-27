@@ -22,16 +22,6 @@ def _assert_no_vulkan_work():
     assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 0, 0, 0)
 
 
-FLOAT16_ALLOCATION_ERROR = (
-    "Vulkan float16 support is deferred; allocation cannot use float16 until its "
-    "storage, transfer, shader, promotion, and autograd contracts are implemented"
-)
-FLOAT16_STORAGE_ERROR = (
-    "Vulkan float16 support is deferred; storage cannot use float16 until its "
-    "storage, transfer, shader, promotion, and autograd contracts are implemented"
-)
-
-
 def _exact_error(message):
     return re.escape(message)
 
@@ -112,72 +102,27 @@ def test_bool_invalid_device_index_is_rejected(vulkan_backend):
     )
 
 
-def test_float16_contiguous_allocation_is_rejected_before_materialization(
-    vulkan_backend,
-):
-    _assert_rejected(
-        lambda: torch.empty((2,), dtype=torch.float16, device=vulkan_backend),
-        _exact_error(FLOAT16_ALLOCATION_ERROR),
-    )
+@pytest.mark.parametrize("strides", [(2, 1), (1, 2)])
+def test_float16_allocation_matches_cpu_metadata(vulkan_backend, strides):
+    actual = torch.empty_strided((2, 2), strides, dtype=torch.float16, device=vulkan_backend)
+    assert (actual.dtype, actual.shape, actual.stride()) == (torch.float16, (2, 2), strides)
 
 
-def test_float16_non_contiguous_allocation_is_rejected_before_materialization(
-    vulkan_backend,
-):
-    _assert_rejected(
-        lambda: torch.empty_strided(
-            (2, 2), (1, 2), dtype=torch.float16, device=vulkan_backend
-        ),
-        _exact_error(FLOAT16_ALLOCATION_ERROR),
-    )
+@pytest.mark.parametrize("transpose", [False, True])
+def test_float16_transfers_round_trip(vulkan_backend, transpose):
+    source = torch.arange(6, dtype=torch.float16).reshape(2, 3)
+    source = source.t() if transpose else source
+    assert torch.equal(source.to(vulkan_backend).cpu(), source)
 
 
-def test_float16_cpu_to_vulkan_transfer_is_rejected_before_dispatch(vulkan_backend):
-    source = torch.empty((2,), dtype=torch.float16)
-    pytorch_vulkan._C.reset_execution_counters()
-    _assert_rejected(
-        lambda: source.to(vulkan_backend), _exact_error(FLOAT16_ALLOCATION_ERROR)
-    )
-    _assert_no_vulkan_work()
-
-
-def test_float16_non_contiguous_cpu_to_vulkan_transfer_is_rejected(
-    vulkan_backend,
-):
-    source = torch.empty((2, 2), dtype=torch.float16).t()
-    assert not source.is_contiguous()
-    _assert_rejected(
-        lambda: source.to(vulkan_backend), _exact_error(FLOAT16_ALLOCATION_ERROR)
-    )
-
-
-def test_float16_vulkan_to_cpu_transfer_is_rejected_at_allocation_boundary(
-    vulkan_backend,
-):
-    _assert_rejected(
-        lambda: torch.empty((2,), dtype=torch.float16, device=vulkan_backend).to("cpu"),
-        _exact_error(FLOAT16_ALLOCATION_ERROR),
-    )
-
-
-def test_float16_cpu_to_vulkan_copy_is_rejected_before_dispatch(vulkan_backend):
-    destination = torch.empty((2,), dtype=torch.float32, device=vulkan_backend)
-    source = torch.empty((2,), dtype=torch.float16)
-    pytorch_vulkan._C.reset_execution_counters()
-    _assert_rejected(
-        lambda: destination.copy_(source), _exact_error(FLOAT16_STORAGE_ERROR)
-    )
-    _assert_no_vulkan_work()
-
-
-def test_float16_vulkan_to_cpu_copy_is_rejected_before_dispatch(vulkan_backend):
-    source = torch.empty((2,), dtype=torch.float32, device=vulkan_backend)
-    destination = torch.empty((2,), dtype=torch.float16)
-    pytorch_vulkan._C.reset_execution_counters()
-    _assert_rejected(
-        lambda: destination.copy_(source), _exact_error(FLOAT16_STORAGE_ERROR)
-    )
-    _assert_no_vulkan_work()
+def test_float16_copies_convert_in_both_directions(vulkan_backend):
+    wide = torch.tensor([0.1, -2.0, 1e5])
+    device = torch.empty(3, device=vulkan_backend)
+    device.copy_(wide.half())
+    torch.testing.assert_close(device.cpu(), wide.half().float(), rtol=0, atol=0)
+    narrow = torch.empty(3, dtype=torch.float16)
+    narrow.copy_(wide.to(vulkan_backend))
+    torch.testing.assert_close(narrow, wide.half(), rtol=0, atol=0)
 
 
 def test_integer_copy_to_vulkan_float32_converts(vulkan_backend):
@@ -246,19 +191,8 @@ def test_float16_cpu_promotion_observations(operation, expected_dtype, expected_
     assert result.shape == expected_shape
 
 
-def test_float16_operator_request_is_rejected_before_dispatch(vulkan_backend):
-    _assert_rejected(
-        lambda: torch.neg(
-            torch.empty((2,), dtype=torch.float16, device=vulkan_backend)
-        ),
-        _exact_error(FLOAT16_ALLOCATION_ERROR),
-    )
-
-
-def test_float16_scalar_form_is_rejected_before_dispatch(vulkan_backend):
-    _assert_rejected(
-        lambda: torch.add(
-            torch.empty((2,), dtype=torch.float16, device=vulkan_backend), 1.0
-        ),
-        _exact_error(FLOAT16_ALLOCATION_ERROR),
-    )
+def test_float16_operator_and_scalar_form_match_cpu(vulkan_backend):
+    source = torch.tensor([1.5, -2.25], dtype=torch.float16)
+    device = source.to(vulkan_backend)
+    for operation in (torch.neg, lambda value: value + 1.0):
+        torch.testing.assert_close(operation(device).cpu(), operation(source), rtol=0, atol=0)

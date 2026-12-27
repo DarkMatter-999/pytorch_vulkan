@@ -1,6 +1,7 @@
 #include "autograd.h"
 #include "binary.h"
 #include "out.h"
+#include "half.h"
 
 #include <torch/library.h>
 
@@ -40,10 +41,10 @@ at::Tensor &mul_inplace_scalar(at::Tensor &self, const at::Scalar &other) {
 } // namespace
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("mul.Scalar", &mul_scalar);
-    m.impl("mul.Tensor", &mul_tensor);
-    m.impl("mul.out", &mul_out);
-    m.impl("mul.Scalar_out", &mul_scalar_out);
-    m.impl("mul_.Tensor", &mul_inplace_tensor);
-    m.impl("mul_.Scalar", &mul_inplace_scalar);
+    m.impl("mul.Scalar", pytorch_vulkan::half::promoting<&mul_scalar>);
+    m.impl("mul.Tensor", pytorch_vulkan::half::promoting<&mul_tensor>);
+    m.impl("mul.out", pytorch_vulkan::half::promoting<&mul_out>);
+    m.impl("mul.Scalar_out", pytorch_vulkan::half::promoting<&mul_scalar_out>);
+    m.impl("mul_.Tensor", pytorch_vulkan::half::promoting<&mul_inplace_tensor>);
+    m.impl("mul_.Scalar", pytorch_vulkan::half::promoting<&mul_inplace_scalar>);
 }

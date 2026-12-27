@@ -14,19 +14,14 @@ namespace pytorch_vulkan {
 bool formatter_double_supported() { return platform()->supports_formatter_double(); }
 
 void validate_vulkan_dtype(c10::ScalarType dtype, const char *operation) {
-    if (dtype == at::kHalf) {
-        TORCH_CHECK(
-            false, "Vulkan float16 support is deferred; ", operation,
-            " cannot use float16 until its storage, transfer, shader, promotion, "
-            "and autograd contracts are implemented");
-    }
     if (dtype == at::kDouble) {
         TORCH_CHECK(formatter_double_supported(),
                     "Vulkan formatter Double support requires the shaderFloat64 device "
                     "feature");
         return;
     }
-    if (dtype == at::kLong || dtype == at::kInt)
+    // float16 is stored as is; kernels check the dtypes they can compute in.
+    if (dtype == at::kLong || dtype == at::kInt || dtype == at::kHalf)
         return;
     TORCH_CHECK(dtype == at::kFloat || dtype == at::kBool, "Vulkan ", operation,
                 " supports only float32 and bool tensors, got ", dtype);

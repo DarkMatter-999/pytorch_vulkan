@@ -1,4 +1,5 @@
 #include "integer.h"
+#include "half.h"
 #include "formatter_double.h"
 #include "select.h"
 
@@ -225,9 +226,9 @@ at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("min", &pytorch_vulkan::formatter_double_min);
     m.impl("max", &pytorch_vulkan::formatter_double_max);
-    m.impl("div.Tensor", &pytorch_vulkan::formatter_double_div);
-    m.impl("ne.Tensor", &pytorch_vulkan::formatter_double_ne);
-    m.impl("gt.Scalar", &pytorch_vulkan::formatter_double_gt);
-    m.impl("lt.Scalar", &pytorch_vulkan::formatter_double_lt);
+    m.impl("div.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_div>);
+    m.impl("ne.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_ne>);
+    m.impl("gt.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_gt>);
+    m.impl("lt.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_lt>);
     m.impl("_local_scalar_dense", &pytorch_vulkan::formatter_double_local_scalar_dense);
 }

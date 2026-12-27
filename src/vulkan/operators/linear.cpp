@@ -1,4 +1,5 @@
 #include "linear.h"
+#include "half.h"
 
 #include "autograd.h"
 #include "binary.h"
@@ -984,12 +985,12 @@ at::Tensor &addmm_out(const at::Tensor &self, const at::Tensor &mat1,
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("dot", &pytorch_vulkan::dot);
-    m.impl("mv", &pytorch_vulkan::mv);
-    m.impl("mm", &pytorch_vulkan::mm);
-    m.impl("bmm", &pytorch_vulkan::bmm);
-    m.impl("addmm", &pytorch_vulkan::addmm);
-    m.impl("addmm.out", &pytorch_vulkan::addmm_out);
+    m.impl("dot", pytorch_vulkan::half::matching<&pytorch_vulkan::dot>);
+    m.impl("mv", pytorch_vulkan::half::matching<&pytorch_vulkan::mv>);
+    m.impl("mm", pytorch_vulkan::half::matching<&pytorch_vulkan::mm>);
+    m.impl("bmm", pytorch_vulkan::half::matching<&pytorch_vulkan::bmm>);
+    m.impl("addmm", pytorch_vulkan::half::matching<&pytorch_vulkan::addmm>);
+    m.impl("addmm.out", pytorch_vulkan::half::matching<&pytorch_vulkan::addmm_out>);
 }
 
 TORCH_LIBRARY(pytorch_vulkan, m) {
@@ -997,9 +998,9 @@ TORCH_LIBRARY(pytorch_vulkan, m) {
 }
 
 TORCH_LIBRARY_IMPL(pytorch_vulkan, PrivateUse1, m) {
-    m.impl("linear_relu", &pytorch_vulkan::linear_relu);
+    m.impl("linear_relu", pytorch_vulkan::half::matching<&pytorch_vulkan::linear_relu>);
 }
 
 TORCH_LIBRARY_IMPL(pytorch_vulkan, AutogradPrivateUse1, m) {
-    m.impl("linear_relu", &pytorch_vulkan::autograd_linear_relu);
+    m.impl("linear_relu", pytorch_vulkan::half::matching<&pytorch_vulkan::autograd_linear_relu>);
 }

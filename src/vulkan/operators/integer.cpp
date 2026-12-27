@@ -34,6 +34,7 @@ uint32_t type_code(at::ScalarType type) {
     case at::kInt: return 1;
     case at::kLong: return 2;
     case at::kBool: return 3;
+    case at::kHalf: return 4; // Convert only
     default:
         TORCH_CHECK(false, "Vulkan integer operations do not support ", type);
     }
@@ -59,6 +60,10 @@ void dispatch(Op op, const Operand &a, const Operand &b, const std::optional<at:
                 "Vulkan integer element count exceeds the supported range");
     if (count == 0 || invocations == 0)
         return;
+    for (const at::Tensor *tensor : {a.tensor ? &*a.tensor : nullptr, b.tensor ? &*b.tensor : nullptr,
+                                     c ? &*c : nullptr, static_cast<const at::Tensor *>(&output)})
+        TORCH_CHECK(op == Op::Convert || !tensor || tensor->scalar_type() != at::kHalf,
+                    "Vulkan indexing and integer kernels do not support float16 yet");
     // Unused bindings repeat some live tensor; the shader never reads them.
     const at::Tensor filler = a.tensor   ? *a.tensor
                               : b.tensor ? *b.tensor
@@ -89,14 +94,14 @@ void dispatch(Op op, const Operand &a, const Operand &b, const std::optional<at:
     const VulkanBuffer *buffers[3];
     for (int i = 0; i < 3; ++i) {
         TORCH_CHECK(values[i].is_contiguous(), "Vulkan integer operand must be contiguous");
-        layouts.push_back(inspect_vulkan_tensor_layout(values[i], "integer operand"));
+        layouts.push_back(inspect_vulkan_tensor_layout(values[i], "integer operand", true));
         buffers[i] = &allocation_buffer(values[i].storage().data_ptr());
     }
     const VulkanTensorLayout *pointers[] = {&layouts[0], &layouts[1], &layouts[2]};
     const auto &data = output.storage().data_ptr();
     allocation_platform(data).compute().integer(
         buffers, pointers, allocation_buffer(data),
-        inspect_vulkan_tensor_layout(output, "integer output"), params,
+        inspect_vulkan_tensor_layout(output, "integer output", true), params,
         static_cast<uint32_t>(invocations));
 }
 
@@ -709,10 +714,17 @@ at::Tensor unary(Op op, const at::Tensor &self) {
 
 at::Tensor convert(const at::Tensor &self, at::ScalarType type) {
     return in_operation(self, [&]() -> at::Tensor {
+        const bool half_source = self.scalar_type() == at::kHalf;
+        const bool half_output = type == at::kHalf;
+        // The shader converts float16 to and from float32 only.
+        if (half_source != half_output && self.scalar_type() != at::kFloat && type != at::kFloat)
+            return convert(convert(self, at::kFloat), type);
         const at::Tensor source = self.contiguous();
         at::Tensor output = allocate(self.sizes(), self, type);
+        // One invocation per written word: two float16 elements share one.
+        const int64_t invocations = half_output ? (output.numel() + 1) / 2 : output.numel();
         if (output.numel() != 0)
-            dispatch(Op::Convert, source, {}, {}, output, output.numel(), output.numel());
+            dispatch(Op::Convert, source, {}, {}, output, output.numel(), invocations);
         return output;
     });
 }

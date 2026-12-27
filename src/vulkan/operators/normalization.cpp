@@ -1,4 +1,5 @@
 #include "normalization.h"
+#include "half.h"
 
 #include "capability.h"
 #include "vulkan_allocator.h"
@@ -381,8 +382,8 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> native_layer_norm_backward(
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("native_batch_norm", &pytorch_vulkan::native_batch_norm);
+    m.impl("native_batch_norm", pytorch_vulkan::half::matching<&pytorch_vulkan::native_batch_norm>);
     m.impl("native_batch_norm_backward", &pytorch_vulkan::native_batch_norm_backward);
-    m.impl("native_layer_norm", &pytorch_vulkan::native_layer_norm);
+    m.impl("native_layer_norm", pytorch_vulkan::half::matching<&pytorch_vulkan::native_layer_norm>);
     m.impl("native_layer_norm_backward", &pytorch_vulkan::native_layer_norm_backward);
 }

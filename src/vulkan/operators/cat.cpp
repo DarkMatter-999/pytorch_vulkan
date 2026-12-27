@@ -1,4 +1,5 @@
 #include "cat.h"
+#include "half.h"
 #include "integer.h"
 
 #include <algorithm>
@@ -284,4 +285,4 @@ at::Tensor cat_dispatch(const c10::IListRef<at::Tensor> &inputs, int64_t dim) {
   return pytorch_vulkan::cat(at::TensorList(values), dim);
 }
 }
-TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) { m.impl("cat", TORCH_FN(cat_dispatch)); }
+TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) { m.impl("cat", pytorch_vulkan::half::promoting<&cat_dispatch>); }

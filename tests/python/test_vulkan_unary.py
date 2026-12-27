@@ -349,14 +349,14 @@ def test_activation_inplace_variant_is_rejected(vulkan_backend, method):
 
 
 @pytest.mark.parametrize("operation", [torch.sigmoid, torch.tanh])
-def test_activation_rejects_bool_and_float16(vulkan_backend, operation):
+def test_activation_rejects_bool_and_float16_matches_cpu(vulkan_backend, operation):
     bool_tensor = torch.tensor([True, False], dtype=torch.bool, device=vulkan_backend)
     with pytest.raises(RuntimeError, match="float32|dtype|support"):
         operation(bool_tensor)
-    if pytorch_vulkan.formatter_double_supported():
-        with pytest.raises(RuntimeError, match="float16|float32|dtype"):
-            float16_tensor = torch.empty(2, dtype=torch.float16, device=vulkan_backend)
-            operation(float16_tensor)
+    half = torch.tensor([-1.0, 0.5], dtype=torch.float16)
+    actual = operation(half.to(vulkan_backend))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(actual.cpu(), operation(half))
 
 
 @pytest.mark.parametrize(

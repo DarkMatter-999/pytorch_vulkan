@@ -1,6 +1,7 @@
 #include "autograd.h"
 #include "binary.h"
 #include "out.h"
+#include "half.h"
 
 #include <torch/library.h>
 
@@ -59,18 +60,18 @@ at::Tensor rsub_scalar(const at::Tensor &tensor, const at::Scalar &scalar,
 } // namespace
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("sub.Scalar", &sub_scalar);
-    m.impl("rsub.Scalar", &rsub_scalar);
-    m.impl("sub.Tensor", &sub_tensor);
-    m.impl("sub.out", &sub_out);
-    m.impl("sub.Scalar_out", &sub_scalar_out);
-    m.impl("rsub.Scalar_out", &rsub_scalar_out);
-    m.impl("sub_.Tensor", &sub_inplace_tensor);
-    m.impl("sub_.Scalar", &sub_inplace_scalar);
+    m.impl("sub.Scalar", pytorch_vulkan::half::promoting<&sub_scalar>);
+    m.impl("rsub.Scalar", pytorch_vulkan::half::promoting<&rsub_scalar>);
+    m.impl("sub.Tensor", pytorch_vulkan::half::promoting<&sub_tensor>);
+    m.impl("sub.out", pytorch_vulkan::half::promoting<&sub_out>);
+    m.impl("sub.Scalar_out", pytorch_vulkan::half::promoting<&sub_scalar_out>);
+    m.impl("rsub.Scalar_out", pytorch_vulkan::half::promoting<&rsub_scalar_out>);
+    m.impl("sub_.Tensor", pytorch_vulkan::half::promoting<&sub_inplace_tensor>);
+    m.impl("sub_.Scalar", pytorch_vulkan::half::promoting<&sub_inplace_scalar>);
 }
 
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
-    m.impl("sub.Tensor", &pytorch_vulkan::autograd_sub_tensor);
-    m.impl("sub.Scalar", &pytorch_vulkan::autograd_sub_scalar);
-    m.impl("rsub.Scalar", &pytorch_vulkan::autograd_rsub_scalar);
+    m.impl("sub.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_sub_tensor>);
+    m.impl("sub.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_sub_scalar>);
+    m.impl("rsub.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_rsub_scalar>);
 }

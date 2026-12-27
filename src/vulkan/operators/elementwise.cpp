@@ -8,6 +8,7 @@
 #include "vulkan_compute.h"
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
+#include "half.h"
 
 #include <ATen/ATen.h>
 #include <ATen/WrapDimUtils.h>
@@ -470,43 +471,43 @@ at::Tensor &clamp_max_tensor_out(const at::Tensor &self, const at::Tensor &max,
 }  // namespace
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("exp.out", &exp_out);
-    m.impl("log.out", &log_out);
-    m.impl("sin.out", &sin_out);
-    m.impl("cos.out", &cos_out);
-    m.impl("erf.out", &erf_out);
-    m.impl("rsqrt.out", &rsqrt_out);
-    m.impl("floor.out", &floor_out);
-    m.impl("round.out", &round_out);
-    m.impl("reciprocal.out", &reciprocal_out);
-    m.impl("pow.Tensor_Scalar_out", &pow_out);
+    m.impl("exp.out", pytorch_vulkan::half::promoting<&exp_out>);
+    m.impl("log.out", pytorch_vulkan::half::promoting<&log_out>);
+    m.impl("sin.out", pytorch_vulkan::half::promoting<&sin_out>);
+    m.impl("cos.out", pytorch_vulkan::half::promoting<&cos_out>);
+    m.impl("erf.out", pytorch_vulkan::half::promoting<&erf_out>);
+    m.impl("rsqrt.out", pytorch_vulkan::half::promoting<&rsqrt_out>);
+    m.impl("floor.out", pytorch_vulkan::half::promoting<&floor_out>);
+    m.impl("round.out", pytorch_vulkan::half::promoting<&round_out>);
+    m.impl("reciprocal.out", pytorch_vulkan::half::promoting<&reciprocal_out>);
+    m.impl("pow.Tensor_Scalar_out", pytorch_vulkan::half::promoting<&pow_out>);
 
-    m.impl("pow_.Scalar", &pow_);
+    m.impl("pow_.Scalar", pytorch_vulkan::half::promoting<&pow_>);
 
-    m.impl("silu.out", &silu_out);
-    m.impl("silu_", &silu_);
-    m.impl("mish.out", &mish_out);
-    m.impl("hardswish", &hardswish);
-    m.impl("hardswish.out", &hardswish_out);
-    m.impl("hardswish_", &hardswish_);
-    m.impl("hardsigmoid.out", &hardsigmoid_out);
-    m.impl("leaky_relu.out", &leaky_relu_out);
-    m.impl("leaky_relu_", &leaky_relu_);
-    m.impl("elu.out", &elu_out);
-    m.impl("elu_", &elu_);
-    m.impl("softplus.out", &softplus_out);
-    m.impl("hardtanh", &hardtanh);
-    m.impl("hardtanh.out", &hardtanh_out);
-    m.impl("hardtanh_", &hardtanh_);
+    m.impl("silu.out", pytorch_vulkan::half::promoting<&silu_out>);
+    m.impl("silu_", pytorch_vulkan::half::promoting<&silu_>);
+    m.impl("mish.out", pytorch_vulkan::half::promoting<&mish_out>);
+    m.impl("hardswish", pytorch_vulkan::half::promoting<&hardswish>);
+    m.impl("hardswish.out", pytorch_vulkan::half::promoting<&hardswish_out>);
+    m.impl("hardswish_", pytorch_vulkan::half::promoting<&hardswish_>);
+    m.impl("hardsigmoid.out", pytorch_vulkan::half::promoting<&hardsigmoid_out>);
+    m.impl("leaky_relu.out", pytorch_vulkan::half::promoting<&leaky_relu_out>);
+    m.impl("leaky_relu_", pytorch_vulkan::half::promoting<&leaky_relu_>);
+    m.impl("elu.out", pytorch_vulkan::half::promoting<&elu_out>);
+    m.impl("elu_", pytorch_vulkan::half::promoting<&elu_>);
+    m.impl("softplus.out", pytorch_vulkan::half::promoting<&softplus_out>);
+    m.impl("hardtanh", pytorch_vulkan::half::promoting<&hardtanh>);
+    m.impl("hardtanh.out", pytorch_vulkan::half::promoting<&hardtanh_out>);
+    m.impl("hardtanh_", pytorch_vulkan::half::promoting<&hardtanh_>);
     m.impl("log_sigmoid_forward", &log_sigmoid_forward);
     m.impl("glu.out", &glu_out);
 
-    m.impl("clamp.out", &clamp_out);
-    m.impl("clamp_min.out", &clamp_min_out);
-    m.impl("clamp_max.out", &clamp_max_out);
-    m.impl("clamp_", &clamp_);
-    m.impl("clamp_min_", &clamp_min_);
-    m.impl("clamp_max_", &clamp_max_);
+    m.impl("clamp.out", pytorch_vulkan::half::promoting<&clamp_out>);
+    m.impl("clamp_min.out", pytorch_vulkan::half::promoting<&clamp_min_out>);
+    m.impl("clamp_max.out", pytorch_vulkan::half::promoting<&clamp_max_out>);
+    m.impl("clamp_", pytorch_vulkan::half::promoting<&clamp_>);
+    m.impl("clamp_min_", pytorch_vulkan::half::promoting<&clamp_min_>);
+    m.impl("clamp_max_", pytorch_vulkan::half::promoting<&clamp_max_>);
     m.impl("cumsum.out", &cumsum_out);
     m.impl("linalg_vector_norm.out", &linalg_vector_norm_out);
 
@@ -525,20 +526,20 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("log_sigmoid_backward.grad_input", &log_sigmoid_backward_out);
     m.impl("glu_backward", &::glu_backward);
     m.impl("glu_backward.grad_input", &glu_backward_out);
-    m.impl("pow.Tensor_Tensor_out", &pow_tensor_out);
-    m.impl("pow.Scalar_out", &pow_scalar_base_out);
-    m.impl("pow_.Tensor", &pow_tensor_);
+    m.impl("pow.Tensor_Tensor_out", pytorch_vulkan::half::promoting<&pow_tensor_out>);
+    m.impl("pow.Scalar_out", pytorch_vulkan::half::promoting<&pow_scalar_base_out>);
+    m.impl("pow_.Tensor", pytorch_vulkan::half::promoting<&pow_tensor_>);
     m.impl("atan2.out", &atan2_tensor_out);
     m.impl("hypot.out", &hypot_tensor_out);
     m.impl("logaddexp.out", &logaddexp_tensor_out);
     m.impl("copysign.out", &copysign_tensor_out);
-    m.impl("rsub.Tensor", &rsub_tensor);
-    m.impl("div.Tensor_mode", &div_mode);
-    m.impl("div.out_mode", &div_out_mode);
-    m.impl("lerp.Tensor_out", &lerp_tensor_out);
-    m.impl("addcmul.out", &addcmul_out);
-    m.impl("addcdiv.out", &addcdiv_out);
-    m.impl("clamp.Tensor_out", &clamp_tensor_out);
-    m.impl("clamp_min.Tensor_out", &clamp_min_tensor_out);
-    m.impl("clamp_max.Tensor_out", &clamp_max_tensor_out);
+    m.impl("rsub.Tensor", pytorch_vulkan::half::promoting<&rsub_tensor>);
+    m.impl("div.Tensor_mode", pytorch_vulkan::half::promoting<&div_mode>);
+    m.impl("div.out_mode", pytorch_vulkan::half::promoting<&div_out_mode>);
+    m.impl("lerp.Tensor_out", pytorch_vulkan::half::promoting<&lerp_tensor_out>);
+    m.impl("addcmul.out", pytorch_vulkan::half::promoting<&addcmul_out>);
+    m.impl("addcdiv.out", pytorch_vulkan::half::promoting<&addcdiv_out>);
+    m.impl("clamp.Tensor_out", pytorch_vulkan::half::promoting<&clamp_tensor_out>);
+    m.impl("clamp_min.Tensor_out", pytorch_vulkan::half::promoting<&clamp_min_tensor_out>);
+    m.impl("clamp_max.Tensor_out", pytorch_vulkan::half::promoting<&clamp_max_tensor_out>);
 }

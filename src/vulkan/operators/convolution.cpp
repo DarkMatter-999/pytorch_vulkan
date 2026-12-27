@@ -12,6 +12,7 @@
 #include <limits>
 #include <stdexcept>
 #include <torch/library.h>
+#include "half.h"
 
 namespace pytorch_vulkan {
 namespace {
@@ -1001,8 +1002,8 @@ ConvolutionGradients convolution_backward_any_sized(
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("convolution", &pytorch_vulkan::convolution_any);
-    m.impl("convolution_overrideable", &pytorch_vulkan::convolution_any);
+    m.impl("convolution", pytorch_vulkan::half::matching<&pytorch_vulkan::convolution_any>);
+    m.impl("convolution_overrideable", pytorch_vulkan::half::matching<&pytorch_vulkan::convolution_any>);
     m.impl("convolution_backward", &pytorch_vulkan::convolution_backward_any_sized);
     m.impl("convolution_backward_overrideable",
            &pytorch_vulkan::convolution_backward_any);

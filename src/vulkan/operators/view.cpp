@@ -48,7 +48,7 @@ at::Tensor metadata_only_view(const at::Tensor &self, at::IntArrayRef sizes,
                 ? std::optional<c10::SymInt>(storage_offset.value())
                 : std::nullopt);
     }
-    const auto source_layout = pytorch_vulkan::inspect_vulkan_tensor_layout(self, name);
+    const auto source_layout = pytorch_vulkan::inspect_vulkan_tensor_layout(self, name, true);
     TORCH_CHECK(sizes.size() == strides.size(), "Vulkan ", name,
                 " sizes and strides must have matching ranks");
     const int64_t numel = requested_numel(sizes, name);

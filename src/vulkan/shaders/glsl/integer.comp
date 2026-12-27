@@ -21,7 +21,7 @@ layout(set = 0, binding = 3, std430) buffer OutBytes { uint8_t out_bytes[]; };
 layout(push_constant) uniform Params {
   uint count;
   uint operation;
-  uint a_type;  // 0 float32, 1 int32, 2 int64, 3 bool
+  uint a_type;  // 0 float32, 1 int32, 2 int64, 3 bool, 4 float16 (convert only)
   uint b_type;
   uint out_type;
   uint flags;   // 1: a is the scalar, 2: b is the scalar, 4: descending
@@ -194,6 +194,43 @@ void sort_line(uint start) {
   }
 }
 
+// float16 elements are packed two to a word. The conversions are written out so
+// that rounding matches PyTorch (nearest, ties to even) on every driver.
+uint round_shift(uint value, uint shift) {
+  uint kept = value >> shift;
+  uint rest = value & ((1u << shift) - 1u);
+  uint half_way = 1u << (shift - 1u);
+  return kept + uint(rest > half_way || (rest == half_way && (kept & 1u) != 0u));
+}
+
+uint half_bits(uint f) {
+  uint sign = (f >> 16u) & 0x8000u;
+  uint magnitude = f & 0x7fffffffu;
+  if (magnitude > 0x7f800000u) return sign | 0x7e00u;   // NaN
+  if (magnitude >= 0x47800000u) return sign | 0x7c00u;  // overflow and infinity
+  if (magnitude >= 0x38800000u)                         // normal; may round up to infinity
+    return sign | round_shift(magnitude - 0x38000000u, 13u);
+  if (magnitude < 0x33000000u) return sign;             // below half the smallest subnormal
+  uint shift = 126u - (magnitude >> 23u);               // subnormal
+  return sign | round_shift((magnitude & 0x007fffffu) | 0x00800000u, shift);
+}
+
+uint float_bits(uint h) {
+  uint sign = (h & 0x8000u) << 16u;
+  uint exponent = (h >> 10u) & 0x1fu;
+  uint mantissa = h & 0x3ffu;
+  if (exponent == 0x1fu) return sign | 0x7f800000u | (mantissa << 13u);
+  if (exponent != 0u) return sign | ((exponent + 112u) << 23u) | (mantissa << 13u);
+  if (mantissa == 0u) return sign;
+  uint top = uint(findMSB(mantissa));
+  return sign | ((top + 103u) << 23u) | ((mantissa << (23u - top)) & 0x007fffffu);
+}
+
+uint half_from_a(uint k) {
+  if (k >= params.count) return 0u;
+  return half_bits(a_words[params.a_offset + k]);
+}
+
 void main() {
   uint i = gl_GlobalInvocationID.x;
   uint op = params.operation;
@@ -219,6 +256,23 @@ void main() {
   }
 
   if (i >= params.count) return;
+  if (op == 11u && params.out_type == 4u && params.a_type == 0u) {
+    out_words[i] = half_from_a(2u * i) | (half_from_a(2u * i + 1u) << 16u);
+    return;
+  }
+  if (op == 11u && params.out_type == 4u) {  // float16 to float16, e.g. contiguous()
+    uint low = params.a_offset + 2u * i, high = low + 1u;
+    uint pair = (a_words[low >> 1u] >> ((low & 1u) * 16u)) & 0xffffu;
+    if (2u * i + 1u < params.count)
+      pair |= ((a_words[high >> 1u] >> ((high & 1u) * 16u)) & 0xffffu) << 16u;
+    out_words[i] = pair;
+    return;
+  }
+  if (op == 11u && params.a_type == 4u) {
+    uint s = params.a_offset + i;
+    out_words[i] = float_bits((a_words[s >> 1u] >> ((s & 1u) * 16u)) & 0xffffu);
+    return;
+  }
   if (op >= 19u && op <= 25u && op != 23u) {
     // One invocation per line of `length` elements, `inner` apart.
     uint block = params.line_length * params.inner;

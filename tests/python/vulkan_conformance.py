@@ -1739,10 +1739,6 @@ def _bool_unary(*, requires_grad=False) -> tuple[torch.Tensor]:
     return (torch.tensor([True, False]),)
 
 
-def _float16_unary(*, requires_grad=False) -> tuple[torch.Tensor]:
-    return (torch.tensor([1.0, -2.0], dtype=torch.float16),)
-
-
 def _double_binary(*, requires_grad=False) -> tuple[torch.Tensor, torch.Tensor]:
     return (torch.ones(2, dtype=torch.float64), torch.ones(2, dtype=torch.float64))
 
@@ -3764,9 +3760,12 @@ _MANIFEST_CASES.update({
     "unary.ceil.float32.empty": ("aten::ceil.default", True),
     "unary.ceil.bool.rejected": ("aten::ceil.default", False),
     "unary.ceil.int64.rejected": ("aten::ceil.default", False),
-    "unary.ceil.float16.rejected": ("aten::ceil.default", False),
 })
 _MANIFEST_CASES.pop("convolution.parameters.output-padding.rejected", None)
+# float16 neg/ceil now compute through float32; argmax still refuses float16.
+_MANIFEST_CASES.pop("unary.neg.float16.rejected", None)
+_MANIFEST_CASES.pop("unary.ceil.float16.rejected", None)
+_MANIFEST_CASES["reduction.argmax.float16.rejected"] = ("aten::argmax.default", False)
 _MANIFEST_CASES["convolution.parameters.output-padding.ignored"] = (
     "aten::convolution.default", True,
 )
@@ -3885,6 +3884,10 @@ ROADMAP_DEFERRED_SCHEMAS = frozenset(
     if schema not in set(_GRAPH_SCHEMAS.values()) | {"aten::convolution_backward_overrideable.default"}
 )
 MANIFEST_CASE_NAMES = frozenset(_MANIFEST_CASES)
+
+
+def _float16_unary(*, requires_grad=False) -> tuple[torch.Tensor]:
+    return (torch.tensor([1.0, -2.0], dtype=torch.float16),)
 
 
 def _case(
@@ -5966,6 +5969,15 @@ ALL_CASES = tuple(
         declared_shapes=("8x5",),
     ),
     _case(
+        "reduction.argmax.float16.rejected",
+        "reduction",
+        torch.argmax,
+        _float16_unary,
+        supported=False,
+        cpu_reference=torch.argmax,
+        error_pattern=r"supports only float32 input",
+    ),
+    _case(
         "unary.neg.bool.rejected",
         "unary",
         torch.neg,
@@ -5973,15 +5985,6 @@ ALL_CASES = tuple(
         supported=False,
         cpu_reference=_cpu_neg,
         error_pattern=r"supports only float32 tensors",
-    ),
-    _case(
-        "unary.neg.float16.rejected",
-        "unary",
-        torch.neg,
-        _float16_unary,
-        supported=False,
-        cpu_reference=_cpu_neg,
-        error_pattern=r"float16 support is deferred",
     ),
     _case(
         "unary.ceil.bool.rejected",
@@ -6000,15 +6003,6 @@ ALL_CASES = tuple(
         supported=False,
         cpu_reference=torch.ceil,
         error_pattern=r"supports only float32 tensors",
-    ),
-    _case(
-        "unary.ceil.float16.rejected",
-        "unary",
-        torch.ceil,
-        _float16_unary,
-        supported=False,
-        cpu_reference=torch.ceil,
-        error_pattern=r"float16 support is deferred",
     ),
     _case(
         "binary.add.double.rejected",

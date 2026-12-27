@@ -71,7 +71,7 @@ def test_argmax_rejects_overlapping_input(vulkan_backend):
 def test_argmax_rejects_bool_and_float16(vulkan_backend):
     with pytest.raises(RuntimeError, match="Vulkan|bool"):
         torch.argmax(torch.ones((2, 3), dtype=torch.bool).to(vulkan_backend), dim=1)
-    with pytest.raises(RuntimeError, match="float16"):
+    with pytest.raises(RuntimeError, match="float32 input"):
         torch.argmax(torch.ones((2, 3), dtype=torch.float16).to(vulkan_backend), dim=1)
 
 

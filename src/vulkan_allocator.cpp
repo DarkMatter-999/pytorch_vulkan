@@ -152,6 +152,8 @@ std::size_t vulkan_storage_bytes(c10::ScalarType dtype) {
         return sizeof(uint8_t);
     }
     validate_vulkan_dtype(dtype, "storage");
+    if (dtype == at::kHalf)
+        return sizeof(at::Half);
     return dtype == at::kFloat ? sizeof(float) : sizeof(bool);
 }
 
@@ -299,7 +301,8 @@ at::DataPtr VulkanAllocator::allocate(size_t nbytes) {
         allocation->platform = platform;
         allocation->platform->throw_if_device_lost();
         allocation->buffer =
-            std::make_unique<VulkanBuffer>(*allocation->platform, nbytes);
+            // Shaders address 16-bit elements through whole 32-bit words.
+            std::make_unique<VulkanBuffer>(*allocation->platform, (nbytes + 3) & ~size_t{3});
         allocation->platform->record_allocation_created();
         allocation->counted = true;
         allocation->validated_label = allow_label_allocation;
@@ -510,8 +513,8 @@ void check_set_dtype(const at::Tensor &self) {
                 "Vulkan set_ supports only strided tensors");
     TORCH_CHECK(self.scalar_type() == at::kFloat || self.scalar_type() == at::kBool ||
                     self.scalar_type() == at::kByte || self.scalar_type() == at::kInt ||
-                    self.scalar_type() == at::kLong,
-                "Vulkan set_ currently supports only float32, bool, uint8, int32 and int64 "
+                    self.scalar_type() == at::kLong || self.scalar_type() == at::kHalf,
+                "Vulkan set_ currently supports only float32, float16, bool, uint8, int32 and int64 "
                 "tensors");
 }
 

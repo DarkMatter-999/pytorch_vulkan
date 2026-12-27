@@ -105,7 +105,7 @@ TransferLayout transfer_layout(const at::Tensor &tensor, const char *label) {
     if (is_vulkan_device(tensor.device())) {
         result.vulkan = true;
         result.vulkan_layout =
-            pytorch_vulkan::inspect_vulkan_tensor_layout(tensor, label);
+            pytorch_vulkan::inspect_vulkan_tensor_layout(tensor, label, true);
     }
     return result;
 }
@@ -308,7 +308,7 @@ bool try_gather_copy(const VulkanPlatform &platform, const VulkanBuffer &source,
 } // namespace
 
 at::Tensor vulkan_contiguous_copy(const at::Tensor &source) {
-    const auto source_layout = inspect_vulkan_tensor_layout(source, "reshape source");
+    const auto source_layout = inspect_vulkan_tensor_layout(source, "reshape source", true);
     TORCH_CHECK(source_layout.internal_overlap == VulkanOverlap::No,
                 "Vulkan reshape copy requires a non-overlapping source layout");
 
@@ -316,7 +316,7 @@ at::Tensor vulkan_contiguous_copy(const at::Tensor &source) {
     at::Tensor destination =
         at::empty(source.sizes(), source.options().device(source.device()));
     const auto destination_layout =
-        inspect_vulkan_tensor_layout(destination, "reshape destination");
+        inspect_vulkan_tensor_layout(destination, "reshape destination", true);
     TORCH_CHECK(destination_layout.internal_overlap == VulkanOverlap::No &&
                     destination_layout.storage_offset == 0 &&
                     at::geometry_is_contiguous(destination_layout.sizes,
@@ -410,7 +410,7 @@ at::Tensor vulkan_stack_copy(at::TensorList tensors, int64_t dim) {
                               first.size(1)},
                              first.options());
     const auto output_layout =
-        inspect_vulkan_tensor_layout(output, "stack destination");
+        inspect_vulkan_tensor_layout(output, "stack destination", true);
     const auto &first_data = first.storage().data_ptr();
     const auto &output_data = output.storage().data_ptr();
     VulkanBuffer &output_buffer = allocation_buffer(output_data);
@@ -423,7 +423,7 @@ at::Tensor vulkan_stack_copy(at::TensorList tensors, int64_t dim) {
         const auto &tensor = tensors[index];
         const auto &data = tensor.storage().data_ptr();
         const auto &buffer = allocation_buffer(data);
-        const auto layout = inspect_vulkan_tensor_layout(tensor, "stack source");
+        const auto layout = inspect_vulkan_tensor_layout(tensor, "stack source", true);
         const auto element_bytes = static_cast<VkDeviceSize>(layout.element_bytes);
         if (dim == 0) {
             copies.push_back(
@@ -477,8 +477,8 @@ at::Tensor vulkan_stack_copy(at::TensorList tensors, int64_t dim) {
 namespace {
 at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor &source,
                                       bool non_blocking) {
-    if (destination.scalar_type() == at::kFloat &&
-        source.scalar_type() == at::kFloat &&
+    if ((destination.scalar_type() == at::kFloat || destination.scalar_type() == at::kHalf) &&
+        source.scalar_type() == destination.scalar_type() &&
         destination.sizes() != source.sizes()) {
         // Match Tensor.copy_'s destination-shaped broadcast contract. Keep the
         // expanded view alive through the recursive leaf invocation.
@@ -562,6 +562,7 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
     // Copy exactly the logical Bool range: rounding would clobber adjacent views.
     const bool bulk_dtype = source.scalar_type() == destination.scalar_type() &&
                             (source.scalar_type() == at::kFloat ||
+                             source.scalar_type() == at::kHalf ||
                              source.scalar_type() == at::kBool ||
                              source.scalar_type() == at::kByte ||
                              source.scalar_type() == at::kInt ||
@@ -703,7 +704,8 @@ at::Tensor &copy_tensor(at::Tensor &destination, const at::Tensor &source,
     // Copies between float32, bool and integer dtypes convert on the source's
     // device first.
     const auto convertible = [](at::ScalarType type) {
-        return type == at::kFloat || type == at::kBool || integer::is_integer(type);
+        return type == at::kFloat || type == at::kHalf || type == at::kBool ||
+               integer::is_integer(type);
     };
     if (destination.scalar_type() != source.scalar_type() && !non_blocking &&
         convertible(destination.scalar_type()) && convertible(source.scalar_type())) {
@@ -712,6 +714,8 @@ at::Tensor &copy_tensor(at::Tensor &destination, const at::Tensor &source,
             : destination.device().is_cpu()
                 ? source.to(at::kCPU).to(destination.scalar_type())
                 : integer::convert(source, destination.scalar_type());
+        if (destination.device().is_cpu() && converted.device().is_cpu())
+            return destination.copy_(converted);
         return copy_tensor(destination, converted, non_blocking);
     }
     // Copy through a temporary, so that the two sides do not share a buffer range.

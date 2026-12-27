@@ -2,6 +2,7 @@
 #include "transformer.h"
 #include <ATen/native/Resize.h>
 #include "unary.h"
+#include "half.h"
 
 #include "autograd.h"
 #include "binary.h"
@@ -328,27 +329,27 @@ at::Tensor &reject_gelu_inplace(at::Tensor &self, c10::string_view approximate) 
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("neg", &pytorch_vulkan::neg_tensor);
-    m.impl("abs", &pytorch_vulkan::abs_tensor);
-    m.impl("relu", &pytorch_vulkan::relu_tensor);
-    m.impl("sigmoid", &pytorch_vulkan::sigmoid_tensor);
-    m.impl("tanh", &pytorch_vulkan::tanh_tensor);
-    m.impl("gelu", &pytorch_vulkan::gelu_tensor);
+    m.impl("neg", pytorch_vulkan::half::promoting<&pytorch_vulkan::neg_tensor>);
+    m.impl("abs", pytorch_vulkan::half::promoting<&pytorch_vulkan::abs_tensor>);
+    m.impl("relu", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_tensor>);
+    m.impl("sigmoid", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_tensor>);
+    m.impl("tanh", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_tensor>);
+    m.impl("gelu", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_tensor>);
     m.impl("sigmoid_backward.grad_input", &pytorch_vulkan::sigmoid_backward_out);
     m.impl("tanh_backward.grad_input", &pytorch_vulkan::tanh_backward_out);
     m.impl("gelu_backward.grad_input", &pytorch_vulkan::gelu_backward_out);
-    m.impl("ceil", &pytorch_vulkan::ceil_tensor);
-    m.impl("neg.out", &pytorch_vulkan::neg_out);
-    m.impl("abs.out", &pytorch_vulkan::abs_out);
-    m.impl("relu.out", &pytorch_vulkan::relu_out);
-    m.impl("sqrt.out", &pytorch_vulkan::sqrt_out);
-    m.impl("ceil.out", &pytorch_vulkan::ceil_out);
-    m.impl("sigmoid.out", &pytorch_vulkan::sigmoid_out);
-    m.impl("tanh.out", &pytorch_vulkan::tanh_out);
-    m.impl("gelu.out", &pytorch_vulkan::gelu_out);
+    m.impl("ceil", pytorch_vulkan::half::promoting<&pytorch_vulkan::ceil_tensor>);
+    m.impl("neg.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::neg_out>);
+    m.impl("abs.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::abs_out>);
+    m.impl("relu.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_out>);
+    m.impl("sqrt.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::sqrt_out>);
+    m.impl("ceil.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::ceil_out>);
+    m.impl("sigmoid.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_out>);
+    m.impl("tanh.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_out>);
+    m.impl("gelu.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_out>);
     m.impl("neg_", &pytorch_vulkan::reject_neg_inplace);
     m.impl("abs_", &pytorch_vulkan::reject_abs_inplace);
-    m.impl("relu_", &pytorch_vulkan::relu_inplace);
+    m.impl("relu_", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_inplace>);
     m.impl("ceil_", &pytorch_vulkan::reject_ceil_inplace);
     m.impl("sigmoid_", &pytorch_vulkan::reject_sigmoid_inplace);
     m.impl("tanh_", &pytorch_vulkan::reject_tanh_inplace);
@@ -356,10 +357,10 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
 }
 
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
-    m.impl("neg", &pytorch_vulkan::autograd_neg);
-    m.impl("abs", &pytorch_vulkan::autograd_abs);
-    m.impl("relu", &pytorch_vulkan::autograd_relu);
-    m.impl("sigmoid", &pytorch_vulkan::autograd_sigmoid);
-    m.impl("tanh", &pytorch_vulkan::autograd_tanh);
-    m.impl("gelu", &pytorch_vulkan::autograd_gelu);
+    m.impl("neg", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_neg>);
+    m.impl("abs", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_abs>);
+    m.impl("relu", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_relu>);
+    m.impl("sigmoid", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_sigmoid>);
+    m.impl("tanh", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_tanh>);
+    m.impl("gelu", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_gelu>);
 }

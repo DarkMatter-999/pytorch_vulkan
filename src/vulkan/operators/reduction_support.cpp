@@ -7,6 +7,7 @@
 #include <ATen/MemoryOverlap.h>
 #include <torch/library.h>
 #include <limits>
+#include "half.h"
 
 namespace pytorch_vulkan {
 namespace {
@@ -143,5 +144,5 @@ at::Tensor &reduction_masked_fill_tensor_(at::Tensor &self, const at::Tensor &ma
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("isnan", &pytorch_vulkan::reduction_isnan);
-    m.impl("masked_fill_.Tensor", &pytorch_vulkan::reduction_masked_fill_tensor_);
+    m.impl("masked_fill_.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::reduction_masked_fill_tensor_>);
 }

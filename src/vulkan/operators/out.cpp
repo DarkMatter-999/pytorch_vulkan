@@ -521,6 +521,12 @@ at::Tensor &dispatch_fill_impl(at::Tensor &self, const at::Scalar &value,
         return self.copy_(integer::full(self, value));
     if (self.scalar_type() == at::kBool)
         return fill_bool(self, value.toBool());
+    if (self.scalar_type() == at::kHalf) {
+        (void)value.toHalf(); // PyTorch's checked conversion: overflow raises
+        at::Tensor wide = at::empty(self.sizes(), self.options().dtype(at::kFloat));
+        wide.fill_(value);
+        return self.copy_(wide);
+    }
     const auto layout = validate_alias_input(self, name);
     // PyTorch's fill_empty_deterministic_ uses NaN for newly grown floating
     // storage. Preserve that native fill_ contract; other scalar paths remain

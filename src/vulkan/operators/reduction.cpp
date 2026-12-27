@@ -7,6 +7,7 @@
 #include "vulkan_compute.h"
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
+#include "half.h"
 
 #include <c10/core/DeviceType.h>
 #include <c10/util/Exception.h>
@@ -825,22 +826,22 @@ at::Tensor &log_softmax_backward_out(const at::Tensor &grad_output,
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
-    m.impl("mean", &pytorch_vulkan::mean_default);
-    m.impl("mean.dim", &pytorch_vulkan::autograd_mean);
+    m.impl("mean", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_default>);
+    m.impl("mean.dim", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_mean>);
     m.impl("amax", &pytorch_vulkan::autograd_amax);
     m.impl("amin", &pytorch_vulkan::autograd_amin);
     m.impl("prod.dim_int", &pytorch_vulkan::autograd_prod_dim);
-    m.impl("_softmax", &pytorch_vulkan::autograd_softmax);
-    m.impl("_log_softmax", &pytorch_vulkan::autograd_log_softmax);
+    m.impl("_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_softmax>);
+    m.impl("_log_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_log_softmax>);
 }
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("sum", &pytorch_vulkan::sum_default);
-    m.impl("sum.dim_IntList", &pytorch_vulkan::sum_tensor);
-    m.impl("sum.IntList_out", &pytorch_vulkan::sum_out);
-    m.impl("mean", &pytorch_vulkan::mean_default);
-    m.impl("mean.dim", &pytorch_vulkan::mean_tensor);
-    m.impl("mean.out", &pytorch_vulkan::mean_out);
+    m.impl("sum", pytorch_vulkan::half::promoting<&pytorch_vulkan::sum_default>);
+    m.impl("sum.dim_IntList", pytorch_vulkan::half::promoting<&pytorch_vulkan::sum_tensor>);
+    m.impl("sum.IntList_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::sum_out>);
+    m.impl("mean", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_default>);
+    m.impl("mean.dim", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_tensor>);
+    m.impl("mean.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_out>);
     m.impl("amax", &pytorch_vulkan::amax_tensor);
     m.impl("amin", &pytorch_vulkan::amin_tensor);
     m.impl("amax.out", &pytorch_vulkan::amax_out);
@@ -848,10 +849,10 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("prod.dim_int", &pytorch_vulkan::prod_dim_tensor);
     m.impl("prod", &pytorch_vulkan::prod_default);
     m.impl("prod.int_out", &pytorch_vulkan::prod_int_out);
-    m.impl("_softmax", &pytorch_vulkan::softmax_tensor);
-    m.impl("_softmax.out", &pytorch_vulkan::softmax_out);
-    m.impl("_log_softmax", &pytorch_vulkan::log_softmax_tensor);
-    m.impl("_log_softmax.out", &pytorch_vulkan::log_softmax_out);
+    m.impl("_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::softmax_tensor>);
+    m.impl("_softmax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::softmax_out>);
+    m.impl("_log_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::log_softmax_tensor>);
+    m.impl("_log_softmax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::log_softmax_out>);
     m.impl("_softmax_backward_data.out", &pytorch_vulkan::softmax_backward_out);
     m.impl("_log_softmax_backward_data.out", &pytorch_vulkan::log_softmax_backward_out);
 }

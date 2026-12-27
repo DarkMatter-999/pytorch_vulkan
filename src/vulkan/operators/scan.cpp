@@ -1,4 +1,5 @@
 #include "scan.h"
+#include "half.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -64,5 +65,5 @@ at::Tensor flip_tensor(const at::Tensor &self, at::IntArrayRef dims) {
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("cumprod", &pytorch_vulkan::cumprod_tensor);
-    m.impl("flip", &pytorch_vulkan::flip_tensor);
+    m.impl("flip", pytorch_vulkan::half::promoting<&pytorch_vulkan::flip_tensor>);
 }

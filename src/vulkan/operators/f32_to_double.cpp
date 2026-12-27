@@ -68,7 +68,7 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
         : pytorch_vulkan::allocation_runtime(input.storage().data_ptr());
     return pytorch_vulkan::with_vulkan_operation(runtime, [&]() -> at::Tensor {
     const auto convertible = [](c10::ScalarType type) {
-        return type == at::kFloat || type == at::kBool ||
+        return type == at::kFloat || type == at::kHalf || type == at::kBool ||
                pytorch_vulkan::integer::is_integer(type);
     };
     if (requested_dtype != input.scalar_type() && convertible(requested_dtype) &&

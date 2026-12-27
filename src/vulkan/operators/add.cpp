@@ -5,6 +5,7 @@
 #include "binary.h"
 #include "capability.h"
 #include "out.h"
+#include "half.h"
 
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
@@ -376,13 +377,13 @@ at::Tensor &lerp_scalar_inplace(at::Tensor &self, const at::Tensor &end,
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("add.Tensor", &pytorch_vulkan::add_tensor);
-    m.impl("add.Scalar", &pytorch_vulkan::add_scalar);
-    m.impl("add.out", &pytorch_vulkan::add_out);
-    m.impl("div.out", &pytorch_vulkan::div_out);
-    m.impl("add.Scalar_out", &pytorch_vulkan::add_scalar_out);
-    m.impl("add_.Tensor", &pytorch_vulkan::add_inplace_tensor);
-    m.impl("add_.Scalar", &pytorch_vulkan::add_inplace_scalar);
+    m.impl("add.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::add_tensor>);
+    m.impl("add.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::add_scalar>);
+    m.impl("add.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::add_out>);
+    m.impl("div.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::div_out>);
+    m.impl("add.Scalar_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::add_scalar_out>);
+    m.impl("add_.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::add_inplace_tensor>);
+    m.impl("add_.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::add_inplace_scalar>);
     m.impl("zero_", &pytorch_vulkan::dispatch_zero);
     m.impl("fill_.Scalar", &pytorch_vulkan::dispatch_fill);
     m.impl("lerp.Scalar_out", &pytorch_vulkan::lerp_scalar_out);

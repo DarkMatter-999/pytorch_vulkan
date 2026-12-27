@@ -37,7 +37,7 @@ def test_linear_uses_pytorch_composite_dispatch_boundary():
     source = source_path.read_text()
     assert 'm.impl("linear",' not in source
     assert 'm.impl("linear", &pytorch_vulkan::autograd_linear)' not in source
-    assert 'm.impl("addmm", &pytorch_vulkan::addmm)' in source
+    assert 'm.impl("addmm", pytorch_vulkan::half::matching<&pytorch_vulkan::addmm>)' in source
 
 
 def test_linear_forward_matches_cpu_and_returns_contiguous_f32(vulkan_backend):

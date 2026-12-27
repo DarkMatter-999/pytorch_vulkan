@@ -1,5 +1,6 @@
 #include "integer.h"
 #include "comparison.h"
+#include "half.h"
 
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
@@ -349,9 +350,9 @@ at::Tensor masked_select(const at::Tensor &self, const at::Tensor &mask) {
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("isfinite", &pytorch_vulkan::isfinite);
-    m.impl("ne.Scalar_out", &pytorch_vulkan::ne_scalar_out);
-    m.impl("eq.Tensor_out", &pytorch_vulkan::eq_tensor_out);
-    m.impl("eq.Scalar_out", &pytorch_vulkan::eq_scalar_out);
+    m.impl("ne.Scalar_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::ne_scalar_out>);
+    m.impl("eq.Tensor_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::eq_tensor_out>);
+    m.impl("eq.Scalar_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::eq_scalar_out>);
     m.impl("bitwise_and.Tensor_out", &pytorch_vulkan::bitwise_and_tensor_out);
     m.impl("masked_select", &pytorch_vulkan::masked_select);
 }

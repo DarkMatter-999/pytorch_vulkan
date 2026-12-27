@@ -472,13 +472,12 @@ def test_binary_float32_baseline_remains_supported(vulkan_backend, operation):
     )
 
 
-def test_float16_operator_request_is_rejected_without_cpu_fallback(vulkan_backend):
-    expected = (
-        "Vulkan float16 support is deferred; allocation cannot use float16 until its "
-        "storage, transfer, shader, promotion, and autograd contracts are implemented"
-    )
-    with pytest.raises(RuntimeError, match=re.escape(expected)):
-        torch.neg(torch.empty((2,), dtype=torch.float16, device=vulkan_backend))
+def test_unported_float16_operator_is_rejected_without_cpu_fallback(vulkan_backend):
+    pytorch_vulkan._C.reset_execution_counters()
+    tensor = torch.ones(2, dtype=torch.float16, device=vulkan_backend)
+    with pytest.raises(RuntimeError, match="do not support float16 yet"):
+        torch.sort(tensor)
+    assert pytorch_vulkan._C.fallback_count() == 0
 
 
 def test_fallback_policy_seam_counts_attempt_and_strict_mode_rejects(vulkan_backend):
@@ -504,7 +503,7 @@ def test_supported_and_rejected_operations_do_not_count_as_fallback(vulkan_backe
     assert pytorch_vulkan._C.fallback_count() == 0
 
     with pytest.raises(RuntimeError, match="Vulkan"):
-        torch.neg(torch.empty((2,), dtype=torch.float16, device=vulkan_backend))
+        torch.sort(torch.ones((2,), dtype=torch.float16, device=vulkan_backend))
     assert pytorch_vulkan._C.fallback_count() == 0
 
 

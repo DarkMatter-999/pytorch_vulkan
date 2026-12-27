@@ -2,6 +2,7 @@
 // materialized here, so select.comp only sees equal-length contiguous buffers.
 #include "integer.h"
 #include "select.h"
+#include "half.h"
 
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
@@ -283,17 +284,17 @@ at::Tensor ne_float(const at::Tensor &self, const at::Tensor &other) {
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("gt.Tensor_out", &gt_tensor_out);
-    m.impl("gt.Scalar_out", &gt_scalar_out);
-    m.impl("ge.Tensor_out", &ge_tensor_out);
-    m.impl("ge.Scalar_out", &ge_scalar_out);
-    m.impl("lt.Tensor_out", &lt_tensor_out);
-    m.impl("lt.Scalar_out", &lt_scalar_out);
-    m.impl("le.Tensor_out", &le_tensor_out);
-    m.impl("le.Scalar_out", &le_scalar_out);
-    m.impl("ne.Tensor_out", &ne_tensor_out);
-    m.impl("maximum.out", &maximum_out);
-    m.impl("minimum.out", &minimum_out);
+    m.impl("gt.Tensor_out", pytorch_vulkan::half::promoting<&gt_tensor_out>);
+    m.impl("gt.Scalar_out", pytorch_vulkan::half::promoting<&gt_scalar_out>);
+    m.impl("ge.Tensor_out", pytorch_vulkan::half::promoting<&ge_tensor_out>);
+    m.impl("ge.Scalar_out", pytorch_vulkan::half::promoting<&ge_scalar_out>);
+    m.impl("lt.Tensor_out", pytorch_vulkan::half::promoting<&lt_tensor_out>);
+    m.impl("lt.Scalar_out", pytorch_vulkan::half::promoting<&lt_scalar_out>);
+    m.impl("le.Tensor_out", pytorch_vulkan::half::promoting<&le_tensor_out>);
+    m.impl("le.Scalar_out", pytorch_vulkan::half::promoting<&le_scalar_out>);
+    m.impl("ne.Tensor_out", pytorch_vulkan::half::promoting<&ne_tensor_out>);
+    m.impl("maximum.out", pytorch_vulkan::half::promoting<&maximum_out>);
+    m.impl("minimum.out", pytorch_vulkan::half::promoting<&minimum_out>);
     m.impl("fmax.out", &fmax_out);
     m.impl("fmin.out", &fmin_out);
     m.impl("sign.out", &sign_out);
@@ -305,8 +306,8 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("logical_xor.out", &logical_xor_out);
     m.impl("logical_and.out", &logical_and_out);
     m.impl("logical_and_", &logical_and_);
-    m.impl("where.self", &where_functional);
-    m.impl("where.self_out", &where_out);
+    m.impl("where.self", pytorch_vulkan::half::promoting<&where_functional>);
+    m.impl("where.self_out", pytorch_vulkan::half::promoting<&where_out>);
     m.impl("any.all_out", &any_all_out);
     m.impl("any.out", &any_dim_out);
     m.impl("all.out", &all_dim_out);

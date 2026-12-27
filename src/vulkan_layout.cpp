@@ -212,7 +212,11 @@ inspect_layout(const at::Tensor &storage_owner, at::IntArrayRef sizes,
 namespace pytorch_vulkan {
 
 VulkanTensorLayout inspect_vulkan_tensor_layout(const at::Tensor &tensor,
-                                                const char *label) {
+                                                const char *label,
+                                                bool moves_bytes_only) {
+    // Kernels read 32-bit words; only copies and conversions may see float16.
+    TORCH_CHECK(moves_bytes_only || tensor.scalar_type() != at::kHalf,
+                "Vulkan ", label, " does not support float16 yet");
     return inspect_layout(tensor, tensor.sizes(), tensor.strides(),
                           tensor.storage_offset(), label, &tensor);
 }

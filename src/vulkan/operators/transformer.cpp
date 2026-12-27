@@ -1,5 +1,6 @@
 #include "integer.h"
 #include "transformer.h"
+#include "half.h"
 
 #include "nll_loss.h"
 #include "reduction_support.h"
@@ -494,7 +495,7 @@ at::Tensor &fill_bool(at::Tensor &self, bool value) {
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("index_select", &pytorch_vulkan::index_select);
+    m.impl("index_select", pytorch_vulkan::half::promoting<&pytorch_vulkan::index_select>);
     m.impl("all.all_out", &pytorch_vulkan::all_out);
     m.impl("_transformer_encoder_layer_fwd",
            &pytorch_vulkan::transformer_encoder_layer_fwd);
@@ -502,7 +503,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("tril.out", &pytorch_vulkan::tril_out);
     m.impl("triu.out", &pytorch_vulkan::triu_out);
     m.impl("logical_not.out", &pytorch_vulkan::logical_not_out);
-    m.impl("masked_fill_.Scalar", &pytorch_vulkan::masked_fill_scalar);
+    m.impl("masked_fill_.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::masked_fill_scalar>);
     m.impl("arange", &pytorch_vulkan::arange);
     m.impl("arange.start", &pytorch_vulkan::arange_start);
     m.impl("arange.start_step", &pytorch_vulkan::arange_new);
