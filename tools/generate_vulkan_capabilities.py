@@ -31,6 +31,7 @@ from tools.vulkan_capability_declarations import (  # noqa: E402
     DECLARATIONS,
     STOCK_COMPOSITE_ROUTES,
     STOCK_LINEAR_ROUTE_CASES,
+    UNQUALIFIED_PORTED_SCHEMAS,
 )
 import vulkan_conformance as vc  # noqa: E402
 
@@ -246,6 +247,7 @@ ENTRY_ORDER = (
     'aten::_pin_memory.default',
     'aten::is_pinned.default',
 )
+ENTRY_ORDER += UNQUALIFIED_PORTED_SCHEMAS
 
 # Include deliberate pending declarations, without adding them to supported
 # stock-composite routes or changing any historical validation gate.

@@ -9,6 +9,7 @@ from vulkan_conformance import (
     ALL_CASES,
     DECLARED_OPERATION_MANIFEST,
     PROMOTED_SCALAR_OUT_SCHEMAS,
+    REDUCTION_PUBLICATION_CASES,
     REQUIRED_SCALAR_OUT_REJECTION_BOUNDARIES,
     ROADMAP_DEFERRED_REASON_BY_FAMILY,
     ROADMAP_DEFERRED_SCHEMAS,
@@ -333,8 +334,10 @@ def test_source_registrations_cannot_be_supported_without_a_declaration():
     from vector_matmul_capability_evidence import VECTOR_MATMUL_CASES
 
     source_owned_cases = {case["schema"] for case in VECTOR_MATMUL_CASES}
+    # Global min/max/prod publish through the separate reduction registry.
+    published_cases = (*ALL_CASES, *REDUCTION_PUBLICATION_CASES)
     assert (
-        {case.declaration_id for case in ALL_CASES if case.supported}
+        {case.declaration_id for case in published_cases if case.supported}
         | source_owned_cases
     ) - set(STOCK_COMPOSITE_ROUTES) == source_supported
 

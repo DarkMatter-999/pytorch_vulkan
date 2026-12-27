@@ -1751,11 +1751,16 @@ def _mixed_device_add(value):
     return torch.add(value, torch.tensor([1.0, 1.0], dtype=value.dtype))
 
 
-def _broadcast_binary(*, requires_grad=False) -> tuple[torch.Tensor, torch.Tensor]:
-    return (
-        torch.ones((2, 1), dtype=torch.float32),
-        torch.ones((1, 2), dtype=torch.float32),
-    )
+def _overlap_base(*, requires_grad=False):
+    return (torch.arange(4.0),)
+
+
+def _partially_overlapping(inputs, device):
+    return inputs[0][0:3], inputs[0][1:4]
+
+
+def _incompatible_broadcast_binary(*, requires_grad=False):
+    return torch.ones((2, 3), dtype=torch.float32), torch.ones((4,), dtype=torch.float32)
 
 
 def _optimizer_pair(*, requires_grad=False) -> tuple[torch.Tensor, torch.Tensor]:
@@ -1806,16 +1811,6 @@ def _expanded_read(*, requires_grad=False) -> tuple[torch.Tensor]:
 
 def _expand_read_setup(inputs, device):
     return (inputs[0].expand(2, 2),)
-
-
-def _mixed_expanded_overlap(*, requires_grad=False) -> tuple[torch.Tensor]:
-    # Base only; the overlapping (0, 1, 1) view is made on each device because an
-    # overlapping Vulkan copy destination is rejected before the operation.
-    return (torch.zeros(3, dtype=torch.float32),)
-
-
-def _mixed_expanded_overlap_setup(inputs, device):
-    return (inputs[0].as_strided((2, 2, 2), (0, 1, 1)),)
 
 
 def _invalid_out(value):
@@ -2377,10 +2372,6 @@ def _tanh_out(value, out):
 
 def _gelu_out(value, out):
     return torch.ops.aten.gelu.out(value, approximate="tanh", out=out)
-
-
-def _gelu_out_none(value, out):
-    return torch.ops.aten.gelu.out(value, approximate="none", out=out)
 
 
 def _cpu_gelu_out(approximate):
@@ -3800,7 +3791,6 @@ _MANIFEST_CASES.update({
     "unary.gelu-out": ("aten::gelu.out", True),
     "unary.gelu-out.empty": ("aten::gelu.out", True),
     "unary.gelu-out.dtype.rejected": ("aten::gelu.out", False),
-    "unary.gelu-out.approximate-none.rejected": ("aten::gelu.out", False),
 })
 _MANIFEST_CASES.update({
     "normalization.native-layer-norm": ("aten::native_layer_norm.default", True),
@@ -3860,6 +3850,14 @@ _MANIFEST_CASES["convolution.backward-overrideable.bias-present.mask-111"] = (
 # The former rejected-transposed parameter case is obsolete now that the
 # transposed operation has positive executable witnesses below.
 _MANIFEST_CASES.pop("convolution.parameters.transposed.rejected", None)
+# Broadcasting add, overlapping-input sum and gelu.out(approximate="none") now
+# work; their rejection cases are gone and ordinary tests hold the positive parity.
+for _name in ("binary.add.broadcast.rejected",
+              "reduction.sum.mixed-expanded-overlap.rejected",
+              "unary.gelu-out.approximate-none.rejected"):
+    _MANIFEST_CASES.pop(_name, None)
+_MANIFEST_CASES["binary.add.incompatible-broadcast.rejected"] = ("aten::add.Tensor", False)
+_MANIFEST_CASES["inplace.add.partial-overlap.rejected"] = ("aten::add_.Tensor", False)
 _MANIFEST_CASES.update({
     "convolution.transposed.forward.bias-present": ("aten::convolution.default", True),
     "convolution.transposed.forward.bias-absent": ("aten::convolution.default", True),
@@ -6032,13 +6030,23 @@ ALL_CASES = tuple(
         error_pattern=r"requires operands on the same device; got",
     ),
     _case(
-        "binary.add.broadcast.rejected",
+        "binary.add.incompatible-broadcast.rejected",
         "binary",
         torch.add,
-        _broadcast_binary,
+        _incompatible_broadcast_binary,
         supported=False,
         cpu_reference=_cpu_add,
-        error_pattern=r"requires equal tensor sizes; broadcasting is unsupported",
+        error_pattern=r"must match the size|[Bb]roadcast",
+    ),
+    _case(
+        "inplace.add.partial-overlap.rejected",
+        "inplace",
+        torch.Tensor.add_,
+        _overlap_base,
+        supported=False,
+        cpu_reference=torch.Tensor.add_,
+        error_pattern=r"partially overlaps an input",
+        setup_inputs=_partially_overlapping,
     ),
     _case(
         "reduction.sum.expanded-readable-input",
@@ -6049,17 +6057,6 @@ ALL_CASES = tuple(
         supported=True,
         cpu_reference=_cpu_sum,
         setup_inputs=_expand_read_setup,
-    ),
-    _case(
-        "reduction.sum.mixed-expanded-overlap.rejected",
-        "reduction",
-        torch.sum,
-        _mixed_expanded_overlap,
-        args=(1,),
-        supported=False,
-        cpu_reference=_cpu_sum,
-        error_pattern=r"rejects overlapping input views",
-        setup_inputs=_mixed_expanded_overlap_setup,
     ),
     _case(
         "comparison.ne.nonzero-offset-input.rejected",
@@ -6260,9 +6257,6 @@ ALL_CASES = tuple(
           setup_inputs=_wrong_dtype_out_setup, supported=False,
           cpu_reference=lambda value, out: _cpu_gelu_out("tanh")(value, out.float()),
           error_pattern=r"Vulkan gelu"),
-    _case("unary.gelu-out.approximate-none.rejected", "unary", _gelu_out_none, _out_inputs,
-          supported=False, cpu_reference=_cpu_gelu_out("none"),
-          error_pattern=r"Vulkan gelu supports only approximate"),
     _case("pin.memory.f32.rank1", "pin", _pin, _pin_rank1, cpu_reference=_cpu_pin_reference,
           expected_shape=(5,), execution_mode="host_pinned", convert_inputs=False,
           declared_shapes=("5",)),
