@@ -22,7 +22,7 @@
 namespace pytorch_vulkan {
 namespace {
 
-enum : uint32_t { kAbs, kMin, kMax, kDiv, kNe, kGt, kCeil, kLt };
+enum : uint32_t { kAbs, kMin, kMax, kDiv, kNe, kGt, kCeil, kLt, kReciprocal, kNarrow };
 
 void validate(const at::Tensor &input, const char *name) {
     TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1 &&
@@ -56,12 +56,13 @@ VkDeviceSize checked_bytes(uint64_t count, const char *name) {
 at::Tensor dispatch(const at::Tensor &input, uint32_t operation, const char *name,
                     bool bool_output = false, double scalar = 0.0,
                     uint32_t output_numel = 0, bool reduction_output = false,
-                    const at::Tensor *rhs_tensor = nullptr) {
+                    const at::Tensor *rhs_tensor = nullptr, at::Tensor *into = nullptr) {
     validate(input, name);
     const uint32_t count = checked_count(input, name);
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
     at::Tensor output =
-        at::empty(reduction_output ? at::IntArrayRef{} : input.sizes(),
+        into ? *into
+             : at::empty(reduction_output ? at::IntArrayRef{} : input.sizes(),
                   input.options().dtype(bool_output ? at::kBool : at::kDouble));
     if (output_numel == 0)
         output_numel = count;
@@ -89,6 +90,36 @@ at::Tensor dispatch(const at::Tensor &input, uint32_t operation, const char *nam
 }
 
 } // namespace
+
+at::Tensor &formatter_double_reciprocal(const at::Tensor &input, at::Tensor &out) {
+    validate(input, "reciprocal");
+    if (out.sizes() != input.sizes())
+        out.resize_(input.sizes());
+    TORCH_CHECK(out.scalar_type() == at::kDouble && out.is_contiguous() &&
+                    out.storage_offset() == 0,
+                "Vulkan formatter Double reciprocal requires a plain float64 out tensor");
+    dispatch(input, kReciprocal, "reciprocal", false, 0.0, 0, false, nullptr, &out);
+    return out;
+}
+at::Tensor formatter_double_narrow(const at::Tensor &input) {
+    validate(input, "to float32");
+    const uint32_t count = checked_count(input, "to float32");
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+    at::Tensor output = at::empty(input.sizes(), input.options().dtype(at::kFloat));
+    const VkDeviceSize input_bytes = checked_bytes(count, "to float32");
+    const VkDeviceSize output_bytes = static_cast<VkDeviceSize>(count) * sizeof(float);
+    const auto &input_data = input.storage().data_ptr();
+    const auto &output_data = output.storage().data_ptr();
+    validate_allocation(input_data, input_bytes, "formatter input");
+    validate_allocation(output_data, output_bytes, "formatter output");
+    // The fourth binding is the one that is not typed as float64.
+    allocation_platform(input_data).compute().formatter_double(
+        allocation_buffer(input_data).buffer(), allocation_buffer(input_data).buffer(),
+        allocation_buffer(output_data).buffer(), input_bytes, input_bytes, output_bytes,
+        count, kNarrow, 0.0, count, true);
+    return output;
+    });
+}
 
 at::Tensor formatter_double_abs(const at::Tensor &input) {
     return dispatch(input, kAbs, "abs");
@@ -224,8 +255,8 @@ at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("min", &pytorch_vulkan::formatter_double_min);
-    m.impl("max", &pytorch_vulkan::formatter_double_max);
+    m.impl("min", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_min>);
+    m.impl("max", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_max>);
     m.impl("div.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_div>);
     m.impl("ne.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_ne>);
     m.impl("gt.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_gt>);

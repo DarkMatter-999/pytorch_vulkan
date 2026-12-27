@@ -435,8 +435,10 @@ const at::Tensor &vulkan_resize_(
     c10::optional<at::MemoryFormat> memory_format) {
     TORCH_CHECK(self.layout() == at::kStrided,
                 "Vulkan resize_ supports only strided tensors");
-    TORCH_CHECK(self.scalar_type() == at::kFloat,
-                "Vulkan resize_ currently supports only float32 tensors");
+    TORCH_CHECK(self.scalar_type() == at::kFloat || self.scalar_type() == at::kHalf ||
+                    // GradScaler's float64 reciprocal fills an empty out tensor.
+                    (self.scalar_type() == at::kDouble && self.numel() == 0),
+                "Vulkan resize_ currently supports only float32, float16 and float64 tensors");
     auto *impl = self.unsafeGetTensorImpl();
     std::vector<int64_t> concrete_size;
     concrete_size.reserve(size.size());

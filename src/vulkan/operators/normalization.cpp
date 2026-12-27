@@ -381,9 +381,63 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> native_layer_norm_backward(
 }
 } // namespace pytorch_vulkan
 
+namespace pytorch_vulkan {
+namespace {
+
+bool is_half(const at::Tensor &t) { return t.defined() && t.scalar_type() == at::kHalf; }
+c10::optional<at::Tensor> widened(const c10::optional<at::Tensor> &t) {
+    if (t && is_half(*t))
+        return t->to(at::kFloat);
+    return t;
+}
+
+// The data may be float16 while weights and running statistics stay float32
+// (autocast), or everything float16 (module.half()). The saved mean and rstd
+// stay float32 for the backward pass.
+std::tuple<at::Tensor, at::Tensor, at::Tensor>
+batch_norm_any_precision(const at::Tensor &input, const c10::optional<at::Tensor> &weight,
+                         const c10::optional<at::Tensor> &bias,
+                         const c10::optional<at::Tensor> &running_mean,
+                         const c10::optional<at::Tensor> &running_var, bool training,
+                         double momentum, double eps) {
+    const auto mean = widened(running_mean), var = widened(running_var);
+    auto [output, saved_mean, saved_rstd] = pytorch_vulkan::native_batch_norm(
+        is_half(input) ? input.to(at::kFloat) : input, widened(weight), widened(bias), mean,
+        var, training, momentum, eps);
+    if (training) {
+        // The kernel updated the float32 copies of float16 statistics.
+        for (const auto &[original, wide] : {std::pair{&running_mean, &mean},
+                                             std::pair{&running_var, &var}})
+            if (*original && is_half(**original))
+                at::Tensor(**original).copy_(**wide);
+    }
+    return {is_half(input) ? output.to(at::kHalf) : output, saved_mean, saved_rstd};
+}
+
+std::tuple<at::Tensor, at::Tensor, at::Tensor> batch_norm_backward_any_precision(
+    const at::Tensor &grad_out, const at::Tensor &input,
+    const c10::optional<at::Tensor> &weight, const c10::optional<at::Tensor> &running_mean,
+    const c10::optional<at::Tensor> &running_var, const c10::optional<at::Tensor> &saved_mean,
+    const c10::optional<at::Tensor> &saved_rstd, bool training, double eps,
+    std::array<bool, 3> mask) {
+    auto [grad_input, grad_weight, grad_bias] = pytorch_vulkan::native_batch_norm_backward(
+        is_half(grad_out) ? grad_out.to(at::kFloat) : grad_out,
+        is_half(input) ? input.to(at::kFloat) : input, widened(weight), widened(running_mean),
+        widened(running_var), saved_mean, saved_rstd, training, eps, mask);
+    const auto narrowed = [](const at::Tensor &t, bool narrow) {
+        return narrow && t.defined() ? t.to(at::kHalf) : t;
+    };
+    const bool half_weight = weight && is_half(*weight);
+    return {narrowed(grad_input, is_half(input)), narrowed(grad_weight, half_weight),
+            narrowed(grad_bias, half_weight)};
+}
+
+} // namespace
+} // namespace pytorch_vulkan
+
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("native_batch_norm", pytorch_vulkan::half::matching<&pytorch_vulkan::native_batch_norm>);
-    m.impl("native_batch_norm_backward", &pytorch_vulkan::native_batch_norm_backward);
+    m.impl("native_batch_norm", &pytorch_vulkan::batch_norm_any_precision);
+    m.impl("native_batch_norm_backward", &pytorch_vulkan::batch_norm_backward_any_precision);
     m.impl("native_layer_norm", pytorch_vulkan::half::matching<&pytorch_vulkan::native_layer_norm>);
-    m.impl("native_layer_norm_backward", &pytorch_vulkan::native_layer_norm_backward);
+    m.impl("native_layer_norm_backward", pytorch_vulkan::half::matching<&pytorch_vulkan::native_layer_norm_backward>);
 }

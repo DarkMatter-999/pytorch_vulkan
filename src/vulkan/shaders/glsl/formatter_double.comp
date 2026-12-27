@@ -10,6 +10,9 @@ layout(set = 0, binding = 1, std430) readonly buffer Rhs { double rhs_data[]; };
 layout(set = 0, binding = 2, std430) writeonly buffer Output { double output_data[]; };
 layout(set = 0, binding = 3, std430) writeonly buffer BoolOutput { uint8_t bool_data[]; };
 
+// The same binding seen as float32, for the narrowing conversion.
+layout(set = 0, binding = 3, std430) writeonly buffer FloatOutput { float float_data[]; };
+
 layout(push_constant) uniform Params {
   double scalar;
   uint element_count;
@@ -24,6 +27,8 @@ const uint NE = 4u;
 const uint GT = 5u;
 const uint CEIL = 6u;
 const uint LT = 7u;
+const uint RECIPROCAL = 8u;
+const uint NARROW = 9u;
 
 void main() {
   uint index = gl_GlobalInvocationID.x;
@@ -42,6 +47,10 @@ void main() {
     output_data[index] = abs(input_data[index]);
   else if (params.operation == DIV)
     output_data[index] = input_data[index] / rhs_data[0];
+  else if (params.operation == RECIPROCAL)
+    output_data[index] = 1.0lf / input_data[index];
+  else if (params.operation == NARROW)
+    float_data[index] = float(input_data[index]);
   else if (params.operation == CEIL)
     output_data[index] = ceil(input_data[index]);
   else if (params.operation == NE)

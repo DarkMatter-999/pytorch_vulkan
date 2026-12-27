@@ -335,9 +335,9 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("sigmoid", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_tensor>);
     m.impl("tanh", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_tensor>);
     m.impl("gelu", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_tensor>);
-    m.impl("sigmoid_backward.grad_input", &pytorch_vulkan::sigmoid_backward_out);
-    m.impl("tanh_backward.grad_input", &pytorch_vulkan::tanh_backward_out);
-    m.impl("gelu_backward.grad_input", &pytorch_vulkan::gelu_backward_out);
+    m.impl("sigmoid_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_backward_out>);
+    m.impl("tanh_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_backward_out>);
+    m.impl("gelu_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_backward_out>);
     m.impl("ceil", pytorch_vulkan::half::promoting<&pytorch_vulkan::ceil_tensor>);
     m.impl("neg.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::neg_out>);
     m.impl("abs.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::abs_out>);

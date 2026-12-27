@@ -1004,7 +1004,6 @@ ConvolutionGradients convolution_backward_any_sized(
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("convolution", pytorch_vulkan::half::matching<&pytorch_vulkan::convolution_any>);
     m.impl("convolution_overrideable", pytorch_vulkan::half::matching<&pytorch_vulkan::convolution_any>);
-    m.impl("convolution_backward", &pytorch_vulkan::convolution_backward_any_sized);
-    m.impl("convolution_backward_overrideable",
-           &pytorch_vulkan::convolution_backward_any);
+    m.impl("convolution_backward", pytorch_vulkan::half::matching<&pytorch_vulkan::convolution_backward_any_sized>);
+    m.impl("convolution_backward_overrideable", pytorch_vulkan::half::matching<&pytorch_vulkan::convolution_backward_any>);
 }

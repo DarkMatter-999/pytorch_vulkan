@@ -7136,6 +7136,8 @@ for _schema in PUBLISHED_REDUCTION_SCHEMAS:
 # declared deferred, not supported: the dtype, rank and autograd fields below are
 # placeholders until each one is qualified.
 UNQUALIFIED_PORTED_SCHEMAS = (
+    "aten::_amp_foreach_non_finite_check_and_unscale_.default",
+    "aten::_amp_update_scale_.default",
     "aten::_index_put_impl_.default",
     "aten::_prelu_kernel.default",
     "aten::_prelu_kernel_backward.default",
@@ -7182,6 +7184,7 @@ UNQUALIFIED_PORTED_SCHEMAS = (
     "aten::fmod.Tensor_out",
     "aten::gather.out",
     "aten::glu.out",
+    "aten::glu_backward.default",
     "aten::glu_backward.grad_input",
     "aten::hardswish.default",
     "aten::hardswish.out",
@@ -7252,6 +7255,7 @@ UNQUALIFIED_PORTED_SCHEMAS = (
     "aten::sort.stable",
     "aten::std.correction",
     "aten::std_mean.correction",
+    "aten::threshold_backward.default",
     "aten::topk.default",
     "aten::tril.out",
     "aten::triu.out",

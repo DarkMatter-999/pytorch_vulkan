@@ -387,6 +387,7 @@ if(BUILD_PYTHON_EXTENSION)
               src/vulkan/operators/pooling.h src/vulkan/operators/comparison.cpp
               src/vulkan/operators/reduction_support.cpp src/vulkan/operators/reduction_support.h
               src/vulkan/operators/scan.cpp src/vulkan/operators/scan.h
+              src/vulkan/operators/autocast.cpp src/vulkan/operators/amp.cpp
               src/vulkan/operators/interpolation.cpp src/vulkan/operators/interpolation.h
               src/vulkan/operators/nll_loss.cpp src/vulkan/operators/nll_loss.h
               src/vulkan/operators/transformer.cpp src/vulkan/operators/transformer.h

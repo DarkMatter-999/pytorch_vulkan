@@ -9,6 +9,7 @@
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
 #include "half.h"
+#include "formatter_double.h"
 
 #include <ATen/ATen.h>
 #include <ATen/WrapDimUtils.h>
@@ -118,7 +119,12 @@ VK_UNARY(erf, Erf)
 VK_UNARY(rsqrt, Rsqrt)
 VK_UNARY(floor, Floor)
 VK_UNARY(round, Round)
-VK_UNARY(reciprocal, Reciprocal)
+at::Tensor &reciprocal_out(const at::Tensor &self, at::Tensor &out) {
+    // GradScaler inverts its scale in float64.
+    if (self.scalar_type() == at::kDouble)
+        return pytorch_vulkan::formatter_double_reciprocal(self, out);
+    return write_out(apply(self, Op::Reciprocal), out);
+}
 VK_UNARY(silu, Silu)
 VK_UNARY(mish, Mish)
 VK_UNARY(hardswish, Hardswish)
@@ -508,24 +514,24 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("clamp_", pytorch_vulkan::half::promoting<&clamp_>);
     m.impl("clamp_min_", pytorch_vulkan::half::promoting<&clamp_min_>);
     m.impl("clamp_max_", pytorch_vulkan::half::promoting<&clamp_max_>);
-    m.impl("cumsum.out", &cumsum_out);
-    m.impl("linalg_vector_norm.out", &linalg_vector_norm_out);
+    m.impl("cumsum.out", pytorch_vulkan::half::promoting<&cumsum_out>);
+    m.impl("linalg_vector_norm.out", pytorch_vulkan::half::promoting<&linalg_vector_norm_out>);
 
-    m.impl("silu_backward.grad_input", &silu_backward_out);
-    m.impl("threshold_backward", &::threshold_backward);
-    m.impl("threshold_backward.grad_input", &threshold_backward_out);
-    m.impl("mish_backward", &mish_backward);
-    m.impl("hardswish_backward", &hardswish_backward);
-    m.impl("hardsigmoid_backward.grad_input", &hardsigmoid_backward_out);
-    m.impl("leaky_relu_backward.grad_input", &leaky_relu_backward_out);
-    m.impl("elu_backward.grad_input", &elu_backward_out);
-    m.impl("softplus_backward.grad_input", &softplus_backward_out);
-    m.impl("hardtanh_backward", &::hardtanh_backward);
-    m.impl("hardtanh_backward.grad_input", &hardtanh_backward_out);
-    m.impl("log_sigmoid_backward", &::log_sigmoid_backward);
-    m.impl("log_sigmoid_backward.grad_input", &log_sigmoid_backward_out);
-    m.impl("glu_backward", &::glu_backward);
-    m.impl("glu_backward.grad_input", &glu_backward_out);
+    m.impl("silu_backward.grad_input", pytorch_vulkan::half::promoting<&silu_backward_out>);
+    m.impl("threshold_backward", pytorch_vulkan::half::promoting<&::threshold_backward>);
+    m.impl("threshold_backward.grad_input", pytorch_vulkan::half::promoting<&threshold_backward_out>);
+    m.impl("mish_backward", pytorch_vulkan::half::promoting<&mish_backward>);
+    m.impl("hardswish_backward", pytorch_vulkan::half::promoting<&hardswish_backward>);
+    m.impl("hardsigmoid_backward.grad_input", pytorch_vulkan::half::promoting<&hardsigmoid_backward_out>);
+    m.impl("leaky_relu_backward.grad_input", pytorch_vulkan::half::promoting<&leaky_relu_backward_out>);
+    m.impl("elu_backward.grad_input", pytorch_vulkan::half::promoting<&elu_backward_out>);
+    m.impl("softplus_backward.grad_input", pytorch_vulkan::half::promoting<&softplus_backward_out>);
+    m.impl("hardtanh_backward", pytorch_vulkan::half::promoting<&::hardtanh_backward>);
+    m.impl("hardtanh_backward.grad_input", pytorch_vulkan::half::promoting<&hardtanh_backward_out>);
+    m.impl("log_sigmoid_backward", pytorch_vulkan::half::promoting<&::log_sigmoid_backward>);
+    m.impl("log_sigmoid_backward.grad_input", pytorch_vulkan::half::promoting<&log_sigmoid_backward_out>);
+    m.impl("glu_backward", pytorch_vulkan::half::promoting<&::glu_backward>);
+    m.impl("glu_backward.grad_input", pytorch_vulkan::half::promoting<&glu_backward_out>);
     m.impl("pow.Tensor_Tensor_out", pytorch_vulkan::half::promoting<&pow_tensor_out>);
     m.impl("pow.Scalar_out", pytorch_vulkan::half::promoting<&pow_scalar_base_out>);
     m.impl("pow_.Tensor", pytorch_vulkan::half::promoting<&pow_tensor_>);

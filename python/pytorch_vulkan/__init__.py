@@ -56,11 +56,10 @@ class _VulkanDeviceModule:
         # to inherited_fork_state() so the two cannot disagree.
         return os.getpid() != _INITIAL_PID
 
-    # No autocast dtype exists yet. checkpoint() enters a disabled autocast
-    # region for its device, which needs this answer; PyTorch warns once.
+    # torch.autocast and torch.utils.checkpoint ask which dtypes autocast takes.
     @staticmethod
     def get_amp_supported_dtype():
-        return []
+        return [torch.float16]
 
     # torch.manual_seed reaches the device generator through this.
     @staticmethod

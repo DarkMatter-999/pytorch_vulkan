@@ -1,4 +1,5 @@
 #include "integer.h"
+#include "formatter_double.h"
 #include "capability.h"
 
 #include "vulkan_allocator.h"
@@ -137,6 +138,10 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
             memory_format);
         pytorch_vulkan::copy_tensor(output, input, non_blocking);
         return output;
+    }
+    if (input.scalar_type() == at::kDouble && requested_dtype == at::kFloat &&
+        !output_device.is_cpu()) {
+        return pytorch_vulkan::formatter_double_narrow(input);
     }
     if (requested_dtype != at::kDouble) {
         TORCH_CHECK(requested_dtype == input.scalar_type(),

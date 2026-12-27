@@ -1,4 +1,5 @@
 #include "integer.h"
+#include "half.h"
 
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
@@ -829,23 +830,23 @@ at::Tensor &masked_scatter_(at::Tensor &self, const at::Tensor &mask,
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     using namespace pytorch_vulkan::integer;
-    m.impl("masked_scatter_", &masked_scatter_);
-    m.impl("index.Tensor_out", &index_out);
-    m.impl("_index_put_impl_", &index_put_);
-    m.impl("gather.out", &gather_out);
-    m.impl("scatter.src_out", &scatter_src_out);
-    m.impl("scatter.value_out", &scatter_value_out);
-    m.impl("scatter_.src", &scatter_src_);
-    m.impl("scatter_.value", &scatter_value_);
-    m.impl("scatter_add.out", &scatter_add_out);
-    m.impl("scatter_add_", &scatter_add_);
-    m.impl("index_add.out", &index_add_out);
-    m.impl("index_add_", &index_add_);
-    m.impl("max.dim", &max_dim);
-    m.impl("min.dim", &min_dim);
-    m.impl("sort", &sort);
-    m.impl("sort.stable", &sort_stable);
-    m.impl("topk", &topk);
+    m.impl("masked_scatter_", pytorch_vulkan::half::promoting<&masked_scatter_>);
+    m.impl("index.Tensor_out", pytorch_vulkan::half::promoting<&index_out>);
+    m.impl("_index_put_impl_", pytorch_vulkan::half::promoting<&index_put_>);
+    m.impl("gather.out", pytorch_vulkan::half::promoting<&gather_out>);
+    m.impl("scatter.src_out", pytorch_vulkan::half::promoting<&scatter_src_out>);
+    m.impl("scatter.value_out", pytorch_vulkan::half::promoting<&scatter_value_out>);
+    m.impl("scatter_.src", pytorch_vulkan::half::promoting<&scatter_src_>);
+    m.impl("scatter_.value", pytorch_vulkan::half::promoting<&scatter_value_>);
+    m.impl("scatter_add.out", pytorch_vulkan::half::promoting<&scatter_add_out>);
+    m.impl("scatter_add_", pytorch_vulkan::half::promoting<&scatter_add_>);
+    m.impl("index_add.out", pytorch_vulkan::half::promoting<&index_add_out>);
+    m.impl("index_add_", pytorch_vulkan::half::promoting<&index_add_>);
+    m.impl("max.dim", pytorch_vulkan::half::promoting<&max_dim>);
+    m.impl("min.dim", pytorch_vulkan::half::promoting<&min_dim>);
+    m.impl("sort", pytorch_vulkan::half::promoting<&sort>);
+    m.impl("sort.stable", pytorch_vulkan::half::promoting<&sort_stable>);
+    m.impl("topk", pytorch_vulkan::half::promoting<&topk>);
     m.impl("bincount", &bincount);
     m.impl("remainder.Tensor_out", &remainder_tensor_out);
     m.impl("remainder.Scalar_out", &remainder_scalar_out);
@@ -853,6 +854,6 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("remainder.Scalar_Tensor", &remainder_scalar_tensor);
     m.impl("fmod.Tensor_out", &fmod_tensor_out);
     m.impl("fmod.Scalar_out", &fmod_scalar_out);
-    m.impl("floor_divide", &floor_divide);
-    m.impl("floor_divide.out", &floor_divide_out);
+    m.impl("floor_divide", pytorch_vulkan::half::promoting<&floor_divide>);
+    m.impl("floor_divide.out", pytorch_vulkan::half::promoting<&floor_divide_out>);
 }

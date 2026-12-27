@@ -289,17 +289,13 @@ at::Tensor &upsample_bilinear2d_backward_out(
 // Autograd registrations or derivative wrappers are added here.
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("upsample_nearest2d", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_nearest2d>);
-    m.impl("upsample_nearest2d_backward", &pytorch_vulkan::upsample_nearest2d_backward);
-    m.impl("upsample_nearest2d_backward.grad_input",
-           &pytorch_vulkan::upsample_nearest2d_backward_out);
+    m.impl("upsample_nearest2d_backward", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_nearest2d_backward>);
+    m.impl("upsample_nearest2d_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_nearest2d_backward_out>);
     m.impl("_upsample_nearest_exact2d", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_nearest_exact2d>);
-    m.impl("_upsample_nearest_exact2d_backward",
-           &pytorch_vulkan::upsample_nearest_exact2d_backward);
-    m.impl("_upsample_nearest_exact2d_backward.grad_input",
-           &pytorch_vulkan::upsample_nearest_exact2d_backward_out);
+    m.impl("_upsample_nearest_exact2d_backward", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_nearest_exact2d_backward>);
+    m.impl("_upsample_nearest_exact2d_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_nearest_exact2d_backward_out>);
     m.impl("upsample_bilinear2d", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_bilinear2d>);
-    m.impl("upsample_bilinear2d_backward", &pytorch_vulkan::upsample_bilinear2d_backward);
-    m.impl("upsample_bilinear2d_backward.grad_input",
-           &pytorch_vulkan::upsample_bilinear2d_backward_out);
+    m.impl("upsample_bilinear2d_backward", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_bilinear2d_backward>);
+    m.impl("upsample_bilinear2d_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::upsample_bilinear2d_backward_out>);
 }
 } // namespace pytorch_vulkan

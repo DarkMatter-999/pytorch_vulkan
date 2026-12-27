@@ -2,6 +2,7 @@
 // (seed, call) stream, and elementwise.comp derives each element from that and
 // its index, so a seed reproduces a run. The values differ from the CPU's.
 #include "random.h"
+#include "half.h"
 
 #include "integer.h"
 
@@ -142,8 +143,8 @@ void set_state(const Stream &state) {
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     using namespace pytorch_vulkan::random;
-    m.impl("uniform_", &uniform_);
-    m.impl("normal_", &normal_);
+    m.impl("uniform_", pytorch_vulkan::half::promoting<&uniform_>);
+    m.impl("normal_", pytorch_vulkan::half::promoting<&normal_>);
     m.impl("bernoulli_.float", &bernoulli_float_);
     m.impl("bernoulli_.Tensor", &bernoulli_tensor_);
     m.impl("random_.from", &random_from_);

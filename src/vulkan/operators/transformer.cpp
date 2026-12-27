@@ -499,9 +499,9 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("all.all_out", &pytorch_vulkan::all_out);
     m.impl("_transformer_encoder_layer_fwd",
            &pytorch_vulkan::transformer_encoder_layer_fwd);
-    m.impl("embedding_dense_backward", &pytorch_vulkan::embedding_dense_backward);
-    m.impl("tril.out", &pytorch_vulkan::tril_out);
-    m.impl("triu.out", &pytorch_vulkan::triu_out);
+    m.impl("embedding_dense_backward", pytorch_vulkan::half::promoting<&pytorch_vulkan::embedding_dense_backward>);
+    m.impl("tril.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::tril_out>);
+    m.impl("triu.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::triu_out>);
     m.impl("logical_not.out", &pytorch_vulkan::logical_not_out);
     m.impl("masked_fill_.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::masked_fill_scalar>);
     m.impl("arange", &pytorch_vulkan::arange);

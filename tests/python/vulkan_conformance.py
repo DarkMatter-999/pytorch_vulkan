@@ -3762,10 +3762,10 @@ _MANIFEST_CASES.update({
     "unary.ceil.int64.rejected": ("aten::ceil.default", False),
 })
 _MANIFEST_CASES.pop("convolution.parameters.output-padding.rejected", None)
-# float16 neg/ceil now compute through float32; argmax still refuses float16.
+# float16 neg/ceil now compute through float32; mse_loss still refuses float16.
 _MANIFEST_CASES.pop("unary.neg.float16.rejected", None)
 _MANIFEST_CASES.pop("unary.ceil.float16.rejected", None)
-_MANIFEST_CASES["reduction.argmax.float16.rejected"] = ("aten::argmax.default", False)
+_MANIFEST_CASES["loss.mse.float16.rejected"] = ("aten::mse_loss.default", False)
 _MANIFEST_CASES["convolution.parameters.output-padding.ignored"] = (
     "aten::convolution.default", True,
 )
@@ -3886,8 +3886,9 @@ ROADMAP_DEFERRED_SCHEMAS = frozenset(
 MANIFEST_CASE_NAMES = frozenset(_MANIFEST_CASES)
 
 
-def _float16_unary(*, requires_grad=False) -> tuple[torch.Tensor]:
-    return (torch.tensor([1.0, -2.0], dtype=torch.float16),)
+def _float16_pair(*, requires_grad=False) -> tuple[torch.Tensor, torch.Tensor]:
+    return (torch.tensor([1.0, -2.0], dtype=torch.float16),
+            torch.tensor([0.5, 1.0], dtype=torch.float16))
 
 
 def _case(
@@ -5969,13 +5970,13 @@ ALL_CASES = tuple(
         declared_shapes=("8x5",),
     ),
     _case(
-        "reduction.argmax.float16.rejected",
-        "reduction",
-        torch.argmax,
-        _float16_unary,
+        "loss.mse.float16.rejected",
+        "loss",
+        torch.nn.functional.mse_loss,
+        _float16_pair,
         supported=False,
-        cpu_reference=torch.argmax,
-        error_pattern=r"supports only float32 input",
+        cpu_reference=torch.nn.functional.mse_loss,
+        error_pattern=r"float",
     ),
     _case(
         "unary.neg.bool.rejected",

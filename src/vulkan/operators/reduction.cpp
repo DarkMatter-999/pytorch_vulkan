@@ -828,9 +828,9 @@ at::Tensor &log_softmax_backward_out(const at::Tensor &grad_output,
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
     m.impl("mean", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_default>);
     m.impl("mean.dim", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_mean>);
-    m.impl("amax", &pytorch_vulkan::autograd_amax);
-    m.impl("amin", &pytorch_vulkan::autograd_amin);
-    m.impl("prod.dim_int", &pytorch_vulkan::autograd_prod_dim);
+    m.impl("amax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_amax>);
+    m.impl("amin", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_amin>);
+    m.impl("prod.dim_int", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_prod_dim>);
     m.impl("_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_softmax>);
     m.impl("_log_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_log_softmax>);
 }
@@ -842,13 +842,13 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("mean", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_default>);
     m.impl("mean.dim", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_tensor>);
     m.impl("mean.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_out>);
-    m.impl("amax", &pytorch_vulkan::amax_tensor);
-    m.impl("amin", &pytorch_vulkan::amin_tensor);
-    m.impl("amax.out", &pytorch_vulkan::amax_out);
-    m.impl("amin.out", &pytorch_vulkan::amin_out);
-    m.impl("prod.dim_int", &pytorch_vulkan::prod_dim_tensor);
-    m.impl("prod", &pytorch_vulkan::prod_default);
-    m.impl("prod.int_out", &pytorch_vulkan::prod_int_out);
+    m.impl("amax", pytorch_vulkan::half::promoting<&pytorch_vulkan::amax_tensor>);
+    m.impl("amin", pytorch_vulkan::half::promoting<&pytorch_vulkan::amin_tensor>);
+    m.impl("amax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::amax_out>);
+    m.impl("amin.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::amin_out>);
+    m.impl("prod.dim_int", pytorch_vulkan::half::promoting<&pytorch_vulkan::prod_dim_tensor>);
+    m.impl("prod", pytorch_vulkan::half::promoting<&pytorch_vulkan::prod_default>);
+    m.impl("prod.int_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::prod_int_out>);
     m.impl("_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::softmax_tensor>);
     m.impl("_softmax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::softmax_out>);
     m.impl("_log_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::log_softmax_tensor>);

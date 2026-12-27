@@ -4,6 +4,8 @@
 
 namespace pytorch_vulkan {
 
+at::Tensor &formatter_double_reciprocal(const at::Tensor &input, at::Tensor &out);
+at::Tensor formatter_double_narrow(const at::Tensor &input);
 at::Tensor formatter_double_abs(const at::Tensor &input);
 at::Tensor formatter_double_min(const at::Tensor &input);
 at::Tensor formatter_double_max(const at::Tensor &input);
