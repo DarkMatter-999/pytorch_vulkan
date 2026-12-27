@@ -235,7 +235,7 @@ float apply_unary(float value) {
   if (params.operation == ABS)
     return abs(value);
   if (params.operation == RELU)
-    return max(value, 0.0);
+    return value < 0.0 ? 0.0 : value;
   if (params.operation == ABS_BACKWARD) {
     return value > 0.0 ? 1.0 : (value < 0.0 ? -1.0 : 0.0);
   }

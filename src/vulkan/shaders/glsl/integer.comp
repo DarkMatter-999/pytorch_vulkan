@@ -161,37 +161,42 @@ bool before(uint start, uint i, uint j) {
 }
 
 uint position(uint start, uint k) { return start + k * params.inner; }
-uint heap_get(uint start, uint k) { return out_words[2u * position(start, k)]; }
-void heap_set(uint start, uint k, uint v) {
-  out_words[2u * position(start, k)] = v;
-  out_words[2u * position(start, k) + 1u] = 0u;
+// One pass of a bottom-up merge sort: sorted runs of `width` positions, read
+// from b, are merged in pairs into the output. Each invocation places one
+// element, so no invocation's work grows with the line length.
+uint run_position(uint start, uint width, uint k) {
+  if (width == 1u) return k;
+  return b_words[2u * (params.b_offset + position(start, k))];
 }
 
-// In-place heapsort of line positions into the int64 output.
-void sift(uint start, uint root, uint size) {
-  uint item = heap_get(start, root);
-  while (2u * root + 1u < size) {
-    uint child = 2u * root + 1u;
-    if (child + 1u < size && before(start, heap_get(start, child), heap_get(start, child + 1u)))
-      ++child;
-    uint candidate = heap_get(start, child);
-    if (!before(start, item, candidate)) break;
-    heap_set(start, root, candidate);
-    root = child;
+void merge_element(uint i) {
+  uint n = params.line_length, width = params.a_low;
+  uint k = (i / params.inner) % n;
+  uint start = i - k * params.inner;
+  uint low = k - k % (2u * width);
+  uint middle = min(low + width, n), high = min(low + 2u * width, n);
+  uint rank = k - low;
+  // How many of the `rank` elements merged before this one come from the left.
+  uint least = rank > high - middle ? rank - (high - middle) : 0u;
+  uint most = min(rank, middle - low);
+  while (least < most) {
+    uint taken = (least + most) / 2u;
+    if (before(start, run_position(start, width, low + taken),
+               run_position(start, width, middle + rank - taken - 1u)))
+      least = taken + 1u;
+    else
+      most = taken;
   }
-  heap_set(start, root, item);
-}
-
-void sort_line(uint start) {
-  uint n = params.line_length;
-  for (uint k = 0u; k < n; ++k) heap_set(start, k, k);
-  for (uint root = n / 2u; root-- > 0u;) sift(start, root, n);
-  for (uint size = n; size > 1u; --size) {
-    uint top = heap_get(start, 0u);
-    heap_set(start, 0u, heap_get(start, size - 1u));
-    heap_set(start, size - 1u, top);
-    sift(start, 0u, size - 1u);
+  uint left = low + least, right = middle + rank - least;
+  uint chosen;
+  if (left >= middle) chosen = run_position(start, width, right);
+  else if (right >= high) chosen = run_position(start, width, left);
+  else {
+    uint x = run_position(start, width, left), y = run_position(start, width, right);
+    chosen = before(start, x, y) ? x : y;
   }
+  out_words[2u * i] = chosen;
+  out_words[2u * i + 1u] = 0u;
 }
 
 // float16 elements are packed two to a word. The conversions are written out so
@@ -276,10 +281,10 @@ void main() {
   if (op >= 19u && op <= 25u && op != 23u) {
     // One invocation per line of `length` elements, `inner` apart.
     uint block = params.line_length * params.inner;
-    if (op == 24u || op == 25u) {
+    if (op == 25u) { merge_element(i); return; }
+    if (op == 24u) {
       // Count is the element total here; only line heads do work.
       if ((i / params.inner) % params.line_length != 0u) return;
-      if (op == 25u) { sort_line(i); return; }
       int64_t total = int64_t(0);
       for (uint k = 0u; k < params.line_length; ++k) {
         total += load_a(params.a_type, params.a_offset + position(i, k));

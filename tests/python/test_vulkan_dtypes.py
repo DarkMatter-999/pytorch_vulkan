@@ -65,11 +65,10 @@ def test_bool_non_contiguous_transfer_is_supported(vulkan_backend):
     assert torch.equal(result.cpu(), source)
 
 
-def test_bool_non_blocking_transfer_is_rejected(vulkan_backend):
+def test_bool_non_blocking_transfer_matches_cpu(vulkan_backend):
     source = torch.tensor([True, False], dtype=torch.bool)
-    _assert_rejected(
-        lambda: source.to(vulkan_backend, non_blocking=True), "non_blocking"
-    )
+    moved = source.to(vulkan_backend, non_blocking=True)
+    assert torch.equal(moved.to("cpu", non_blocking=True), source)
 
 
 def test_bool_vulkan_to_vulkan_transfer_is_supported(vulkan_backend):

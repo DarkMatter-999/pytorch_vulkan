@@ -402,7 +402,10 @@ at::Tensor vulkan_copy_from(const at::Tensor &source, const at::Tensor &destinat
         else
             pytorch_vulkan::formatter_presentation_copy(result, source);
     } else {
-        pytorch_vulkan::copy_tensor(result, source, non_blocking);
+        // non_blocking is a hint; only float32 transfers can honour it.
+        pytorch_vulkan::copy_tensor(result, source,
+                                    non_blocking && source.scalar_type() == at::kFloat &&
+                                        destination.scalar_type() == at::kFloat);
     }
     return result;
 }

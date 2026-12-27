@@ -78,6 +78,6 @@ void main() {
       value += values[input_index] * weight[weight_index];
     }
   }
-  if (params.operation == 3u) value = max(value, 0.0);
+  if (params.operation == 3u && value < 0.0) value = 0.0;
   results[output_index] = value;
 }

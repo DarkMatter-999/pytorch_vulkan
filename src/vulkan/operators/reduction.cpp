@@ -1,4 +1,5 @@
 #include "integer.h"
+#include "autograd.h"
 #include "reduction.h"
 #include "reduction_support.h"
 #include "capability.h"
@@ -72,6 +73,7 @@ class ReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order(Mean ? "mean" : "sum");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -354,6 +356,7 @@ class ExtendedReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order("amax, amin and prod");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -390,6 +393,7 @@ class SoftmaxAutograd final : public torch::autograd::Function<SoftmaxAutograd> 
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order("softmax");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -601,7 +605,8 @@ at::Tensor softmax_tensor(const at::Tensor &input, int64_t dim, bool half_to_flo
     TORCH_CHECK(dims.size() == 1 && input.size(dims[0]) > 0,
                 "Vulkan softmax requires a non-empty dimension");
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
-    auto output = at::empty_like(input);
+    // The shader writes rows densely; empty_like would copy a transposed layout.
+    auto output = at::empty(input.sizes(), input.options());
     if (input.numel() == 0)
         return output;
     auto in_layout = inspect_vulkan_tensor_layout(input, "softmax");
@@ -662,7 +667,8 @@ at::Tensor log_softmax_tensor(const at::Tensor &input, int64_t dim,
     TORCH_CHECK(input.size(dim) > 0,
                 "Vulkan log_softmax requires a non-empty dimension");
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
-    auto output = at::empty_like(input);
+    // The shader writes rows densely; empty_like would copy a transposed layout.
+    auto output = at::empty(input.sizes(), input.options());
     if (input.numel() == 0)
         return output;
     auto in_layout = inspect_vulkan_tensor_layout(input, "log_softmax");

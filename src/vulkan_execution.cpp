@@ -631,6 +631,11 @@ void VulkanExecutionContext::submit_locked() {
         }
         ring_[active_slot_].callbacks.splice(ring_[active_slot_].callbacks.end(),
                                              deferred_callbacks_);
+        // Retained before this submission, so its completion covers them too.
+        // Waiting for the whole ring to drain would never happen under
+        // continuous work.
+        ring_[active_slot_].callbacks.splice(ring_[active_slot_].callbacks.end(),
+                                             completion_callbacks_);
         ring_[active_slot_].submission_id = ++next_submission_id_;
         for (auto &transfer : transfer_records_)
             if (transfer->state == TransferRecord::State::Recording) {
@@ -1154,11 +1159,24 @@ void VulkanExecutionContext::retire(InFlightRecord &record,
             transfer->state = allow_success_publication ? TransferRecord::State::Ready
                                                         : TransferRecord::State::Failed;
     notify_reservation_change();
+    // These callbacks need this submission and every earlier one. Hand them to an
+    // earlier one that is still in flight; later ones may keep running.
     bool submitted = false;
-    for (const auto &pending : ring_)
-        submitted |= pending.submitted;
+    InFlightRecord *earlier = nullptr;
+    for (auto &pending : ring_) {
+        if (!pending.submitted)
+            continue;
+        submitted = true;
+        if (pending.submission_id < record.submission_id &&
+            (earlier == nullptr || pending.submission_id > earlier->submission_id))
+            earlier = &pending;
+    }
+    if (earlier != nullptr) {
+        earlier->callbacks.splice(earlier->callbacks.end(), record.callbacks);
+        return;
+    }
     if (submitted) {
-        completion_callbacks_.splice(completion_callbacks_.end(), record.callbacks);
+        ready_callbacks_.splice(ready_callbacks_.end(), record.callbacks);
         return;
     }
     ready_callbacks_.splice(ready_callbacks_.end(), record.callbacks);

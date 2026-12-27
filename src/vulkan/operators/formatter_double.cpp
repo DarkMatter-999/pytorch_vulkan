@@ -232,12 +232,14 @@ at::Tensor formatter_double_ceil(const at::Tensor &input) {
     return dispatch(input, kCeil, "ceil");
 }
 at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
+    if (input.scalar_type() == at::kHalf)
+        return formatter_double_local_scalar_dense(integer::convert(input, at::kFloat));
     TORCH_CHECK(
         (input.scalar_type() == at::kBool || input.scalar_type() == at::kFloat ||
          input.scalar_type() == at::kDouble || input.scalar_type() == at::kLong ||
          input.scalar_type() == at::kInt) &&
             input.device().type() == c10::DeviceType::PrivateUse1 &&
-            input.device().index() == 0 && input.dim() == 0 && input.is_contiguous(),
+            input.device().index() == 0 && input.numel() == 1 && input.is_contiguous(),
         "Vulkan formatter _local_scalar_dense requires a contiguous scalar");
     // Produced Bool scalars drive upstream non-CUDA control flow (notably
     // evenly_distribute_backward). Private recording has not qualified this
@@ -247,7 +249,7 @@ at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
                          .compute().training_step_active(),
                 "Vulkan Bool scalar control readback is unsupported during "
                 "private training recording; end the recording scope first");
-    at::Tensor cpu = at::empty({}, input.options().device(c10::kCPU));
+    at::Tensor cpu = at::empty(input.sizes(), input.options().device(c10::kCPU));
     formatter_presentation_copy(cpu, input);
     return cpu.item();
 }

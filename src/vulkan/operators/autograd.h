@@ -3,9 +3,17 @@
 #include <ATen/ATen.h>
 #include <string_view>
 #include <torch/autograd.h>
+#include <c10/core/GradMode.h>
 #include "vulkan_allocator.h"
 
 namespace pytorch_vulkan {
+
+// For backward functions whose gradients autograd cannot differentiate again:
+// under create_graph they would give wrong second derivatives without a word.
+inline void reject_higher_order(const char *name) {
+    TORCH_CHECK(!c10::GradMode::is_enabled(), "Vulkan ", name,
+                " does not support higher-order gradients");
+}
 
 // Backward functions read saved tensors before turning autograd off: under
 // non-reentrant checkpointing that read re-runs the forward pass.
@@ -43,6 +51,7 @@ class UnaryAutogradFunctionSaved
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
+        reject_higher_order("this operator");
         if (!incoming_grad_outputs[0].defined()) {
             return {at::Tensor()};
         }
@@ -78,6 +87,7 @@ class UnaryAutogradFunctionSavedOutput
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
+        reject_higher_order("this operator");
         if (!incoming_grad_outputs[0].defined()) {
             return {at::Tensor()};
         }
@@ -111,6 +121,7 @@ class UnaryAutogradFunctionNoSave
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
+        reject_higher_order("neg");
         (void)ctx;
         at::AutoDispatchBelowAutograd guard;
         if (!incoming_grad_outputs[0].defined()) {
@@ -158,6 +169,7 @@ class BinaryTensorAutogradFunction
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
+        reject_higher_order("elementwise arithmetic");
         if (!incoming_grad_outputs[0].defined()) {
             return {at::Tensor(), at::Tensor(), at::Tensor()};
         }
@@ -208,6 +220,7 @@ class BinaryScalarAutogradFunction
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
+        reject_higher_order("scalar arithmetic");
         (void)ctx;
         at::AutoDispatchBelowAutograd guard;
         if (!incoming_grad_outputs[0].defined()) {

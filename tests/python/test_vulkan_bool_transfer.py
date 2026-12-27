@@ -78,8 +78,9 @@ def test_bool_alias_overlap_and_strided_contracts(vulkan_backend):
         device[1:5].copy_(device[:4])
     with pytest.raises(RuntimeError, match="internal overlap"):
         device[:1].expand(4).copy_(device[:4])
-    with pytest.raises(RuntimeError, match="non_blocking"):
-        device.copy_(cpu, non_blocking=True)
+    hinted = torch.empty_like(device)
+    hinted.copy_(cpu, non_blocking=True)
+    assert torch.equal(hinted.cpu(), cpu)
     converted = torch.empty_like(cpu).to(vulkan_backend)
     converted.copy_(cpu.float())
     api.synchronize()

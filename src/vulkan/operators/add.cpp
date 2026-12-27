@@ -346,7 +346,8 @@ at::Tensor &add_inplace_tensor(at::Tensor &self, const at::Tensor &other,
     // nn.BatchNorm counts its batches in an int64 buffer: `counter.add_(1)`
     // arrives here with the number wrapped in a tensor.
     if (self.scalar_type() == at::kLong && other.unsafeGetTensorImpl()->is_wrapped_number() &&
-        other.is_floating_point() == false && alpha.toDouble() == 1.0)
+        other.is_floating_point() == false && alpha.toDouble() == 1.0 &&
+        self.numel() == 1 && self.storage_offset() == 0)
         return pytorch_vulkan::add_to_int64_counter(self, other.item<int64_t>());
     return pytorch_vulkan::dispatch_tensor_tensor_alias(
         self, other, alpha, pytorch_vulkan::PointwiseOperation::Add, "add_", true);

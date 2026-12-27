@@ -310,9 +310,8 @@ at::Tensor &reject_ceil_inplace(at::Tensor &self) {
     return self;
 }
 
-at::Tensor &reject_sigmoid_inplace(at::Tensor &self) {
-    TORCH_CHECK(false, "Vulkan sigmoid in-place variants are unsupported");
-    return self;
+at::Tensor &sigmoid_inplace(at::Tensor &self) {
+    return self.copy_(sigmoid_tensor(self));
 }
 
 at::Tensor &reject_tanh_inplace(at::Tensor &self) {
@@ -351,7 +350,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("abs_", &pytorch_vulkan::reject_abs_inplace);
     m.impl("relu_", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_inplace>);
     m.impl("ceil_", &pytorch_vulkan::reject_ceil_inplace);
-    m.impl("sigmoid_", &pytorch_vulkan::reject_sigmoid_inplace);
+    m.impl("sigmoid_", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_inplace>);
     m.impl("tanh_", &pytorch_vulkan::reject_tanh_inplace);
     m.impl("gelu_", &pytorch_vulkan::reject_gelu_inplace);
 }

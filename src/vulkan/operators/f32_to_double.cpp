@@ -80,6 +80,14 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
             return input.to(requested_dtype).to(output_device);
         return pytorch_vulkan::integer::convert(input, requested_dtype);
     }
+    // Printing widens float16 to double; go through float32.
+    if (input.scalar_type() == at::kHalf && requested_dtype == at::kDouble &&
+        !input.device().is_cpu() && !output_device.is_cpu())
+        return pytorch_vulkan::integer::convert(input, at::kFloat)
+            .to(output_device, at::kDouble);
+    // non_blocking is a hint; only float32 transfers can honour it.
+    if (input.scalar_type() != at::kFloat && requested_dtype != at::kDouble)
+        non_blocking = false;
     if (output_device.is_cpu()) {
         TORCH_CHECK(input.device().type() != c10::DeviceType::PrivateUse1 ||
                         input.scalar_type() != at::kDouble,

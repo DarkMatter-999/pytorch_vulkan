@@ -334,7 +334,7 @@ def test_gelu_out_with_unsupported_approximation_does_not_dispatch(vulkan_backen
     assert pytorch_vulkan._C.fallback_count() == 0
 
 
-@pytest.mark.parametrize("method", ["sigmoid_", "tanh_"])
+@pytest.mark.parametrize("method", ["tanh_"])
 def test_activation_inplace_variant_is_rejected(vulkan_backend, method):
     tensor = torch.ones(2, dtype=torch.float32, device=vulkan_backend)
     pytorch_vulkan._C.reset_execution_counters()

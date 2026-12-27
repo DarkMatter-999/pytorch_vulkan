@@ -297,11 +297,12 @@ def test_empty_tensors_create_no_transfer_record(vk):
     assert api.transfer_operation_count() == operations and _pending() == 0
 
 
-def test_non_float32_non_blocking_is_still_rejected(vk):
-    with pytest.raises(RuntimeError, match="non_blocking"):
-        torch.ones(2, dtype=torch.bool).to(vk, non_blocking=True)
-    with pytest.raises(RuntimeError, match="non_blocking"):
-        torch.ones(2, dtype=torch.int64).to(vk, non_blocking=True)
+def test_non_float32_non_blocking_completes_before_returning(vk):
+    api.synchronize()
+    for dtype in (torch.bool, torch.int64):
+        source = torch.ones(2, dtype=dtype)
+        moved = source.to(vk, non_blocking=True)
+        assert _pending() == 0 and torch.equal(moved.cpu(), source)
     with pytest.raises(RuntimeError, match="float32"):
         torch.ones(2, dtype=torch.float64).to(vk, non_blocking=True)
 
