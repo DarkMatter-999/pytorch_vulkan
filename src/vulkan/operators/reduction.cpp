@@ -3,6 +3,7 @@
 #include "reduction.h"
 #include "reduction_support.h"
 #include "capability.h"
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -275,16 +276,18 @@ at::Tensor dispatch(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims
     });
 }
 
-at::Tensor reduction_backward_dispatch(const at::Tensor &input,
-                                       const at::Tensor &forward,
+at::Tensor reduction_backward_dispatch(const at::Tensor &input_view,
+                                       const at::Tensor &forward_view,
                                        const at::Tensor &grad_output, int64_t dim,
                                        uint32_t operation, bool keepdim) {
-    TORCH_CHECK(input.scalar_type() == at::kFloat && input.is_contiguous() &&
-                    forward.is_contiguous(),
+    TORCH_CHECK(input_view.scalar_type() == at::kFloat && input_view.is_contiguous() &&
+                    forward_view.is_contiguous(),
                 "Vulkan reduction backward requires contiguous float32 input and forward tensors");
-    return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
-    auto readable_grad = grad_output.is_contiguous() ? grad_output
-                                                     : grad_output.contiguous();
+    return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(input_view.storage().data_ptr()), [&]() -> at::Tensor {
+    // The shader applies the input offset to every buffer, so none may have one.
+    const auto input = pytorch_vulkan::zero_offset(input_view);
+    const auto forward = pytorch_vulkan::zero_offset(forward_view);
+    const auto readable_grad = pytorch_vulkan::zero_offset(grad_output);
     TORCH_CHECK(readable_grad.scalar_type() == at::kFloat &&
                     readable_grad.is_contiguous(),
                 "Vulkan reduction backward requires a contiguous float32 grad tensor");
@@ -544,7 +547,7 @@ at::Tensor &prod_int_out(const at::Tensor &input, int64_t dim, bool keepdim,
     TORCH_CHECK(out_layout.internal_overlap == VulkanOverlap::No,
                 "Vulkan prod rejects overlapping output views");
     if (input.is_alias_of(out)) {
-        const auto overlap = at::get_overlap_status(input, out);
+        const auto overlap = pytorch_vulkan::overlap_status(input, out);
         // CPU's integer reduction initializes out to the identity before
         // reading aliases (even scalar/exact aliases can produce 1). That is
         // not a qualified device ordering contract. Only proven disjoint

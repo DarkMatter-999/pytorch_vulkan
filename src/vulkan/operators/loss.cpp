@@ -1,6 +1,7 @@
 #include "loss.h"
 
 #include "capability.h"
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -43,8 +44,8 @@ at::Tensor dispatch_loss(const at::Tensor &input_view,
         validate_common(input_view, target_view, reduction, "forward");
     auto* runtime = allocation_runtime(input_view.storage().data_ptr());
     return with_vulkan_operation(runtime, [&]() -> at::Tensor {
-    const auto input = input_view.contiguous();
-    const auto target = target_view.contiguous();
+    const auto input = zero_offset(input_view);
+    const auto target = zero_offset(target_view);
     auto output =
         reduction == 0 ? at::empty_like(input) : at::empty({}, input.options());
     if (elements == 0) {
@@ -121,11 +122,11 @@ at::Tensor mse_loss_backward(const at::Tensor &grad_view,
     // Stock second reverse also passes full-shaped p for mean/sum: retain every
     // logical value there, independently of numerical reduction normalization.
     return with_vulkan_operation(allocation_runtime(input_view.storage().data_ptr()), [&]() -> at::Tensor {
-    const auto input = input_view.contiguous();
-    const auto target = target_view.contiguous();
+    const auto input = zero_offset(input_view);
+    const auto target = zero_offset(target_view);
     const auto grad_output = grad_view.numel() == 1
                                  ? grad_view
-                                 : grad_view.expand(input_view.sizes()).contiguous();
+                                 : zero_offset(grad_view.expand(input_view.sizes()));
     auto result = at::empty_like(input);
     if (elements == 0)
         return result;

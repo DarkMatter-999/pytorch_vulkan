@@ -103,7 +103,6 @@ void check_arguments(const at::Tensor &self, const at::Tensor &target,
     TORCH_CHECK(reduction == 0 || rows <= kMaxReduceElements,
                 "Vulkan nll_loss reductions support at most ", kMaxReduceElements,
                 " rows, got ", rows);
-    TORCH_CHECK(target.is_contiguous(), "Vulkan nll_loss target requires a contiguous tensor");
 }
 
 uint32_t checked_offset(const at::Tensor &tensor) {
@@ -192,10 +191,10 @@ void validate_targets(const at::Tensor &target, const at::Tensor &filler,
     }
 }
 std::tuple<at::Tensor, at::Tensor>
-execute_forward(const at::Tensor &self, const at::Tensor &target,
+execute_forward(const at::Tensor &self, const at::Tensor &target_view,
                  const c10::optional<at::Tensor> &weight, int64_t reduction,
                  c10::SymInt ignore_index_symint) {
-    check_arguments(self, target, weight, reduction);
+    check_arguments(self, target_view, weight, reduction);
     const int64_t ignore_index = ignore_index_symint.expect_int();
     const int64_t rows = self.dim() == 1 ? 1 : self.size(0);
     const int64_t classes = self.size(self.dim() - 1);
@@ -213,6 +212,7 @@ execute_forward(const at::Tensor &self, const at::Tensor &target,
     return with_vulkan_operation(allocation_runtime(self.storage().data_ptr()), [&]()
                                      -> std::tuple<at::Tensor, at::Tensor> {
         const at::Tensor input = dense(self);
+        const at::Tensor target = dense(target_view);
         const at::Tensor weights = weighted ? dense(*weight) : input;
         at::Tensor loss = at::empty(loss_shape, self.options());
         // Batched none does not write total_weight. Rank-one none uses the
@@ -326,11 +326,11 @@ nll_loss_forward_out(const at::Tensor &self, const at::Tensor &target,
 
 namespace {
 at::Tensor execute_backward(const at::Tensor &grad_output, const at::Tensor &self,
-                             const at::Tensor &target,
+                             const at::Tensor &target_view,
                              const c10::optional<at::Tensor> &weight, int64_t reduction,
                              c10::SymInt ignore_index_symint,
                              const at::Tensor &total_weight) {
-    check_arguments(self, target, weight, reduction);
+    check_arguments(self, target_view, weight, reduction);
     check_float(grad_output, "grad_output");
     check_float(total_weight, "total_weight");
     TORCH_CHECK(total_weight.numel() == 1,
@@ -351,6 +351,7 @@ at::Tensor execute_backward(const at::Tensor &grad_output, const at::Tensor &sel
         return at::empty(self.sizes(), self.options());
     return with_vulkan_operation(allocation_runtime(self.storage().data_ptr()), [&]() -> at::Tensor {
         at::Tensor grad_input = at::empty(self.sizes(), self.options());
+        const at::Tensor target = dense(target_view);
         const at::Tensor grad = dense(grad_output);
         const at::Tensor total = dense(total_weight);
         const at::Tensor weights = weighted ? dense(*weight) : grad;

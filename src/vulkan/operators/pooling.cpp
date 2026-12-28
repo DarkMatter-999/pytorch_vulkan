@@ -1,6 +1,7 @@
 #include "composite.h"
 #include "pooling.h"
 #include "autograd.h"
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -308,7 +309,7 @@ void check_avg_pool_backward_out_overlap(const at::Tensor &grad_output,
         return;
     TORCH_CHECK(at::has_internal_overlap(grad_input) == at::MemOverlap::No,
                 "Vulkan avg_pool2d_backward grad_input has internal overlap");
-    const auto grad_overlap = at::get_overlap_status(grad_output, grad_input);
+    const auto grad_overlap = pytorch_vulkan::overlap_status(grad_output, grad_input);
     TORCH_CHECK(grad_overlap != at::MemOverlapStatus::Partial &&
                     grad_overlap != at::MemOverlapStatus::TooHard,
                 "Vulkan avg_pool2d_backward grad_input partially overlaps grad_output");
@@ -318,7 +319,7 @@ void check_avg_pool_backward_out_overlap(const at::Tensor &grad_output,
                     "Vulkan avg_pool2d_backward grad_input may alias grad_output "
                     "only for identity pooling");
     }
-    const auto input_overlap = at::get_overlap_status(input, grad_input);
+    const auto input_overlap = pytorch_vulkan::overlap_status(input, grad_input);
     TORCH_CHECK(input_overlap != at::MemOverlapStatus::Partial &&
                     input_overlap != at::MemOverlapStatus::TooHard,
                 "Vulkan avg_pool2d_backward grad_input partially overlaps input");

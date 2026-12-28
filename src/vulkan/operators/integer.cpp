@@ -583,8 +583,8 @@ std::tuple<at::Tensor, at::Tensor> sorted(const at::Tensor &self, int64_t dim,
     at::Tensor values = source.numel() ? gather_values(source, dim, indices, false)
                                        : source.clone();
     if (self.dim() == 0) {
-        values = values.view({});
-        indices = indices.view({});
+        values = values.view(at::IntArrayRef{});
+        indices = indices.view(at::IntArrayRef{});
     }
     return {values, indices};
 }
@@ -815,7 +815,7 @@ at::Tensor index_select(const at::Tensor &self, int64_t dim, const at::Tensor &i
         along[axis] = shape[axis] = checked.numel();
         const at::Tensor expanded = checked.contiguous().view(along).expand(shape);
         at::Tensor result = gather_values(source, axis, expanded.contiguous(), false);
-        return self.dim() == 0 ? result.view({}) : result;
+        return self.dim() == 0 ? result.view(at::IntArrayRef{}) : result;
     });
 }
 

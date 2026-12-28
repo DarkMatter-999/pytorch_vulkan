@@ -1,5 +1,6 @@
 #include "interpolation.h"
 #include "autograd.h"
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -179,7 +180,7 @@ at::Tensor backward(Mode mode, const char *op, const at::Tensor &grad_output,
     if (provided_grad_input && provided_grad_input->numel() != 0) {
         TORCH_CHECK(at::has_internal_overlap(*provided_grad_input) == at::MemOverlap::No,
                     "Vulkan ", op, " grad_input has internal overlap");
-        const auto overlap = at::get_overlap_status(grad_output, *provided_grad_input);
+        const auto overlap = pytorch_vulkan::overlap_status(grad_output, *provided_grad_input);
         TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
                         overlap != at::MemOverlapStatus::TooHard,
                     "Vulkan ", op, " grad_input partially overlaps grad_output");
@@ -199,7 +200,7 @@ at::Tensor backward(Mode mode, const char *op, const at::Tensor &grad_output,
             : at::empty(sizes, grad_output.options(), format);
         if (provided_grad_input) {
             resize_vulkan_backward_output(grad_input, sizes, op);
-            const auto overlap = at::get_overlap_status(grad_output, grad_input);
+            const auto overlap = pytorch_vulkan::overlap_status(grad_output, grad_input);
             TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
                             overlap != at::MemOverlapStatus::TooHard,
                         "Vulkan ", op, " grad_input partially overlaps grad_output");
