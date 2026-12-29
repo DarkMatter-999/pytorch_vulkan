@@ -12,6 +12,7 @@
 #include <torch/library.h>
 #include <vector>
 #include "half.h"
+#include "integer.h"
 
 namespace pytorch_vulkan {
 namespace {
@@ -181,11 +182,15 @@ at::Tensor nonzero_tensor(const at::Tensor &input) {
 
 at::Tensor argmax_tensor(const at::Tensor &input, c10::optional<int64_t> dim,
                          bool keepdim) {
+    if (input.scalar_type() != at::kFloat)
+        return integer::arg_extreme(input, dim, keepdim, true);
     return argmax_tensor_impl(input, dim, keepdim, nullptr);
 }
 
 at::Tensor &argmax_out(const at::Tensor &input, c10::optional<int64_t> dim,
                        bool keepdim, at::Tensor &out) {
+    if (input.scalar_type() != at::kFloat)
+        return integer::write_out(integer::arg_extreme(input, dim, keepdim, true), out);
     TORCH_CHECK(input.device() == out.device(),
                 "Vulkan argmax out requires the same device");
     validate_index_output_dtype(out.scalar_type(), "argmax");

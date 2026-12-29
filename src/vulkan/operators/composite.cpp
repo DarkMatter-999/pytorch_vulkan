@@ -2,6 +2,8 @@
 // backend-independent backward for one, it is registered at the autograd key
 // too, so that the gradient comes from the parts.
 #include "composite.h"
+#include "half.h"
+#include "integer.h"
 
 #include <ATen/WrapDimUtils.h>
 #include <ATen/native/Resize.h>
@@ -9,6 +11,8 @@
 #include <ATen/ops/arange.h>
 #include <ATen/ops/cat.h>
 #include <ATen/ops/empty.h>
+#include <ATen/ops/empty_like.h>
+#include <ATen/ops/max_pool2d_with_indices.h>
 #include <ATen/ops/mean.h>
 #include <ATen/ops/zeros.h>
 #include <ATen/ops/zeros_like.h>
@@ -423,11 +427,191 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> vk_group_norm_backward(
     return {dx, dw, db};
 }
 
+// ---- logarithms, rounding and other elementwise --------------------------
+
+// log(1 + x) and exp(x) - 1 lose every digit of a small x, so near zero both use
+// a series: log1p(x) = 2 atanh(x / (2 + x)).
+at::Tensor &log1p_out(const at::Tensor &self, at::Tensor &out) {
+    const at::Tensor s = self / (self + 2);
+    const at::Tensor z = s * s;
+    at::Tensor series = z * (2.0 / 11) + 2.0 / 9;
+    for (const double divisor : {7.0, 5.0, 3.0, 1.0})
+        series = series * z + 2.0 / divisor;
+    return assign(out, at::where(self.abs() < 0.5, s * series, (self + 1).log()));
+}
+
+at::Tensor &expm1_out(const at::Tensor &self, at::Tensor &out) {
+    // x (1 + x/2 (1 + x/3 (1 + ...)))
+    at::Tensor series = self / 9 + 1;
+    for (int divisor = 8; divisor > 1; --divisor)
+        series = series * self / divisor + 1;
+    return assign(out, at::where(self.abs() < 0.5, self * series, self.exp() - 1));
+}
+
+at::Tensor &log2_out(const at::Tensor &self, at::Tensor &out) {
+    return assign(out, self.log() * (1.0 / std::log(2.0)));
+}
+
+at::Tensor &log10_out(const at::Tensor &self, at::Tensor &out) {
+    return assign(out, self.log() * (1.0 / std::log(10.0)));
+}
+
+at::Tensor truncated(const at::Tensor &self) {
+    return at::where(self < 0, self.ceil(), self.floor());
+}
+
+at::Tensor &trunc_out(const at::Tensor &self, at::Tensor &out) {
+    return assign(out, truncated(self));
+}
+
+at::Tensor &frac_out(const at::Tensor &self, at::Tensor &out) {
+    return assign(out, self - truncated(self));
+}
+
+at::Tensor &nan_to_num_out(const at::Tensor &self, c10::optional<double> nan,
+                           c10::optional<double> posinf, c10::optional<double> neginf,
+                           at::Tensor &out) {
+    const double limit = std::numeric_limits<float>::max();
+    const double infinity = std::numeric_limits<double>::infinity();
+    at::Tensor result = at::where(self.isnan(), at::full_like(self, nan.value_or(0.0)), self);
+    result = at::where(self == infinity, at::full_like(self, posinf.value_or(limit)), result);
+    result = at::where(self == -infinity, at::full_like(self, neginf.value_or(-limit)), result);
+    return assign(out, result);
+}
+
+at::Tensor &logit_out(const at::Tensor &self, c10::optional<double> eps, at::Tensor &out) {
+    const at::Tensor x = eps ? self.clamp(*eps, 1 - *eps) : self;
+    return assign(out, (x / (1 - x)).log());
+}
+
+at::Tensor logit(const at::Tensor &self, c10::optional<double> eps) {
+    at::Tensor out = at::empty_like(self);
+    logit_out(self, eps, out);
+    return out;
+}
+
+at::Tensor &logit_backward_out(const at::Tensor &grad_output, const at::Tensor &self,
+                               c10::optional<double> eps, at::Tensor &out) {
+    at::Tensor gradient = grad_output / (self * (1 - self));
+    if (eps) {
+        const at::Tensor zero = at::zeros_like(gradient);
+        gradient = at::where(self < *eps, zero, gradient);
+        gradient = at::where(self > 1 - *eps, zero, gradient);
+    }
+    return assign(out, gradient);
+}
+
+at::Tensor logit_backward(const at::Tensor &grad_output, const at::Tensor &self,
+                          c10::optional<double> eps) {
+    at::Tensor out = at::empty_like(self);
+    logit_backward_out(grad_output, self, eps, out);
+    return out;
+}
+
+// Stock PyTorch builds this with index_fill_, which has no Vulkan kernel.
+at::Tensor trace_backward(const at::Tensor &grad, c10::SymIntArrayRef sizes) {
+    at::Tensor result = at::zeros_symint(sizes, grad.options());
+    result.diagonal().add_(grad);
+    return result;
+}
+
+at::Tensor trace(const at::Tensor &self) {
+    TORCH_CHECK(self.dim() == 2, "trace: expected a matrix, but got tensor with dim ",
+                self.dim());
+    return self.diagonal().sum();
+}
+
+// ---- argmin, randperm and adaptive max pooling ------------------------------
+
+at::Tensor &argmin_out(const at::Tensor &self, c10::optional<int64_t> dim, bool keepdim,
+                       at::Tensor &out) {
+    return pytorch_vulkan::integer::write_out(
+        pytorch_vulkan::integer::arg_extreme(self, dim, keepdim, false), out);
+}
+
+// The order that sorts random keys. As for the other random operators, the
+// values differ from the CPU's for the same seed.
+at::Tensor &randperm_out(c10::SymInt n, c10::optional<at::Generator> generator,
+                         at::Tensor &out) {
+    TORCH_CHECK(!generator, "Vulkan random operations support only the default generator; "
+                            "seed it with torch.manual_seed");
+    const int64_t count = n.expect_int();
+    TORCH_CHECK(count >= 0, "n must be non-negative, got ", count);
+    at::native::resize_output(out, {count});
+    if (count) {
+        at::Tensor keys = at::empty({count}, out.options().dtype(at::kFloat));
+        keys.uniform_();
+        out.copy_(keys.argsort(/*stable=*/true, /*dim=*/0, /*descending=*/false));
+    }
+    return out;
+}
+
+std::tuple<at::Tensor &, at::Tensor &> adaptive_max_pool2d_out(
+    const at::Tensor &self, at::IntArrayRef output_size, at::Tensor &out,
+    at::Tensor &indices) {
+    TORCH_CHECK(output_size.size() == 2, "adaptive_max_pool2d expects a 2-D output size");
+    TORCH_CHECK(self.dim() == 3 || self.dim() == 4,
+                "adaptive_max_pool2d expects a 3-D or 4-D input");
+    const int64_t height = self.size(-2), width = self.size(-1);
+    TORCH_CHECK(height > 0 && width > 0 && output_size[0] > 0 && output_size[1] > 0,
+                "adaptive_max_pool2d requires non-empty spatial dimensions");
+    // One whole-window max pool per output cell, which keeps ATen's tie and NaN rule.
+    std::vector<at::Tensor> value_rows, index_rows;
+    for (int64_t i = 0; i < output_size[0]; ++i) {
+        const int64_t top = i * height / output_size[0];
+        const int64_t bottom = ((i + 1) * height + output_size[0] - 1) / output_size[0];
+        std::vector<at::Tensor> values, positions;
+        for (int64_t j = 0; j < output_size[1]; ++j) {
+            const int64_t left = j * width / output_size[1];
+            const int64_t right = ((j + 1) * width + output_size[1] - 1) / output_size[1];
+            const auto [value, local] = at::max_pool2d_with_indices(
+                self.narrow(-2, top, bottom - top).narrow(-1, left, right - left),
+                {bottom - top, right - left});
+            values.push_back(value);
+            // From a position in the window to one in the whole plane.
+            const at::Tensor row = local.div(right - left, "floor");
+            positions.push_back((row + top) * width + (local - row * (right - left) + left));
+        }
+        value_rows.push_back(at::cat(values, -1));
+        index_rows.push_back(at::cat(positions, -1));
+    }
+    assign(out, at::cat(value_rows, -2));
+    assign(indices, at::cat(index_rows, -2));
+    return {out, indices};
+}
+
+at::Tensor &adaptive_max_pool2d_backward_out(const at::Tensor &grad_output,
+                                             const at::Tensor &self,
+                                             const at::Tensor &indices, at::Tensor &out) {
+    const at::Tensor zero = at::zeros(self.sizes(), self.options()).flatten(-2);
+    return assign(out, zero.scatter_add(-1, indices.flatten(-2), grad_output.flatten(-2))
+                           .reshape(self.sizes()));
+}
+
 }  // namespace
 }  // namespace pytorch_vulkan::composite
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     using namespace pytorch_vulkan::composite;
+    using pytorch_vulkan::half::promoting;
+    m.impl("log1p.out", promoting<&log1p_out>);
+    m.impl("expm1.out", promoting<&expm1_out>);
+    m.impl("log2.out", promoting<&log2_out>);
+    m.impl("log10.out", promoting<&log10_out>);
+    m.impl("trunc.out", promoting<&trunc_out>);
+    m.impl("frac.out", promoting<&frac_out>);
+    m.impl("nan_to_num.out", promoting<&nan_to_num_out>);
+    m.impl("logit.out", promoting<&logit_out>);
+    m.impl("logit_backward.grad_input", promoting<&logit_backward_out>);
+    m.impl("logit", promoting<&logit>);
+    m.impl("logit_backward", promoting<&logit_backward>);
+    m.impl("trace", promoting<&trace>);
+    m.impl("trace_backward", promoting<&trace_backward>);
+    m.impl("argmin.out", promoting<&argmin_out>);
+    m.impl("randperm.generator_out", &randperm_out);
+    m.impl("adaptive_max_pool2d.out", &adaptive_max_pool2d_out);
+    m.impl("adaptive_max_pool2d_backward.grad_input",
+           promoting<&adaptive_max_pool2d_backward_out>);
     // A view: the stock implementation only rearranges sizes and strides.
     m.impl("smooth_l1_loss", &vk_smooth_l1_loss);
     m.impl("smooth_l1_loss.out", &vk_smooth_l1_loss_out);

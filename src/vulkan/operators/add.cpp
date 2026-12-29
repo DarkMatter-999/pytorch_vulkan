@@ -187,6 +187,16 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
                                      const char *operation_name) {
     if (integer::handles(lhs, rhs))
         return integer::pointwise(operation, lhs, rhs, alpha);
+    // A bool mask counts as 0 or 1 next to a float; CPU rejects only subtraction.
+    // Scalar operands keep the narrower scalar contract.
+    if (operation != PointwiseOperation::Sub && lhs.dim() > 0 && rhs.dim() > 0) {
+        if (lhs.scalar_type() == at::kBool && rhs.is_floating_point())
+            return pointwise_tensor_operands(integer::convert(lhs, rhs.scalar_type()), rhs,
+                                             alpha, operation, operation_name);
+        if (rhs.scalar_type() == at::kBool && lhs.is_floating_point())
+            return pointwise_tensor_operands(lhs, integer::convert(rhs, lhs.scalar_type()),
+                                             alpha, operation, operation_name);
+    }
     const bool lhs_wrapped_number = lhs.device().is_cpu() && lhs.dim() == 0 &&
                                     lhs.unsafeGetTensorImpl()->is_wrapped_number();
     const bool rhs_wrapped_number = rhs.device().is_cpu() && rhs.dim() == 0 &&

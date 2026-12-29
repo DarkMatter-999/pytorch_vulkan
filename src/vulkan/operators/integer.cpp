@@ -800,6 +800,25 @@ at::Tensor cumsum(const at::Tensor &self, int64_t dim) {
     return whole_lines(Op::Cumsum, self, at::maybe_wrap_dim(dim, self.dim()), 0);
 }
 
+at::Tensor arg_extreme(const at::Tensor &self, c10::optional<int64_t> dim, bool keepdim,
+                       bool largest) {
+    TORCH_CHECK(self.scalar_type() != at::kBool, largest ? "argmax" : "argmin",
+                "(): does not support bool input");
+    const at::Tensor &source = self;
+    const Op op = largest ? Op::ArgMax : Op::ArgMin;
+    if (!dim) {
+        const at::Tensor flat = source.contiguous().view({-1});
+        const at::Tensor result = reduce_line(op, flat, 0, false);
+        if (!keepdim)
+            return result;
+        return result.view(std::vector<int64_t>(self.dim(), 1));
+    }
+    const at::Tensor lined = ranked(source);
+    const int64_t axis = at::maybe_wrap_dim(*dim, lined.dim());
+    const at::Tensor result = reduce_line(op, lined, axis, keepdim);
+    return self.dim() == 0 ? result.view(at::IntArrayRef{}) : result;
+}
+
 at::Tensor extreme(const at::Tensor &self, bool largest) {
     TORCH_CHECK(self.numel() != 0, "max()/min() of an empty tensor has no identity");
     const at::Tensor flat = self.contiguous().view({-1});

@@ -268,6 +268,8 @@ at::Tensor &all_out(const at::Tensor &input, at::Tensor &out) {
 
 at::Tensor &masked_fill_scalar(at::Tensor &self, const at::Tensor &mask,
                                const at::Scalar &value) {
+    if (integer::is_integer(self.scalar_type()))
+        return self.copy_(integer::where(mask, integer::full(self, value), self));
     return reduction_masked_fill_tensor_(self, mask,
                                          at::full({}, value, self.options()));
 }

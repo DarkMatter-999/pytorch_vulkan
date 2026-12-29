@@ -11,6 +11,7 @@
 
 #include <ATen/MemoryOverlap.h>
 #include <ATen/ExpandUtils.h>
+#include <ATen/ops/nonzero.h>
 #include <c10/core/DeviceType.h>
 #include <c10/util/Exception.h>
 #include <torch/library.h>
@@ -255,6 +256,13 @@ at::Tensor &bitwise_and_tensor_out(const at::Tensor &self, const at::Tensor &oth
 }
 
 at::Tensor masked_select(const at::Tensor &self, const at::Tensor &mask) {
+    // The compaction shader reads floats; integers are gathered by position.
+    if (integer::is_integer(self.scalar_type())) {
+        const at::DimVector shape = at::infer_size_dimvector(self.sizes(), mask.sizes());
+        const at::Tensor picked =
+            at::nonzero(mask.expand(shape).contiguous().view({-1})).view({-1});
+        return integer::index_select(self.expand(shape).contiguous().view({-1}), 0, picked);
+    }
     validate_input(self, "masked_select");
     TORCH_CHECK(mask.device() == self.device(),
                 "Vulkan masked_select requires mask and input on the same vk:0 device");

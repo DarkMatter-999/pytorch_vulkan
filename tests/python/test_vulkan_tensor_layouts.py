@@ -156,6 +156,16 @@ CASES = {
     "max_dim": (lambda x: x.max(1), M),
     "min_dim": (lambda x: x.min(0), M),
     "argmax": (lambda x: x.argmax(1), M),
+    "argmin": (lambda x: x.argmin(0), M),
+    "int_argmax": (lambda x: x.argmax(1), lambda: [_indices(9, 4, 6)]),
+    **{name: (getattr(torch, name), P) for name in ["log1p", "log2", "log10"]},
+    **{name: (getattr(torch, name), M) for name in ["expm1", "trunc", "frac", "nan_to_num"]},
+    "trace": (torch.trace, M),
+    "adaptive_max_pool2d": (lambda x: F.adaptive_max_pool2d(x, (2, 3)), IMAGE),
+    "weighted_smoothed_cross_entropy": (
+        lambda x, t, w: F.cross_entropy(x, t, weight=w.detach(), label_smoothing=0.1),
+        lambda: [*CLASSES(), _positive(4, seed=2)],
+    ),
     "var": (lambda x: x.var(1), M),
     "std": (lambda x: x.std(), M),
     "norm": (lambda x: x.norm(), M),
@@ -313,20 +323,16 @@ def test_operator_matches_cpu_for_every_layout(name, layout):
 
 # Missing operators, on any layout. Strict, so each must move into CASES once it works.
 UNSUPPORTED = {
-    "adaptive_max_pool2d": (lambda x: F.adaptive_max_pool2d(x, (2, 3)), IMAGE),
+    # PyTorch's formula ends in neg_, which is rejected on purpose.
     "bce_target_gradient": (
         F.binary_cross_entropy,
         lambda: [_probability(4, 6), _probability(4, 6, seed=1)],
-    ),
-    "weighted_smoothed_cross_entropy": (
-        lambda x, t, w: F.cross_entropy(x, t, weight=w.detach(), label_smoothing=0.1),
-        lambda: [*CLASSES(), _positive(4, seed=2)],
     ),
 }
 
 
 @pytest.mark.parametrize("name", list(UNSUPPORTED))
-@pytest.mark.xfail(strict=True, raises=(NotImplementedError, RuntimeError))
+@pytest.mark.xfail(strict=True, raises=RuntimeError)
 def test_operator_not_yet_supported(name):
     operation, arguments = UNSUPPORTED[name]
     _check(operation, arguments(), "offset")

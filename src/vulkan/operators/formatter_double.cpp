@@ -146,7 +146,8 @@ at::Tensor formatter_double_div(const at::Tensor &input, const at::Tensor &other
     if (input.scalar_type() == at::kFloat && other.scalar_type() == at::kLong &&
         other.device() == c10::Device(c10::DeviceType::PrivateUse1, 0) && other.dim() == 0)
         return reduction_div_long_scalar(input, other);
-    if (input.scalar_type() == at::kFloat)
+    if (input.scalar_type() == at::kFloat ||
+        (input.scalar_type() == at::kBool && other.scalar_type() == at::kFloat))
         return pytorch_vulkan::div_tensor(input, other);
     validate(input, "div.Tensor");
     validate(other, "div.Tensor");
