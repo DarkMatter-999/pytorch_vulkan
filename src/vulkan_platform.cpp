@@ -779,17 +779,18 @@ bool VulkanPlatform::is_available() noexcept {
     if (available.load(std::memory_order_acquire))
         return true;
 
-    constexpr int kMaxProbeAttempts = 3;
-    static std::atomic<int> attempts{0};
+    constexpr int kMaxFailedProbes = 3;
     // Intentionally leaked so the guard outlives static destruction, matching
     // the lifetime expectations of the platform singleton it protects.
     static std::mutex *const probe_mutex = new std::mutex();
-    const int attempt = attempts.fetch_add(1, std::memory_order_relaxed);
-    if (attempt >= kMaxProbeAttempts)
-        return false;
+    static int failed_probes = 0;
+    // Callers that arrive during a probe wait for its answer: PyTorch caches a
+    // device count of zero, so a false "unavailable" outlasts the race.
     std::scoped_lock lock(*probe_mutex);
     if (available.load(std::memory_order_acquire))
         return true;
+    if (failed_probes >= kMaxFailedProbes)
+        return false;
     bool probed = false;
     try {
         pytorch_vulkan::register_fork_state_handler();
@@ -800,9 +801,9 @@ bool VulkanPlatform::is_available() noexcept {
     }
     if (probed) {
         available.store(true, std::memory_order_release);
-        attempts.store(0, std::memory_order_relaxed);
         return true;
     }
+    ++failed_probes;
     return false;
 }
 
