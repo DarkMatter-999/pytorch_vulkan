@@ -111,25 +111,12 @@ void validate_tensor(const at::Tensor &tensor, const char *name, int64_t expecte
                     " rejects empty tensors and non-positive extents");
 }
 
-bool canonical_strides(const VulkanTensorLayout &layout) {
-    uint64_t expected = 1;
-    for (int64_t dim = layout.rank - 1; dim >= 0; --dim) {
-        if (layout.sizes[dim] > 1 && layout.strides[dim] != expected)
-            return false;
-        expected = checked_mul(expected, static_cast<uint64_t>(layout.sizes[dim]));
-    }
-    return true;
-}
-void validate_read_layout(const at::Tensor &tensor, const VulkanTensorLayout &layout,
-                          const char *name, bool rank_four = true,
+void validate_read_layout(const VulkanTensorLayout &layout, const char *name,
                           bool allow_broadcast_dimensions = false) {
     TORCH_CHECK(layout.internal_overlap == VulkanOverlap::No ||
                     (allow_broadcast_dimensions &&
                      is_non_overlapping_except_broadcast_dims(layout)),
                 "Vulkan convolution rejects overlapping ", name, " layouts");
-    TORCH_CHECK(!rank_four || !tensor.is_contiguous(at::MemoryFormat::ChannelsLast) ||
-                    canonical_strides(layout),
-                "Vulkan convolution rejects channels-last-only ", name, " layout");
 }
 
 uint32_t narrow_shader(uint64_t value, const char *name) {
@@ -209,8 +196,8 @@ ConvolutionPreflight preflight_convolution(
     const auto weight_layout = inspect_vulkan_tensor_layout(weight, "convolution weight");
     validate_shader_read_domain(input_layout, "input");
     validate_shader_read_domain(weight_layout, "weight");
-    validate_read_layout(input, input_layout, "input");
-    validate_read_layout(weight, weight_layout, "weight");
+    validate_read_layout(input_layout, "input");
+    validate_read_layout(weight_layout, "weight");
     validate_source_allocation(input, input_layout, "convolution input");
     validate_source_allocation(weight, weight_layout, "convolution weight");
 
@@ -237,7 +224,7 @@ ConvolutionPreflight preflight_convolution(
         grad_layout = inspect_vulkan_tensor_layout(*grad_output,
                                                    "convolution grad_output");
         validate_shader_read_domain(grad_layout, "grad_output");
-        validate_read_layout(*grad_output, grad_layout, "grad_output", true, true);
+        validate_read_layout(grad_layout, "grad_output", true);
         validate_source_allocation(input, input_layout, "convolution input");
         validate_source_allocation(*grad_output, grad_layout,
                                    "convolution grad_output");
@@ -571,12 +558,12 @@ at::Tensor run_legacy_backward_operation(
                                                             "convolution weight");
     const auto bias_layout = inspect_vulkan_tensor_layout(bias_role,
                                                           "convolution bias");
-    validate_read_layout(input_role, input_layout, "grad_output", true, true);
-    validate_read_layout(weight_role, weight_layout,
+    validate_read_layout(input_layout, "grad_output", true);
+    validate_read_layout(weight_layout,
                          operation == 3 ? "grad_output" :
                              (operation == 1 ? "weight" : "input"),
-                         true, operation == 3);
-    validate_read_layout(bias_role, bias_layout, "grad_output", true, true);
+                         operation == 3);
+    validate_read_layout(bias_layout, "grad_output", true);
     std::array<int64_t, 4> shape{input_role.size(0), input_role.size(1), 1, 1};
     uint32_t rank = 1;
     int64_t kh = kernel_height;

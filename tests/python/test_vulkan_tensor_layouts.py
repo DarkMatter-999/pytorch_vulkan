@@ -304,25 +304,9 @@ CASES = {
 }
 
 
-# Layouts that are rejected on purpose (other tests assert it), not yet supported.
-REJECTED = {
-    ("conv1d", "transposed"),
-    # AdamW, RMSprop and Adagrad update through addcmul_ and addcdiv_.
-    *((name, layout) for name in ["addcmul_", "addcdiv_", "adamw", "rmsprop", "adagrad"]
-      for layout in ["transposed", "stepped", "inner_offset"]),
-    *((name, layout) for name in ["sgd", "adam"] for layout in LAYOUTS),
-}
-
-
-def _expect_rejection(request, name, layout):
-    if (name, layout) in REJECTED:
-        request.applymarker(pytest.mark.xfail(strict=True, raises=RuntimeError))
-
-
 @pytest.mark.parametrize("layout", LAYOUTS)
 @pytest.mark.parametrize("name", list(CASES))
-def test_operator_matches_cpu_for_every_layout(request, name, layout):
-    _expect_rejection(request, name, layout)
+def test_operator_matches_cpu_for_every_layout(name, layout):
     operation, arguments = CASES[name]
     _check(operation, arguments(), layout)
 
@@ -360,8 +344,7 @@ def test_operator_not_yet_supported(name):
     ],
     ids=["sgd", "adam", "adamw", "rmsprop", "adagrad"],
 )
-def test_optimizer_steps_on_parameters_that_are_slices(request, optimizer, layout):
-    _expect_rejection(request, request.node.callspec.id.split("-")[0], layout)
+def test_optimizer_steps_on_parameters_that_are_slices(optimizer, layout):
     storage = []
     for device in ("cpu", "vk"):
         parent, view = _place(_values(4, 6), layout)
@@ -400,8 +383,7 @@ INPLACE = {
 
 @pytest.mark.parametrize("layout", LAYOUTS)
 @pytest.mark.parametrize("name", list(INPLACE))
-def test_inplace_operator_writes_only_its_view(request, name, layout):
-    _expect_rejection(request, name, layout)
+def test_inplace_operator_writes_only_its_view(name, layout):
     storage = []
     for device in ("cpu", "vk"):
         target, target_view = _place(_values(4, 6), layout)

@@ -381,16 +381,17 @@ documented Python-number forms are supported.
 ## Vulkan basic optimizers
 
 The basic optimizer contract covers scalar, non-capturable `torch.optim.SGD`
-and `torch.optim.Adam` over contiguous F32 parameters and gradients on `vk:0`.
+and `torch.optim.Adam` over non-overlapping strided F32 parameters and gradients
+on `vk:0`, including sliced and transposed views.
 SGD's `momentum_buffer` and Adam's `exp_avg` and `exp_avg_sq` remain Vulkan
 resident. Adam's non-capturable scalar `step` metadata remains host-resident.
 The contract rejects Nesterov, AMSGrad, maximize, fused, foreach,
-differentiable, capturable, non-F32, non-`vk:0`, unsupported layouts, and
-mixed-device or non-contiguous optimizer tensors before Vulkan dispatch. No
+differentiable, capturable, non-F32, non-`vk:0`, non-strided, self-overlapping,
+and mixed-device optimizer tensors before Vulkan dispatch. No
 implicit CPU payload transfer or fallback is used by an optimizer update.
 
 The exact supported baseline is PyTorch 2.16.0 scalar, non-capturable SGD and
-Adam with contiguous `float32` parameters and gradients on `vk:0`. Supported
+Adam with strided `float32` parameters and gradients on `vk:0`. Supported
 SGD options are the scalar defaults used by `torch.optim.SGD` plus momentum,
 dampening, and coupled weight decay with `nesterov=False`, `maximize=False`,
 `foreach=False`, and `differentiable=False`. Supported Adam options are the
