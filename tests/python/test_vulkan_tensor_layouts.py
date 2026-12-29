@@ -162,6 +162,10 @@ CASES = {
     **{name: (getattr(torch, name), M) for name in ["expm1", "trunc", "frac", "nan_to_num"]},
     "trace": (torch.trace, M),
     "adaptive_max_pool2d": (lambda x: F.adaptive_max_pool2d(x, (2, 3)), IMAGE),
+    "bce_target_gradient": (
+        F.binary_cross_entropy,
+        lambda: [_probability(4, 6), _probability(4, 6, seed=1)],
+    ),
     "weighted_smoothed_cross_entropy": (
         lambda x, t, w: F.cross_entropy(x, t, weight=w.detach(), label_smoothing=0.1),
         lambda: [*CLASSES(), _positive(4, seed=2)],
@@ -321,23 +325,6 @@ def test_operator_matches_cpu_for_every_layout(name, layout):
     _check(operation, arguments(), layout)
 
 
-# Missing operators, on any layout. Strict, so each must move into CASES once it works.
-UNSUPPORTED = {
-    # PyTorch's formula ends in neg_, which is rejected on purpose.
-    "bce_target_gradient": (
-        F.binary_cross_entropy,
-        lambda: [_probability(4, 6), _probability(4, 6, seed=1)],
-    ),
-}
-
-
-@pytest.mark.parametrize("name", list(UNSUPPORTED))
-@pytest.mark.xfail(strict=True, raises=RuntimeError)
-def test_operator_not_yet_supported(name):
-    operation, arguments = UNSUPPORTED[name]
-    _check(operation, arguments(), "offset")
-
-
 @pytest.mark.parametrize("layout", LAYOUTS)
 @pytest.mark.parametrize(
     "optimizer",
@@ -371,6 +358,7 @@ INPLACE = {
     "add_": lambda x, y: x.add_(y),
     "sub_": lambda x, y: x.sub_(y),
     "mul_": lambda x, y: x.mul_(y),
+    "neg_": lambda x, y: x.neg_(),
     "div_": lambda x, y: x.div_(y.abs() + 0.5),
     "add_scalar_": lambda x, y: x.add_(2.0),
     "mul_scalar_": lambda x, y: x.mul_(3.0),

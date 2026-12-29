@@ -59,7 +59,7 @@ def _canonical_input(name):
 def _geometry(tensor):
     return {'role': 'primary_input', 'dtype': str(tensor.dtype).removeprefix('torch.'),
             'rank': tensor.ndim, 'shape': list(tensor.shape), 'stride': list(tensor.stride()),
-            'storage_offset': tensor.storage_offset(), 'names': list(tensor.names)}
+            'storage_offset': tensor.storage_offset(), 'names': list(getattr(tensor, 'names', (None,) * tensor.ndim))}
 
 
 def replay_reduction_case(case) -> ReductionOracle:
@@ -107,7 +107,7 @@ def replay_reduction_case(case) -> ReductionOracle:
             result = op(value)
             if not isinstance(result, torch.Tensor) or result.device.type != 'cpu':
                 _fail(name, 'output', 'expected CPU tensor')
-            if result.dtype != torch.float32 or result.ndim != 0 or result.names != ():
+            if result.dtype != torch.float32 or result.ndim != 0 or getattr(result, 'names', ()) != ():
                 _fail(name, 'output', 'expected unnamed scalar float32')
             gradient = None
             if backward:
@@ -221,8 +221,8 @@ def validate_reduction_evidence(records: dict[str, dict], *,
             _fail(name, 'registry', 'missing or misclassified recipe')
     if scope not in ('family', 'publication'):
         _fail('reductions', 'scope')
-    if scope == 'family' and len(registry) != 94:
-        _fail('reductions', 'registry', 'expected 94 family recipes')
+    if scope == 'family' and len(registry) != 92:
+        _fail('reductions', 'registry', 'expected 92 family recipes')
     required = set(registry) if scope == 'family' else set(policy)
     if not isinstance(records, dict) or set(records) != required:
         actual = set(records) if isinstance(records, dict) else set()

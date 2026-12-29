@@ -2,8 +2,10 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Literal
+import zlib
 
 import pytorch_vulkan
 import torch
@@ -1832,7 +1834,7 @@ def _argmax_offset_out(value):
 
 
 def _unsupported_overload(value):
-    return value.neg_()
+    return value.abs_()
 
 
 def _adaptive_pool(*, requires_grad=False) -> tuple[torch.Tensor]:
@@ -3765,6 +3767,9 @@ _MANIFEST_CASES.pop("convolution.parameters.output-padding.rejected", None)
 # float16 neg/ceil now compute through float32; mse_loss still refuses float16.
 _MANIFEST_CASES.pop("unary.neg.float16.rejected", None)
 _MANIFEST_CASES.pop("unary.ceil.float16.rejected", None)
+# neg_ works now; test_vulkan_unary.py holds the positive parity.
+_MANIFEST_CASES.pop("unary.neg_.unsupported-overload.rejected", None)
+_MANIFEST_CASES["unary.abs_.unsupported-overload.rejected"] = ("aten::abs_.default", False)
 _MANIFEST_CASES["loss.mse.float16.rejected"] = ("aten::mse_loss.default", False)
 _MANIFEST_CASES["convolution.parameters.output-padding.ignored"] = (
     "aten::convolution.default", True,
@@ -3891,6 +3896,19 @@ def _float16_pair(*, requires_grad=False) -> tuple[torch.Tensor, torch.Tensor]:
             torch.tensor([0.5, 1.0], dtype=torch.float16))
 
 
+def _seeded(name, factory):
+    """Give a case the same CPU inputs on every call, leaving the global RNG alone."""
+    seed = zlib.crc32(name.encode())
+
+    @wraps(factory)
+    def build(*args, **kwargs):
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(seed)
+            return factory(*args, **kwargs)
+
+    return build
+
+
 def _case(
     name,
     family,
@@ -3930,7 +3948,7 @@ def _case(
         family,
         declaration_id,
         operation,
-        factory,
+        _seeded(name, factory),
         cpu_reference,
         args,
         kwargs,
@@ -6120,13 +6138,13 @@ ALL_CASES = tuple(
         error_pattern=r"Vulkan convolution backward grad_output shape expected .* actual",
     ),
     _case(
-        "unary.neg_.unsupported-overload.rejected",
+        "unary.abs_.unsupported-overload.rejected",
         "unary",
         _unsupported_overload,
         _unary,
         supported=False,
-        cpu_reference=_cpu_neg,
-        error_pattern=r"Vulkan neg in-place variants are unsupported",
+        cpu_reference=lambda value: value.clone().abs_(),
+        error_pattern=r"Vulkan abs in-place variants are unsupported",
     ),
     _case(
         "transfer.copy_from.float32",
@@ -6651,25 +6669,6 @@ def _reduction_qualification_cases():
     for rank in (0, 1, 2, 8):
         x = torch.tensor(2.) if not rank else torch.tensor([2., 3.]).reshape((2,) + (1,) * (rank - 1))
         add(f"prod-out.rank{rank}", "aten::prod.out", out_global, (x, torch.empty(0)))
-
-    def named_setup(inputs, device):
-        # Transfer CPU-named tensors through the ordinary API, not a private
-        # wrapper. Names are metadata and are retained on outputs/readback.
-        return tuple(t.refine_names('row', 'column') if i == 0 else t for i, t in enumerate(inputs))
-
-    def named(x):
-        result = torch.prod(x, 'column')
-        assert result.names == ('row',)
-        return result
-
-    def named_out(x, out):
-        result = torch.prod(x, 'column', out=out)
-        assert result is out and result.names == ('row',)
-        return result
-
-    x = torch.tensor([[2., 3.], [4., 5.]])
-    add("prod-named", "aten::prod.dim_Dimname", named, (x,), setup=named_setup)
-    add("prod-named-out", "aten::prod.Dimname_out", named_out, (x, torch.empty(0)), setup=named_setup)
     return tuple(cases)
 
 
@@ -6680,6 +6679,15 @@ from tools.vulkan_reduction_publication import publication_cases
 REDUCTION_PUBLICATION_CASES = publication_cases(REDUCTION_QUALIFICATION_CASES)
 PUBLICATION_MANIFEST_CASE_NAMES = MANIFEST_CASE_NAMES | frozenset(
     case.name for case in REDUCTION_PUBLICATION_CASES)
+
+
+def _dim_names(tensor):
+    # PyTorch 2.16 removed named tensors, so every dimension is unnamed there.
+    return list(getattr(tensor, "names", (None,) * tensor.ndim))
+
+
+def _unnamed(tensor):
+    return tensor.rename(None) if hasattr(tensor, "rename") else tensor
 
 
 def run_reduction_qualification_case(case: ConformanceCase, device="vk:0"):
@@ -6700,7 +6708,7 @@ def run_reduction_qualification_case(case: ConformanceCase, device="vk:0"):
         {"role": "primary_input" if i == 0 else "operand",
          "dtype": str(t.dtype).removeprefix("torch."), "rank": t.ndim,
          "shape": list(t.shape), "stride": list(t.stride()),
-         "storage_offset": t.storage_offset(), "names": list(t.names)}
+         "storage_offset": t.storage_offset(), "names": _dim_names(t)}
         for i, t in enumerate(inputs)
     ]
     expected = case.cpu_reference(*cpu)
@@ -6729,8 +6737,8 @@ def run_reduction_qualification_case(case: ConformanceCase, device="vk:0"):
         if tensor is not None:
             assert tensor.device == torch.device(device)
     assert result.dtype == expected.dtype and result.shape == expected.shape
-    assert result.names == expected.names
-    torch.testing.assert_close(result.rename(None).cpu(), expected.rename(None), equal_nan=True)
+    assert _dim_names(result) == _dim_names(expected)
+    torch.testing.assert_close(_unnamed(result).cpu(), _unnamed(expected), equal_nan=True)
     if gradient is not None:
         torch.testing.assert_close(gradient.cpu(), cpu_grad, equal_nan=True)
         assert gradient.requires_grad == cpu_grad.requires_grad
@@ -6749,7 +6757,7 @@ def run_reduction_qualification_case(case: ConformanceCase, device="vk:0"):
         "control_readback": {"bool_scalars": boolean, "sizing_long_scalars": sizing,
                              "sizing_bytes": sizing * 8, "bool_bytes": boolean,
                              "synchronized_before_read": True},
-        "output_names": list(result.names),
+        "output_names": _dim_names(result),
     })
     if ".graph." in case.name:
         assert gradient.requires_grad and gradient.grad_fn is not None

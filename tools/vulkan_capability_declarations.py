@@ -24,8 +24,6 @@ for _schema, _signature, _dispatch, _leaves in (
     ("aten::min.default", "aten::min(Tensor self) -> Tensor", "PrivateUse1", ["aten::isnan.default", "aten::eq.Tensor_out", "aten::sum.default", "aten::div.Tensor", "aten::masked_fill_.Tensor"]),
     ("aten::prod.default", "aten::prod(Tensor self, *, ScalarType? dtype=None) -> Tensor", "PrivateUse1", ["aten::eq.Scalar_out", "aten::nonzero.default", "aten::cumprod.default", "aten::flip.default"]),
     ("aten::prod.out", "aten::prod.out(Tensor self, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)", "CompositeExplicitAutograd", ["aten::prod.default", "aten::resize_.default", "aten::copy_.default"]),
-    ("aten::prod.dim_Dimname", "aten::prod.dim_Dimname(Tensor self, str dim, bool keepdim=False, *, ScalarType? dtype=None) -> Tensor", "CompositeImplicitAutograd", ["aten::prod.dim_int"]),
-    ("aten::prod.Dimname_out", "aten::prod.Dimname_out(Tensor self, str dim, bool keepdim=False, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)", "CompositeImplicitAutograd", ["aten::prod.int_out"]),
     ("aten::isnan.default", "aten::isnan(Tensor self) -> Tensor", "PrivateUse1", []),
     ("aten::masked_fill_.Tensor", "aten::masked_fill_.Tensor(Tensor(a!) self, Tensor mask, Tensor value) -> Tensor(a!)", "PrivateUse1", []),
     ("aten::nonzero.default", "aten::nonzero(Tensor self) -> Tensor", "PrivateUse1", []),
@@ -34,7 +32,7 @@ for _schema, _signature, _dispatch, _leaves in (
 ):
     REDUCTION_PENDING_PUBLICATION[_schema] = {
         "schema_signature": _signature, "dispatch": _dispatch,
-        "reference": "PyTorch 2.4.0 e4ee3be4063b7c430974252fdf7db42273388d86",
+        "reference": "PyTorch 2.16.0 3136e671b6655d0fc6b0ac390914ce030fdb473c",
         "source": ("aten/src/ATen/native/ReduceOps.cpp" if "prod" in _schema
                    else "aten/src/ATen/native/ReduceAllOps.cpp"),
         "leaves": _leaves, "publication": "pending_source_pin_validation",
@@ -53,7 +51,7 @@ for _schema, _source in {
 STOCK_COMPOSITE_ROUTE_CONTRACT = {
     "schema": "aten::reshape.default",
     "reference": {
-        "pytorch_version": "2.4.0",
+        "pytorch_version": "2.16.0",
         "source": "aten/src/ATen/native/TensorShape.cpp::reshape_symint",
         "routes": [
             "view-compatible geometry -> _reshape_alias",
@@ -150,7 +148,7 @@ STOCK_LINEAR_ROUTE_CASES = _stock_linear_route_cases()
 STOCK_LINEAR_ROUTE_CONTRACT = {
     "schema": "aten::linear.default",
     "reference": {
-        "pytorch_version": "2.4.0",
+        "pytorch_version": "2.16.0",
         "source": "aten/src/ATen/native/Linear.cpp::linear",
         "matmul_source": "aten/src/ATen/native/LinearAlgebra.cpp::_matmul_impl",
         "routes": [
@@ -200,7 +198,7 @@ STOCK_COMPOSITE_ROUTES[STOCK_LINEAR_ROUTE_CONTRACT["schema"]] = deepcopy(
 STOCK_MATMUL_ROUTE_CONTRACT = {
     "schema": "aten::matmul.default",
     "reference": {
-        "pytorch_version": "2.4.0",
+        "pytorch_version": "2.16.0",
         "source": "aten/src/ATen/native/LinearAlgebra.cpp::_matmul_impl",
         "routes": [
             "vector-vector -> dot",
@@ -4898,40 +4896,6 @@ DECLARATIONS: dict[str, dict[str, object]] = {
         ],
         "status": "supported"
     },
-    'aten::neg_.default':     {
-        "aliasing": "same_storage_alias",
-        "autograd": "not_applicable",
-        "device": {
-            "index": 0,
-            "type": "PrivateUse1"
-        },
-        "dtypes": {
-            "inputs": [
-                "float32"
-            ],
-            "outputs": [
-                "float32"
-            ]
-        },
-        "empty": "empty_rejected",
-        "execution_contract": "rejected_before_vulkan",
-        "inplace": "validated_exact_alias_inplace",
-        "layouts": [
-            "strided",
-            "non-overlapping"
-        ],
-        "out": "not_applicable",
-        "ranks": {
-            "max": 8,
-            "min": 0
-        },
-        "reason": "explicit_source_rejection",
-        "required_vulkan_features": [],
-        "scalar_constraints": [
-            "none"
-        ],
-        "status": "rejected"
-    },
     'aten::nll_loss_backward.default':     {
         "aliasing": "no_overlap",
         "autograd": "backward_kernel",
@@ -6180,40 +6144,6 @@ DECLARATIONS: dict[str, dict[str, object]] = {
         ],
         "status": "supported"
     },
-    'aten::sigmoid_.default':     {
-        "aliasing": "same_storage_alias",
-        "autograd": "not_applicable",
-        "device": {
-            "index": 0,
-            "type": "PrivateUse1"
-        },
-        "dtypes": {
-            "inputs": [
-                "float32"
-            ],
-            "outputs": [
-                "float32"
-            ]
-        },
-        "empty": "empty_rejected",
-        "execution_contract": "rejected_before_vulkan",
-        "inplace": "validated_exact_alias_inplace",
-        "layouts": [
-            "strided",
-            "non-overlapping"
-        ],
-        "out": "not_applicable",
-        "ranks": {
-            "max": 8,
-            "min": 0
-        },
-        "reason": "explicit_source_rejection",
-        "required_vulkan_features": [],
-        "scalar_constraints": [
-            "none"
-        ],
-        "status": "rejected"
-    },
     'aten::sigmoid_backward.grad_input':     {
         "aliasing": "no_overlap",
         "autograd": "backward_kernel",
@@ -7118,6 +7048,14 @@ for _schema in REDUCTION_PENDING_PUBLICATION:
         elif _schema == "aten::masked_fill_.Tensor":
             DECLARATIONS[_schema]["dtypes"]["inputs"] = ["float32", "bool"]
 
+# PyTorch 2.16 removed named tensors, and these overloads with them.
+RETIRED_SCHEMAS = ("aten::prod.dim_Dimname", "aten::prod.Dimname_out")
+for _schema in RETIRED_SCHEMAS:
+    DECLARATIONS[_schema] = deepcopy(DECLARATIONS["aten::max.default"])
+    DECLARATIONS[_schema].update(
+        status="rejected", reason="schema_absent_from_pytorch_dispatcher",
+        execution_contract="rejected_before_vulkan")
+
 # Apply only after cloning deferred helper templates: registration is not promotion.
 from tools.vulkan_reduction_publication import PUBLISHED_REDUCTION_SCHEMAS
 
@@ -7268,6 +7206,25 @@ UNQUALIFIED_PORTED_SCHEMAS = (
     "aten::xlogy.OutScalar_Other",
     "aten::xlogy.OutScalar_Self",
     "aten::xlogy.OutTensor",
+    "aten::adaptive_max_pool2d.out",
+    "aten::adaptive_max_pool2d_backward.grad_input",
+    "aten::argmin.out",
+    "aten::expm1.out",
+    "aten::frac.out",
+    "aten::index_fill_.int_Scalar",
+    "aten::isneginf.out",
+    "aten::log10.out",
+    "aten::log1p.out",
+    "aten::log2.out",
+    "aten::logit_backward.default",
+    "aten::logit_backward.grad_input",
+    "aten::nan_to_num.out",
+    "aten::neg_.default",
+    "aten::randperm.generator_out",
+    "aten::sigmoid_.default",
+    "aten::trace.default",
+    "aten::trace_backward.default",
+    "aten::trunc.out",
 )
 for _schema in UNQUALIFIED_PORTED_SCHEMAS:
     if _schema in DECLARATIONS:

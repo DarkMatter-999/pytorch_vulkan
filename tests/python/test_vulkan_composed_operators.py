@@ -226,6 +226,14 @@ def test_adaptive_max_pool1d_matches_cpu():
 
 # ---- losses -----------------------------------------------------------------
 
+@pytest.mark.parametrize("reduction", ["mean", "sum", "none"])
+def test_binary_cross_entropy_target_gradient_matches_cpu(reduction):
+    probability = _values(3, 4).sigmoid()
+    target = _values(3, 4, seed=1).sigmoid()
+
+    _compare(lambda x, y: F.binary_cross_entropy(x, y, reduction=reduction), probability, target)
+
+
 @pytest.mark.parametrize("ignore_index", [-100, 2])
 @pytest.mark.parametrize("reduction", ["mean", "sum", "none"])
 def test_weighted_smoothed_cross_entropy_matches_cpu(reduction, ignore_index):

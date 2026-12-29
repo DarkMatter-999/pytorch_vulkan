@@ -291,9 +291,8 @@ at::Tensor &gelu_out(const at::Tensor &input, std::string_view approximate,
                                               "gelu");
 }
 
-at::Tensor &reject_neg_inplace(at::Tensor &self) {
-    TORCH_CHECK(false, "Vulkan neg in-place variants are unsupported");
-    return self;
+at::Tensor &neg_inplace(at::Tensor &self) {
+    return self.copy_(neg_tensor(self));
 }
 
 at::Tensor &reject_abs_inplace(at::Tensor &self) {
@@ -346,7 +345,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("sigmoid.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_out>);
     m.impl("tanh.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_out>);
     m.impl("gelu.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_out>);
-    m.impl("neg_", &pytorch_vulkan::reject_neg_inplace);
+    m.impl("neg_", pytorch_vulkan::half::promoting<&pytorch_vulkan::neg_inplace>);
     m.impl("abs_", &pytorch_vulkan::reject_abs_inplace);
     m.impl("relu_", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_inplace>);
     m.impl("ceil_", &pytorch_vulkan::reject_ceil_inplace);

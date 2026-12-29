@@ -976,7 +976,7 @@ def test_stock_composite_allowlist_route_must_be_present_in_manifest(monkeypatch
 def test_stock_linear_composite_route_is_source_owned_and_finite():
     route = STOCK_COMPOSITE_ROUTES["aten::linear.default"]
     assert route["schema"] == "aten::linear.default"
-    assert route["reference"]["pytorch_version"] == "2.4.0"
+    assert route["reference"]["pytorch_version"] == "2.16.0"
     assert route["reference"]["source"].endswith("Linear.cpp::linear")
     assert len(route["evidence_cases"]) == 84
     assert len(set(route["evidence_cases"])) == 84

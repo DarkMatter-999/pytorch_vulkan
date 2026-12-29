@@ -103,16 +103,33 @@ def test_unary_out_variant_is_supported(vulkan_backend, operation):
         assert operation(tensor, out=output) is output
 
 
-@pytest.mark.parametrize(
-    ("operation", "method"),
-    [(torch.neg, "neg_"), (torch.abs, "abs_")],
-)
-def test_unary_inplace_variant_is_rejected(vulkan_backend, operation, method):
+def test_abs_inplace_is_rejected(vulkan_backend):
     tensor = torch.tensor([1.0, -2.0], dtype=torch.float32, device=vulkan_backend)
     before = tensor.cpu()
 
-    _assert_unary_rejected(lambda: getattr(tensor, method)(), "in-place")
+    _assert_unary_rejected(tensor.abs_, "in-place")
     torch.testing.assert_close(tensor.cpu(), before)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.int64])
+def test_neg_inplace_matches_cpu_and_keeps_its_storage(vulkan_backend, dtype):
+    cpu = torch.tensor([1, -2, 0, 5], dtype=dtype)
+    tensor = cpu.to(vulkan_backend)
+    storage = tensor.data_ptr()
+
+    assert tensor.neg_() is tensor
+
+    assert tensor.data_ptr() == storage
+    torch.testing.assert_close(tensor.cpu(), cpu.neg_(), rtol=0, atol=0)
+
+
+def test_neg_inplace_gradient_matches_cpu(vulkan_backend):
+    gradients = []
+    for device in ("cpu", vulkan_backend):
+        leaf = torch.tensor([1.0, -2.0, 3.0]).to(device).requires_grad_()
+        leaf.mul(2).neg_().sum().backward()
+        gradients.append(leaf.grad.cpu())
+    torch.testing.assert_close(*gradients)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.int64])

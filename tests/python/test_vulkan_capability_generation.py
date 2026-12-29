@@ -929,6 +929,10 @@ def test_committed_manifest_matches_regenerated_output():
     coverage.update(capture_all_stock_linear_routes("vk:0"))
     coverage.update(capture_all_vector_matmul_cases("vk:0"))
     coverage.update(capture_all_general_matmul_cases("vk:0"))
+    with vc.coverage_recording():
+        for case in vc.REDUCTION_PUBLICATION_CASES:
+            vc.run_reduction_qualification_case(case)
+        coverage.update(vc.coverage_snapshot())
     # Fresh captures qualify the live build/mode explicitly. Historical records
     # retain the original HEAD/path/artifact/mode as provenance after a human
     # commit, rebuild, or relocation; offline validation never probes the GPU.

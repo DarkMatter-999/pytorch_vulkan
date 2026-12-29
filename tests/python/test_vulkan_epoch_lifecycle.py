@@ -25,7 +25,7 @@ import tools.validate_vulkan_capabilities as validator  # noqa: E402
 BASELINE = "ca08d8c97279d994a0624f86f6f22e5e00bd6535"
 EXPECTED_COUNTS = {
     "async:g1": 15, "async:g2": 218, "async:mse": 90, "async:conformance": 331,
-    "async:stock_linear": 84, "async:reductions": 94, "sync:g2": 218, "sync:mse": 90,
+    "async:stock_linear": 84, "async:reductions": 92, "sync:g2": 218, "sync:mse": 90,
     "sync:graph_modes": 2,
 }
 
@@ -64,9 +64,9 @@ def test_published_epoch_is_valid_and_complete(epoch):
     summary = vulkan_epoch.validate_epoch(ROOT, epoch)
     assert summary["artifact"] == "verified"  # offline success reports its artifact status
     assert summary["records"] == EXPECTED_COUNTS
-    # 1140 approved case/mode captures plus the two sync graph observations that complete
+    # 1138 approved case/mode captures plus the two sync graph observations that complete
     # the published two-mode matrix graph records.
-    assert sum(summary["records"].values()) == 1142
+    assert sum(summary["records"].values()) == 1140
 
 
 def test_case_inventory_is_exactly_the_authenticated_ledger(epoch, ledger):
@@ -95,7 +95,7 @@ def test_only_approved_reduction_records_are_eligible_for_publication(epoch):
         if record_is_publishable("reductions", name, record)}
     assert sum(name.startswith("reductions-expansion.") for name in eligible) == 48
     pending = vulkan_epoch.eligible_records(ROOT, include_pending=True)
-    assert sum(name.startswith("reductions-expansion.") for name in pending) == 94
+    assert sum(name.startswith("reductions-expansion.") for name in pending) == 92
 
 
 def test_current_epoch_reduction_tamper_reaches_strict_validator(epoch):

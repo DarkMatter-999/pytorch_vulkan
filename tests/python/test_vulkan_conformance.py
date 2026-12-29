@@ -711,7 +711,7 @@ def test_unsupported_operation_does_not_fallback(vulkan_backend):
     try:
         pytorch_vulkan._C.reset_execution_counters()
         with pytest.raises(RuntimeError, match="Vulkan"):
-            source.neg_()
+            source.abs_()
         assert_no_vulkan_work()
     finally:
         pytorch_vulkan._C.set_strict_mode(False)
@@ -744,3 +744,15 @@ def test_direct_optimizer_inplace_schema_preserves_an_outer_training_scope(
         assert pytorch_vulkan._C.training_step_active()
     finally:
         pytorch_vulkan._C.cancel_training_step()
+
+
+def test_case_inputs_do_not_depend_on_the_global_rng_state():
+    """A capture must be able to repeat a case: same case, same inputs."""
+    case = next(case for case in SUPPORTED_CASES if case.name == "unary.tanh-out")
+    torch.manual_seed(1)
+    first = case.inputs()[0]
+    torch.manual_seed(2)
+    state = torch.get_rng_state()
+    second = case.inputs()[0]
+    assert torch.equal(first, second)
+    assert torch.equal(torch.get_rng_state(), state)

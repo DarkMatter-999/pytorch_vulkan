@@ -116,7 +116,7 @@ def test_stock_composite_routes_are_an_explicit_source_owned_allowlist():
         "aten::as_strided.default", "aten::_copy_from.default", "aten::sum.dim_IntList",
     }
     assert reshape_route["reference"] == {
-        "pytorch_version": "2.4.0",
+        "pytorch_version": "2.16.0",
         "source": "aten/src/ATen/native/TensorShape.cpp::reshape_symint",
         "routes": [
             "view-compatible geometry -> _reshape_alias",

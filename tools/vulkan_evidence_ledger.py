@@ -227,13 +227,24 @@ def load_ledger(root: Path = ROOT) -> dict:
         raise ValueError("evidence ledger is unavailable") from error
 
 
-def family_names(ledger: dict, family: str, mode: str) -> list[str]:
-    """Authenticated case-name inventory for a family and mode."""
+# Recorded in history, but the PyTorch feature they exercise no longer exists, so
+# no new evidence can contain them. The ledger itself keeps their records.
+RETIRED_CASES = {
+    "reductions-expansion.prod-named": "PyTorch 2.16 removed named tensors",
+    "reductions-expansion.prod-named-out": "PyTorch 2.16 removed named tensors",
+}
+
+
+def family_names(ledger: dict, family: str, mode: str, *,
+                 include_retired: bool = False) -> list[str]:
+    """Authenticated case-name inventory for a family and mode.
+
+    Replays of historical epochs pass ``include_retired``: those epochs hold them."""
     names: set[str] = set()
     for group in ledger["groups"].values():
         if group["family"] == family and group["mode"] == mode:
             names |= set(group["records"])
-    return sorted(names)
+    return sorted(names if include_retired else names - set(RETIRED_CASES))
 
 
 def verify_ledger(root: Path = ROOT, ledger: dict | None = None, *, frozen: bool = True,
