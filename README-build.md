@@ -114,7 +114,41 @@ PYTHONPATH=build/vulkan .venv/bin/python -m pytest \
   tests/python/test_vulkan_transfer.py -q
 ```
 
+Float16 is explicitly deferred. Vulkan allocation, CPU/Vulkan transfer, and
+Vulkan operator requests with `torch.float16` fail at the capability boundary
+with a `Vulkan float16 support is deferred` error, before Vulkan dispatch or
+CPU materialization. CPU-only float16 behavior remains PyTorch behavior.
+
+Before enabling float16, a separate design must specify all of the following:
+
+- PyTorch-compatible storage byte layout and allocation sizing.
+- Vulkan 16-bit storage and arithmetic feature requirements and device policy.
+- Host/device transfer representation, staging, synchronization, and endianness.
+- Scalar promotion and mixed-dtype operator rules.
+- Float16 shader generation, arithmetic precision, and ABI/push-constant path.
+- Operator registration and forward parity coverage.
+- First-order reverse-mode autograd formulas, saved tensors, and gradient dtype/storage.
+
 Multi-device support, general views, and advanced operators are deferred.
+
+## Fixed model slices
+
+The accepted Phase 6 model gate covers PyTorch 2.4's fixed F32 workloads:
+
+- MLP: two `aten::linear` layers with ReLU, shapes `(2, 8) -> (2, 16) -> (2, 4)`.
+- CNN: fixed `aten::convolution`, ReLU, and global
+  `aten::_adaptive_avg_pool2d`, shapes `(2, 1, 8, 8) -> (2, 4, 1, 1)`.
+
+Every intermediate, output, and first-order gradient is contiguous F32 on
+`vk:0`. The implementation dispatches directly through Vulkan and does not
+use CPU fallback, payload readback, or `dlprimitives`. CPU transfers in model
+tests are explicit comparison boundaries only. Fixed variants use PyTorch 2.4
+semantics and compare with the existing floating-point test tolerances.
+
+Float16, general views, strided execution, unsupported model variants,
+higher-order gradients, and implicit `fill_`/accumulated-leaf paths remain
+explicitly rejected or deferred. Formatter-compatible Double is limited to the
+separate formatter contract documented below; it is not general Double support.
 
 ## Vulkan pointwise scalar operations
 
@@ -176,6 +210,15 @@ asynchronous execution, general view execution and unsupported view layouts,
 multi-device support, and advanced operators remain deferred; only the
 documented Python-number forms are supported.
 
+## Vulkan masked select
+
+`torch.masked_select` supports contiguous, zero-offset F32 inputs and same-shaped
+contiguous, zero-offset Vulkan bool masks on `vk:0`. It runs a Vulkan count pass,
+reads only a host-visible coherent four-byte count, allocates exact-size F32
+output, and runs an ordered Vulkan compaction pass. Tensor and mask payloads are
+never read back and unsupported dtypes, devices, layouts, offsets, broadcasts,
+and allocation forms are rejected without CPU fallback.
+
 ## Vulkan autograd capability
 
 The initial Vulkan autograd boundary supports first-order reverse-mode backward
@@ -194,6 +237,25 @@ normal PyTorch behavior. Higher-order gradients, forward-mode AD, arbitrary view
 replay and general reshape autograd semantics remain deferred; retained-graph
 replay is supported within the documented in-place and gradient-accumulation
 boundaries.
+
+## Formatter-Compatible Double
+
+The formatter Double tier is gated by the selected Vulkan physical device's
+`shaderFloat64` feature. The feature is enabled only when reported as available;
+devices without it reject Double allocation and F32-to-Double conversion with an
+explicit capability error. Supported Double allocations use native 64-bit
+storage (`sizeof(double)`), and the only conversion is a checked, contiguous,
+zero-offset Vulkan F32 to Vulkan Double conversion on `vk:0`.
+
+The exact formatter schemas are `abs.default`, `min.default`, `max.default`,
+`ceil.default`, `ne.Tensor`, `div.Tensor`, `gt.Scalar`, `lt.Scalar`, and
+`_local_scalar_dense.default`. Formatter statistics and intermediate values stay
+Vulkan-resident. Only the final scalar value crosses the explicit presentation
+transfer used by `_local_scalar_dense`; normal Double CPU payload readback,
+hidden materialization, and normal CPU fallback remain unsupported. Double
+`add`, `mul`, model operators, arbitrary views, and other unrelated operators
+remain rejected. The dedicated shader artifacts are checked by
+`vulkan_formatter_double_shader_integrity`.
 
 ## Vulkan unary operations
 
