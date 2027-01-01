@@ -41,7 +41,7 @@ KNOWN_LAYOUTS = frozenset(
 EMPTY_VALUES = frozenset({"empty_output_supported", "empty_rejected", "empty_deferred", "reduction_identity_or_nan", "zero_size_noop"})
 ALIASING_VALUES = frozenset({"no_overlap", "same_storage_alias", "no_aliasing"})
 OUT_VALUES = frozenset({"not_applicable", "contiguous_out_required"})
-INPLACE_VALUES = frozenset({"not_applicable", "optimizer_scoped_inplace"})
+INPLACE_VALUES = frozenset({"not_applicable", "optimizer_scoped_inplace", "validated_exact_alias_inplace"})
 AUTOGRAD_VALUES = frozenset({"first_order_or_none", "first_order_backward", "backward_kernel", "not_differentiable", "optimizer_update", "first_order_view_alias", "not_applicable"})
 EXECUTION_VALUES = frozenset({"vulkan_compute", "vulkan_copy", "metadata_only", "vulkan_copy_then_compute", "rejected_before_vulkan", "deferred_before_vulkan"})
 REASON_VALUES = frozenset({"supported_contract", "explicit_source_rejection", "deferred_contract"})
@@ -206,6 +206,10 @@ def validate_manifest_data(data: dict[str, Any], root: Path) -> None:
             value = entry[field]
             if value not in allowed:
                 raise ValueError(f"{path}.{field}: unknown contract value {value!r}")
+        if entry["inplace"] == "validated_exact_alias_inplace" and entry["aliasing"] != "same_storage_alias":
+            raise ValueError(
+                f"{path}.aliasing: validated exact-alias in-place requires same_storage_alias"
+            )
         scalar_constraints = entry["scalar_constraints"]
         if not isinstance(scalar_constraints, list) or not scalar_constraints or not set(scalar_constraints) <= SCALAR_VALUES:
             raise ValueError(f"{path}.scalar_constraints: unknown contract value")

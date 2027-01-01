@@ -818,7 +818,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "optimizer_update",
       "device": {
         "index": 0,
@@ -834,7 +834,7 @@
       },
       "empty": "empty_output_supported",
       "execution_contract": "vulkan_compute",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -866,7 +866,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "optimizer_update",
       "device": {
         "index": 0,
@@ -882,7 +882,7 @@
       },
       "empty": "empty_output_supported",
       "execution_contract": "vulkan_compute",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -914,7 +914,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "optimizer_update",
       "device": {
         "index": 0,
@@ -930,7 +930,7 @@
       },
       "empty": "empty_output_supported",
       "execution_contract": "vulkan_compute",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -1464,7 +1464,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "first_order_or_none",
       "device": {
         "index": 0,
@@ -1480,7 +1480,7 @@
       },
       "empty": "zero_size_noop",
       "execution_contract": "vulkan_copy",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -1800,7 +1800,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "optimizer_update",
       "device": {
         "index": 0,
@@ -1816,7 +1816,7 @@
       },
       "empty": "empty_output_supported",
       "execution_contract": "vulkan_compute",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -2361,7 +2361,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "optimizer_update",
       "device": {
         "index": 0,
@@ -2377,7 +2377,7 @@
       },
       "empty": "empty_output_supported",
       "execution_contract": "vulkan_compute",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -3497,7 +3497,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "optimizer_update",
       "device": {
         "index": 0,
@@ -3513,7 +3513,7 @@
       },
       "empty": "empty_output_supported",
       "execution_contract": "vulkan_compute",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -3923,7 +3923,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -3939,7 +3939,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -4259,7 +4259,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -4275,7 +4275,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -5142,7 +5142,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -5158,7 +5158,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -5520,7 +5520,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -5536,7 +5536,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -5646,7 +5646,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -5662,7 +5662,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -6702,7 +6702,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -6718,7 +6718,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7182,7 +7182,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7198,7 +7198,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7350,7 +7350,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7366,7 +7366,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7434,7 +7434,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7450,7 +7450,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7476,7 +7476,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7492,7 +7492,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7602,7 +7602,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7618,7 +7618,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7728,7 +7728,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7744,7 +7744,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7770,7 +7770,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7786,7 +7786,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -7938,7 +7938,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -7954,7 +7954,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -8022,7 +8022,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -8038,7 +8038,7 @@
       },
       "empty": "empty_deferred",
       "execution_contract": "deferred_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -8232,7 +8232,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -8248,7 +8248,7 @@
       },
       "empty": "empty_rejected",
       "execution_contract": "rejected_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -8274,7 +8274,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -8290,7 +8290,7 @@
       },
       "empty": "empty_rejected",
       "execution_contract": "rejected_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
@@ -8321,7 +8321,7 @@
       ]
     },
     {
-      "aliasing": "no_overlap",
+      "aliasing": "same_storage_alias",
       "autograd": "not_applicable",
       "device": {
         "index": 0,
@@ -8337,7 +8337,7 @@
       },
       "empty": "empty_rejected",
       "execution_contract": "rejected_before_vulkan",
-      "inplace": "optimizer_scoped_inplace",
+      "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
         "non-overlapping"
