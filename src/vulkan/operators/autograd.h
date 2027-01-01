@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ATen/ATen.h>
+#include <c10/util/string_view.h>
 #include <torch/autograd.h>
 
 namespace pytorch_vulkan {
@@ -105,6 +106,9 @@ at::Tensor autograd_unary_no_save(const at::Tensor &input) {
 at::Tensor autograd_neg(const at::Tensor &input);
 at::Tensor autograd_abs(const at::Tensor &input);
 at::Tensor autograd_relu(const at::Tensor &input);
+at::Tensor autograd_sigmoid(const at::Tensor &input);
+at::Tensor autograd_tanh(const at::Tensor &input);
+at::Tensor autograd_gelu(const at::Tensor &input, c10::string_view approximate);
 at::Tensor neg_backward(const at::Tensor &grad);
 
 template <RawBinaryTensorForward Forward, RawBinaryTensorBackward BackwardLhs,
@@ -202,7 +206,8 @@ at::Tensor autograd_rsub_scalar(const at::Tensor &, const at::Scalar &,
 at::Tensor autograd_mul_scalar(const at::Tensor &, const at::Scalar &);
 at::Tensor autograd_linear(const at::Tensor &, const at::Tensor &,
                            const c10::optional<at::Tensor> &);
-at::Tensor autograd_linear_relu(const at::Tensor &, const at::Tensor &, const at::Tensor &);
+at::Tensor autograd_linear_relu(const at::Tensor &, const at::Tensor &,
+                                const at::Tensor &);
 at::Tensor autograd_convolution(const at::Tensor &, const at::Tensor &,
                                 const c10::optional<at::Tensor> &, at::IntArrayRef,
                                 at::IntArrayRef, at::IntArrayRef, bool, at::IntArrayRef,

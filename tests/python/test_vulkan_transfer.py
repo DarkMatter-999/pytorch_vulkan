@@ -57,7 +57,6 @@ def test_contiguous_float32_bulk_copy_is_exact_and_synchronous(vulkan_backend):
     torch.testing.assert_close(destination.to("cpu"), source, rtol=0, atol=0)
 
 
-
 def _tensor_metadata(tensor):
     return (
         tensor.device,
@@ -83,9 +82,7 @@ def test_cpu_to_vulkan_copy_is_in_place_and_synchronous(vulkan_backend):
 
 
 def test_vulkan_to_cpu_copy_is_in_place_and_synchronous(vulkan_backend):
-    source = torch.tensor([1.0, -2.5, 3.25], dtype=torch.float32).to(
-        vulkan_backend
-    )
+    source = torch.tensor([1.0, -2.5, 3.25], dtype=torch.float32).to(vulkan_backend)
     destination = torch.empty((3,), dtype=torch.float32)
     metadata_before = _tensor_metadata(destination)
 
@@ -95,8 +92,9 @@ def test_vulkan_to_cpu_copy_is_in_place_and_synchronous(vulkan_backend):
     assert _tensor_metadata(destination) == metadata_before
     # The CPU tensor is directly observable when copy_ returns, without another
     # Vulkan operation that could hide an asynchronous implementation.
-    torch.testing.assert_close(destination, torch.tensor([1.0, -2.5, 3.25]),
-                               rtol=0, atol=0)
+    torch.testing.assert_close(
+        destination, torch.tensor([1.0, -2.5, 3.25]), rtol=0, atol=0
+    )
 
 
 def test_non_blocking_copy_is_rejected(vulkan_backend):
@@ -133,8 +131,56 @@ def test_broadcast_source_copy_is_supported(vulkan_backend):
 def test_vulkan_to_vulkan_copy_is_supported(vulkan_backend):
     source = torch.arange(2, dtype=torch.float32).to(vulkan_backend)
     destination = torch.empty((2,), dtype=torch.float32, device=vulkan_backend)
+    pytorch_vulkan._C.reset_execution_counters()
     assert destination.copy_(source) is destination
+    assert (
+        destination.untyped_storage().data_ptr() != source.untyped_storage().data_ptr()
+    )
+    assert destination.storage_offset() == 0
+    assert destination.untyped_storage().nbytes() >= destination.nbytes
+    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 1, 0, 0)
     torch.testing.assert_close(destination.cpu(), source.cpu())
+
+
+def test_strided_vulkan_to_vulkan_copy_preserves_storage_range_and_cpu_parity(
+    vulkan_backend,
+):
+    source = torch.arange(8, dtype=torch.float32).reshape(2, 4).t().to(vulkan_backend)
+    destination = torch.empty_strided(source.shape, (1, 4), device=vulkan_backend)
+    pytorch_vulkan._C.reset_execution_counters()
+
+    assert destination.copy_(source) is destination
+    assert destination.storage_offset() == 0
+    assert destination.untyped_storage().nbytes() >= 8 * source.element_size()
+    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 1, 0, 0)
+    torch.testing.assert_close(destination.cpu(), source.cpu())
+
+
+def test_zero_sized_vulkan_to_vulkan_copy_is_a_counter_free_noop(vulkan_backend):
+    source = torch.empty((0, 3), dtype=torch.float32, device=vulkan_backend)
+    destination = torch.empty((0, 3), dtype=torch.float32, device=vulkan_backend)
+    pytorch_vulkan._C.reset_execution_counters()
+
+    assert destination.copy_(source) is destination
+    assert destination.numel() == 0
+    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 0, 0, 0)
+    torch.testing.assert_close(destination.cpu(), source.cpu())
+
+
+def test_vulkan_to_vulkan_to_copy_is_synchronous_and_allocates_new_storage(
+    vulkan_backend,
+):
+    source = torch.arange(4, dtype=torch.float32).to(vulkan_backend)
+    pytorch_vulkan._C.reset_execution_counters()
+
+    copied = source.to(device=vulkan_backend, copy=True)
+
+    assert copied.device == torch.device("vk:0")
+    assert copied.dtype is torch.float32
+    assert copied.untyped_storage().data_ptr() != source.untyped_storage().data_ptr()
+    assert copied.storage_offset() == 0
+    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 1, 0, 0)
+    torch.testing.assert_close(copied.cpu(), source.cpu())
 
 
 def test_non_contiguous_cpu_destination_copy_is_supported(vulkan_backend):
@@ -153,9 +199,7 @@ def test_cpu_vk_cpu_round_trip_scalar_like(vulkan_backend):
 
 
 def test_cpu_vk_cpu_round_trip_multidimensional_contiguous(vulkan_backend):
-    source = torch.tensor(
-        [[1.0, -2.5], [3.25, 0.0]], dtype=torch.float32
-    ).contiguous()
+    source = torch.tensor([[1.0, -2.5], [3.25, 0.0]], dtype=torch.float32).contiguous()
     device_tensor = source.to(vulkan_backend)
     result = device_tensor.to("cpu")
     assert result.device.type == "cpu"
@@ -177,9 +221,7 @@ def test_independent_vulkan_tensor_lifetimes_and_repeated_round_trips(
     for index in (3, 1, 0, 2):
         result = device_tensors[index].to("cpu")
         assert result.device.type == "cpu"
-        torch.testing.assert_close(
-            result, sources[index], rtol=0, atol=0
-        )
+        torch.testing.assert_close(result, sources[index], rtol=0, atol=0)
         del device_tensors[index]
     gc.collect()
 
@@ -188,9 +230,7 @@ def test_independent_vulkan_tensor_lifetimes_and_repeated_round_trips(
         device_tensor = source.to(vulkan_backend)
         result = device_tensor.to("cpu")
         assert result.device.type == "cpu"
-        torch.testing.assert_close(
-            result, source, rtol=0, atol=0
-        )
+        torch.testing.assert_close(result, source, rtol=0, atol=0)
         del device_tensor
     gc.collect()
 
@@ -223,6 +263,10 @@ def _assert_transfer_rejected(operation, message):
         operation()
 
 
+def _assert_no_vulkan_work():
+    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 0, 0, 0)
+
+
 def test_float64_transfer_is_rejected(vulkan_backend):
     _assert_transfer_rejected(
         lambda: torch.ones((2,), dtype=torch.float64).to(vulkan_backend),
@@ -232,7 +276,7 @@ def test_float64_transfer_is_rejected(vulkan_backend):
 
 def test_integer_transfer_is_rejected(vulkan_backend):
     _assert_transfer_rejected(
-        lambda: torch.ones((2,), dtype=torch.int64).to(vulkan_backend),
+        lambda: torch.ones((2,), dtype=torch.int32).to(vulkan_backend),
         "float32",
     )
 
@@ -246,17 +290,21 @@ def test_non_contiguous_transfer_is_supported(vulkan_backend):
 
 def test_non_blocking_transfer_is_rejected(vulkan_backend):
     source = torch.ones((2,), dtype=torch.float32)
+    pytorch_vulkan._C.reset_execution_counters()
     _assert_transfer_rejected(
         lambda: source.to(vulkan_backend, non_blocking=True), "non_blocking"
     )
+    _assert_no_vulkan_work()
 
 
-def test_vulkan_to_vulkan_to_copy_remains_unsupported(vulkan_backend):
+def test_vulkan_to_vulkan_to_copy_rejects_non_blocking(vulkan_backend):
     def transfer():
         source = torch.empty((2,), dtype=torch.float32, device=vulkan_backend)
-        source.to(vulkan_backend, copy=True)
+        source.to(vulkan_backend, copy=True, non_blocking=True)
 
-    _assert_transfer_rejected(transfer, "Vulkan-to-Vulkan")
+    pytorch_vulkan._C.reset_execution_counters()
+    _assert_transfer_rejected(transfer, "non_blocking")
+    _assert_no_vulkan_work()
 
 
 def test_mismatched_sizes_are_rejected(vulkan_backend):
@@ -269,7 +317,48 @@ def test_mismatched_sizes_are_rejected(vulkan_backend):
 
 
 def test_second_vulkan_device_is_rejected(vulkan_backend):
+    pytorch_vulkan._C.reset_execution_counters()
     _assert_transfer_rejected(
         lambda: torch.empty((2,), dtype=torch.float32, device="vk:1"),
         "only device index 0",
     )
+    _assert_no_vulkan_work()
+
+
+def test_empty_strided_negative_stride_is_canonicalized_before_vulkan_work(
+    vulkan_backend,
+):
+    pytorch_vulkan._C.reset_execution_counters()
+    tensor = torch.empty_strided(
+        (2,), (-1,), dtype=torch.float32, device=vulkan_backend
+    )
+
+    assert tensor.stride() == (1,)
+    assert tensor.device == torch.device("vk:0")
+    _assert_no_vulkan_work()
+
+
+def test_copy_rejects_storage_range_outside_vulkan_allocation(vulkan_backend):
+    source = torch.ones((2,), dtype=torch.float32, device=vulkan_backend)
+    destination = torch.empty((2,), dtype=torch.float32, device=vulkan_backend)
+    pytorch_vulkan._C.reset_execution_counters()
+
+    _assert_transfer_rejected(
+        lambda: torch.as_strided(source, (2,), (1,), storage_offset=2).copy_(
+            destination
+        ),
+        "outside its Vulkan allocation",
+    )
+    _assert_no_vulkan_work()
+
+
+def test_copy_rejects_overlapping_destination_before_vulkan_work(vulkan_backend):
+    source = torch.ones((2, 2), dtype=torch.float32, device=vulkan_backend)
+    destination_storage = torch.empty(
+        (2, 2), dtype=torch.float32, device=vulkan_backend
+    )
+    destination = torch.as_strided(destination_storage, (2, 2), (0, 1))
+    pytorch_vulkan._C.reset_execution_counters()
+
+    _assert_transfer_rejected(lambda: destination.copy_(source), "internal overlap")
+    _assert_no_vulkan_work()

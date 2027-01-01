@@ -10,15 +10,24 @@ universal operator support.
 | `aten::sum` | F32 | F32 | strided, non-overlapping input; rank within the Vulkan limit; selected dimensions, `keepdim`, contiguous F32 `out=` | first-order | empty input produces a Vulkan-resident identity result (0 for `sum`) |
 | `aten::mean` | F32 | F32 | strided, non-overlapping input; rank within the Vulkan limit; selected dimensions, `keepdim`, contiguous F32 `out=` | first-order | empty input produces a Vulkan-resident NaN result for `mean` |
 | `aten::argmax` | F32 | I64 | strided, non-overlapping input; optional dimension, `keepdim`, contiguous zero-offset I64 `out=` | not differentiable | explicitly rejected |
+| `aten::amax.out` / `aten::amin.out` | F32 | F32 | strided, non-overlapping input; rank ≤ 8; selected dimensions, `keepdim`, contiguous F32 `out=` | first-order reverse mode | empty reduced dimensions rejected |
+| `aten::prod.int_out` | F32 | F32 | strided, non-overlapping input; rank ≤ 8; selected dimension, `keepdim`, contiguous F32 `out=` | first-order reverse mode | empty reduced dimensions produce one |
+| `aten::_softmax.out` / `aten::_log_softmax.out` | F32 | F32 | strided, non-overlapping input; rank ≤ 8; one non-empty dimension; `half_to_float=False`, contiguous F32 `out=` | first-order reverse mode | empty reduced dimensions rejected |
+| `aten::_softmax_backward_data.out` / `aten::_log_softmax_backward_data.out` | F32 | F32 | contiguous F32 grad/output tensors; rank ≤ 8; one supported dimension | first-order backward kernel | unsupported higher-order forms rejected |
+| `aten::mse_loss` / `aten::mse_loss_backward` | F32 | F32 | matching, contiguous F32 input/target and Vulkan-resident outputs; reductions `none`, `sum`, and `mean` | first-order reverse mode | empty `sum` is zero, empty `mean` is NaN, empty `none` is empty |
+| `aten::sigmoid` / `aten::tanh` / `aten::gelu` | F32 | F32 | strided `vk:0`, rank <= 8, <= uint32 elements; GELU requires `approximate="tanh"` and the standard `0.044715` polynomial; fresh Vulkan output | first-order reverse mode | empty output supported without dispatch |
 | `aten::linear` | F32 | F32 | 2-D strided input/weight with matching features; strided 1-D bias; non-overlapping output with no operand alias | first-order | explicit fixed-shape contract |
-| `aten::convolution` | F32 | F32 | fixed F32 shapes, strided operands, bias required; stride/padding/dilation/groups fixed and non-transposed | first-order | explicit fixed-shape contract |
-| `aten::_adaptive_avg_pool2d` | F32 | F32 | nonempty rank-4 NCHW strided, non-overlapping input; output size `(1, 1)` | first-order | explicitly rejected |
+| `aten::convolution` / `aten::convolution_backward` | F32 | F32 | fixed F32 shapes `(2,1,8,8)` + `(4,1,3,3)` + bias `(4,)` -> `(2,4,8,8)`; strided operands; stride/padding/dilation `[1,1]`, groups `1`, non-transposed, output padding `[0,0]`; backward requires output mask `[true,true,true]` | first-order | empty and unsupported backward forms rejected |
+| `aten::_adaptive_avg_pool2d` / `_adaptive_avg_pool2d_backward` | F32 | F32 | nonempty rank-4 NCHW strided, non-overlapping input; output size `(1, 1)`; backward grad shape `(N,C,1,1)` | first-order | empty and non-global forms rejected |
+| `aten::native_batch_norm` / `native_batch_norm_backward` | F32 | F32 | fixed contiguous training inputs `(2,4)` or `(2,4,2,2)`; affine F32 `(4,)`; Vulkan running mean/variance; momentum `0.1`, eps `1e-5`; backward output mask `[true,true,true]` | first-order | eval, partial affine, missing stats, other shapes, and masks rejected |
+| `aten::_log_softmax` plus `nll_loss_forward` / `nll_loss_backward` | F32 logits, I64 labels | F32 | contiguous Vulkan logits `(2,3)`, class dimension `1`, contiguous Vulkan I64 labels `(2,)`, no weight, reduction `mean`, `ignore_index=-100` | first-order | other reductions, weights, labels, shapes, and class dimensions rejected |
 | unary `neg`/`abs`/`relu` | F32 (formatter Double exceptions documented below) | F32 | strided `vk:0`, rank <= 8, <= uint32 elements; fresh output | first-order | empty output supported |
 | pointwise `add`/`sub`/`mul` | F32 | F32 | same-device strided tensors with equal shapes, or documented Python scalar forms; `add` accepts finite representable tensor-tensor `alpha`; unsupported overlap/broadcasting rejected | first-order | empty output supported |
 | `aten::as_strided` | F32 | F32 | Metadata-only on `vk:0`; requested sizes/strides must be non-negative and reference a valid in-allocation range. Non-zero offsets, non-contiguous layouts, overlap, and changed logical element counts are permitted. The returned alias preserves the input autograd relationship. | chained first-order reverse mode | metadata contract |
 | `aten::view` | F32 | F32 | Requires PyTorch-compatible `computeStride` metadata, then validates the resulting sizes/strides and storage range/device/dtype contract before creating the metadata-only alias. The returned alias preserves the input autograd relationship. | chained first-order reverse mode | metadata contract |
 | `aten::_reshape_alias` | F32 | F32 | Accepts the ATen-supplied size/stride alias metadata after shared storage-range, device, and dtype validation; creates no copy or dispatch. The returned alias preserves the input autograd relationship. | chained first-order reverse mode | metadata contract |
 | `aten::reshape` | F32 | F32 | Aliases with the computed strides when PyTorch `computeStride` succeeds and preserves the input autograd relationship; otherwise uses a Vulkan-resident contiguous copy followed by a metadata view and explicit reshape-copy backward. No CPU fallback. | first-order reverse mode | metadata contract |
+| synchronous tensor plumbing (`copy_`, `empty`, `empty_strided`, `_to_copy`) | F32 | F32 | Explicitly declared synchronous CPU↔`vk:0` copies, same-dtype Vulkan-to-Vulkan copies, contiguous and non-negative-stride storage, valid storage ranges, and zero-sized tensors; `_to_copy` dtype conversion is limited to the formatter-compatible F32→Double path documented below. Unsupported devices, dtypes, overlap, nonblocking requests, and invalid ranges are rejected before Vulkan work or fallback. | not applicable | empty and zero-sized copies are no-ops |
 | `torch.masked_select` | F32 values, bool mask | F32 | contiguous or positive-stride/non-zero-offset F32 value views; positive-stride and non-zero-offset value views are materialized with a Vulkan-resident copy before compaction. The mask must remain same-shaped, contiguous, and zero-offset bool on `vk:0`; count and compaction consume Vulkan payloads with no CPU fallback | forward-only | empty output supported |
 | scalar `torch.optim.SGD` | F32 parameters, gradients, `momentum_buffer` | F32 | contiguous, non-overlapping tensors on `vk:0`; scalar `lr`, momentum, dampening, and weight decay; `nesterov=False`, `maximize=False`, `foreach=False`, `differentiable=False` | first-order gradients supplied by supported autograd | empty updates follow PyTorch optimizer semantics |
 | scalar `torch.optim.Adam` | F32 parameters, gradients, `exp_avg`, `exp_avg_sq` | F32 | contiguous, non-overlapping tensors on `vk:0`; scalar `lr`, betas, eps, and weight decay; `amsgrad=False`, `maximize=False`, `foreach=False`, `fused=False`, `capturable=False`, `differentiable=False`; tensor state stays Vulkan-resident and non-capturable `step` metadata stays host-resident | first-order gradients supplied by supported autograd | empty updates follow PyTorch optimizer semantics |
@@ -69,6 +78,31 @@ rejected outside an active Vulkan optimizer/training step. The optimizer
 execution schemas above are an internal update path, not a declaration that
 generic user-facing in-place pointwise operations are supported.
 
+## Deferred operator-expansion inventory
+
+The following roadmap families are explicitly inventoried for future expansion.
+Every schema in this table remains deferred; these entries do not add runtime
+registrations or declare support. Schemas promoted to the supported manifest
+are removed from this inventory.
+
+| Roadmap family | Deferred schemas |
+| --- | --- |
+| transfer/creation | `_copy_from_and_resize`, `_local_scalar_dense`, `resize_`, `set_` |
+| scalar and `out=` pointwise | `add.Scalar`, `add.Scalar_out`, `add.out`, `mul.Scalar`, `mul.Scalar_out`, `mul.out`, `rsub.Scalar`, `rsub.Scalar_out`, `sub.Scalar`, `sub.Scalar_out`, `sub.out` |
+| reductions/indexing | `argmax.out`, `max`, `mean`, `mean.out`, `min`, `prod.out`, `prod.Dimname_out`, `sum.IntList_out`, `sum.default` |
+| sigmoid/tanh/GELU | `gelu.out`, `gelu_backward.grad_input`, `sigmoid.out`, `sigmoid_`, `tanh.out`, `tanh_` |
+| convolution/pooling backward | `avg_pool2d_backward.grad_input`, `convolution_backward_overrideable`, `max_pool2d_with_indices`, `max_pool2d_with_indices_backward`, `upsample_bilinear2d_backward.grad_input`, `upsample_nearest2d_backward.grad_input`, `_upsample_nearest_exact2d_backward.grad_input` |
+| normalization | `native_layer_norm`, `native_layer_norm_backward` |
+| cross-entropy/NLL | `nll_loss_forward.output`, `nll_loss_backward.grad_input` |
+
+The cross-entropy/NLL row inventories the deferred log-softmax and NLL pieces
+of the composed loss; it does not claim a `cross_entropy` runtime registration.
+
+The scalar and `out=` pointwise F32 forms require same-shaped Vulkan tensor
+operands, reject promotion and unsupported broadcasting, and perform no hidden
+CPU fallback. Their `out` tensors must remain Vulkan F32 tensors; exact aliases
+are permitted while partial or internally overlapping outputs are rejected.
+
 ## Serialization and multiprocessing
 
 Explicit `pytorch_vulkan.save/load` preserves view sizes, strides, offsets,
@@ -83,14 +117,29 @@ limits. It avoids hidden CPU fallback; the masked-select value-view contract
 permits intentional Vulkan-to-Vulkan value-view materialization and forbids hidden CPU payload materialization or readback. The final `.cpu()` comparison is an explicit presentation transfer, not fallback.
 
 <!-- Vulkan conformance supported schemas:
-aten::sum.dim_IntList,aten::mean.dim,aten::argmax.default,aten::linear.default,
-aten::convolution.default,aten::_adaptive_avg_pool2d.default,aten::neg.default,
-aten::abs.default,aten::relu.default,aten::add.Tensor,aten::sub.Tensor,
+ aten::sum.dim_IntList,aten::mean.dim,aten::argmax.default,aten::amax.default,aten::amax.out,
+ aten::amin.default,aten::amin.out,aten::prod.dim_int,aten::prod.int_out,
+ aten::_softmax.default,aten::_softmax.out,aten::_log_softmax.default,aten::_log_softmax.out,
+ aten::_softmax_backward_data.out,aten::_log_softmax_backward_data.out,
+ aten::linear.default,
+  aten::convolution.default,aten::convolution_backward.default,aten::_adaptive_avg_pool2d.default,
+    aten::_adaptive_avg_pool2d_backward.default,aten::mse_loss.default,
+  aten::native_batch_norm.default,aten::native_batch_norm_backward.default,
+  aten::_log_softmax.default,aten::_log_softmax_backward_data.out,
+  aten::nll_loss_forward.default,aten::nll_loss_backward.default,
+ aten::mse_loss_backward.default,aten::neg.default,
+ aten::abs.default,aten::relu.default,aten::sigmoid.default,aten::tanh.default,
+ aten::gelu.default,aten::sigmoid_backward.grad_input,aten::tanh_backward.grad_input,
+ aten::gelu_backward.grad_input,aten::add.Tensor,aten::sub.Tensor,
 aten::mul.Tensor,aten::as_strided.default,aten::view.default,
 aten::_reshape_alias.default,aten::reshape.default,aten::masked_select.default,
+aten::add.Scalar,aten::add.Scalar_out,aten::add.out,aten::sub.Scalar,
+aten::sub.Scalar_out,aten::sub.out,aten::mul.Scalar,aten::mul.Scalar_out,
+aten::mul.out,aten::rsub.Scalar,aten::rsub.Scalar_out,
 aten::div.Tensor,aten::lerp.Scalar_out,aten::lerp_.Scalar,aten::sqrt.out,
-aten::add_.Tensor,aten::mul_.Scalar,aten::addcmul_.default,aten::addcdiv_.default,
-aten::zero_.default -->
+ aten::add_.Tensor,aten::mul_.Scalar,aten::addcmul_.default,aten::addcdiv_.default,
+ aten::zero_.default,aten::_copy_from.default,aten::_to_copy.default,
+ aten::copy_.default,aten::empty.memory_format,aten::empty_strided.default -->
 
 <!-- Vulkan conformance rejected schemas:
 aten::max_pool2d_with_indices.default,aten::neg.out,aten::ne.Tensor,
@@ -98,22 +147,22 @@ aten::neg_.default,aten::neg.default,aten::add.Tensor,aten::sum.dim_IntList,
 aten::_adaptive_avg_pool2d.default,aten::convolution.default -->
 
 <!-- Vulkan conformance deferred schemas:
-aten::_adaptive_avg_pool2d_backward.default,aten::_cat.default,aten::_copy_from.default,aten::_copy_from_and_resize.default,
-aten::_local_scalar_dense.default,aten::_log_softmax.out,aten::_log_softmax_backward_data.out,
-aten::_native_multi_head_attention.default,aten::_native_multi_head_attention.out,aten::_softmax.out,
-aten::_softmax_backward_data.out,aten::_to_copy.default,aten::_transform_bias_rescale_qkv.default,
+ aten::_cat.default,aten::_copy_from_and_resize.default,
+ aten::_local_scalar_dense.default,
+ aten::_native_multi_head_attention.default,aten::_native_multi_head_attention.out,
+ aten::_transform_bias_rescale_qkv.default,
 aten::_upsample_nearest_exact2d.out,aten::_upsample_nearest_exact2d_backward.grad_input,aten::abs.out,
-aten::add.Scalar,aten::add.Scalar_out,aten::add.out,aten::addcdiv.out,aten::addcmul.out,aten::addmm.default,
-aten::addmm.out,aten::amax.out,aten::amin.out,aten::arange.start_out,aten::argmax.out,aten::atan.out,
+aten::addcdiv.out,aten::addcmul.out,aten::addmm.default,
+ aten::addmm.out,aten::arange.start_out,aten::argmax.out,aten::atan.out,
 aten::avg_pool2d.out,aten::avg_pool2d_backward.grad_input,aten::bernoulli_.float,aten::binary_cross_entropy.default,
 aten::binary_cross_entropy_backward.default,aten::binary_cross_entropy_backward.grad_input,
 aten::bitwise_and.Tensor_out,aten::bitwise_not.out,aten::bitwise_or.Tensor_out,aten::bitwise_xor.Tensor_out,
 aten::bmm.out,aten::cat.out,aten::ceil.default,aten::ceil.out,aten::clamp.out,aten::clamp_min.out,
-aten::convolution_backward_overrideable.default,aten::convolution_overrideable.default,aten::copy_.default,
-aten::div.out,aten::dot.default,aten::empty.memory_format,aten::empty_strided.default,
+ aten::convolution_backward_overrideable.default,aten::convolution_overrideable.default,
+ aten::div.out,aten::dot.default,
 aten::add_.Scalar,aten::mul_.Tensor,aten::sub_.Scalar,aten::sub_.Tensor,
 aten::eq.Scalar_out,aten::eq.Tensor_out,aten::exp.out,aten::fill_.Scalar,aten::ge.Scalar_out,
-aten::ge.Tensor_out,aten::gelu.out,aten::gelu_backward.grad_input,aten::gt.Scalar,aten::gt.Scalar_out,
+ aten::ge.Tensor_out,aten::gelu.out,aten::gt.Scalar,aten::gt.Scalar_out,
 aten::gt.Tensor_out,aten::hardsigmoid.out,aten::hardsigmoid_backward.grad_input,aten::hardswish_.default,
 aten::hardswish_backward.default,aten::hardtanh.default,aten::hardtanh_.default,aten::hardtanh_backward.default,
 aten::isfinite.out,aten::le.Scalar_out,aten::le.Tensor_out,aten::leaky_relu.out,
@@ -121,17 +170,17 @@ aten::leaky_relu_backward.grad_input,aten::log.out,aten::log_sigmoid_backward.de
 aten::log_sigmoid_backward.grad_input,aten::log_sigmoid_forward.default,aten::log_sigmoid_forward.output,
 aten::logit.default,aten::logit.out,aten::lt.Scalar,aten::lt.Scalar_out,aten::lt.Tensor_out,aten::max.default,
 aten::max_pool2d_with_indices.default,aten::maximum.out,aten::mean.default,aten::mean.out,aten::min.default,
-aten::minimum.out,aten::mm.out,aten::mse_loss.default,aten::mse_loss_backward.default,aten::mul.Scalar,
-aten::mul.Scalar_out,aten::mul.out,aten::native_batch_norm.default,aten::native_batch_norm_backward.default,
+ aten::minimum.out,aten::mm.out,
 aten::native_dropout.default,aten::native_dropout_backward.default,aten::native_layer_norm.default,
 aten::native_layer_norm_backward.default,aten::ne.Scalar_out,aten::ne.Tensor,aten::ne.Tensor_out,aten::neg.out,
-aten::nll_loss_backward.grad_input,aten::nll_loss_forward.output,aten::normal_.default,
-aten::pow.Tensor_Scalar_out,aten::prod.int_out,aten::reciprocal.out,aten::relu.out,aten::resize_.default,
-aten::round.out,aten::rsub.Scalar,aten::rsub.Scalar_out,aten::set_.source_Storage,
-aten::set_.source_Storage_storage_offset,aten::sgn.out,aten::sigmoid.default,aten::sigmoid.out,
-aten::sigmoid_.default,aten::sigmoid_backward.grad_input,aten::silu.out,aten::silu_backward.grad_input,
-aten::sub.Scalar,aten::sub.Scalar_out,aten::sub.out,aten::sum.IntList_out,aten::sum.default,
-aten::tanh.default,aten::tanh.out,aten::tanh_.default,aten::tanh_backward.grad_input,
+  aten::normal_.default,
+ aten::pow.Tensor_Scalar_out,aten::reciprocal.out,aten::relu.out,aten::resize_.default,
+aten::round.out,aten::set_.source_Storage,
+  aten::set_.source_Storage_storage_offset,aten::sgn.out,aten::sigmoid.out,
+  aten::nll_loss_forward.output,aten::nll_loss_backward.grad_input,
+ aten::sigmoid_.default,aten::silu.out,aten::silu_backward.grad_input,
+aten::sum.IntList_out,aten::sum.default,
+ aten::tanh.out,aten::tanh_.default,
 aten::threshold_backward.grad_input,aten::uniform_.default,aten::upsample_bilinear2d.out,
 aten::upsample_bilinear2d_backward.grad_input,aten::upsample_nearest2d.out,
 aten::upsample_nearest2d_backward.grad_input -->
