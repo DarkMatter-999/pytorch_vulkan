@@ -1,6 +1,27 @@
 #pragma once
 
+#include <vulkan/vulkan.h>
+
 #include <c10/core/Allocator.h>
+
+class VulkanBuffer;
+class VulkanPlatform;
+
+namespace at {
+class Tensor;
+}
+
+namespace pytorch_vulkan {
+
+// These accessors borrow objects owned by the DataPtr.  The DataPtr must remain
+// alive for the duration of every use of either returned object.
+void validate_allocation(const at::DataPtr &data, VkDeviceSize required_bytes,
+                         const char *label);
+bool is_vulkan_allocation(const at::DataPtr &data);
+VulkanBuffer &allocation_buffer(const at::DataPtr &data);
+const VulkanPlatform &allocation_platform(const at::DataPtr &data);
+
+} // namespace pytorch_vulkan
 
 class VulkanAllocator final : public at::Allocator {
   public:

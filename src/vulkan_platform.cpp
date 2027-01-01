@@ -1,16 +1,56 @@
 #include "vulkan_platform.h"
 
+#include "vulkan_compute.h"
+
 #include <iostream>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#if defined(__unix__) || defined(__APPLE__)
+#include <pthread.h>
+#endif
+#include <array>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
 
 constexpr const char *kValidationLayer = "VK_LAYER_KHRONOS_validation";
 
+// If device-idle cannot be established, the Vulkan handles must remain owned
+// by a live object.  These records intentionally retain their handles for the
+// remainder of the process rather than destroying resources whose completion
+// state is unknown.
+struct QuarantinedVulkanResources {
+    std::unique_ptr<VulkanCompute> compute;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    VkCommandPool command_pool = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT debug_messenger = VK_NULL_HANDLE;
+
+    // Completion is unknown, so retain the compute object's Vulkan handles
+    // and parent device instead of invoking destruction during teardown. The
+    // pending command/fence/pool handle values remain live under this device;
+    // their vector metadata does not own or release Vulkan handles.
+    // The slot intentionally never destroys compute: completion is unknown.
+    ~QuarantinedVulkanResources() { compute.release(); }
+};
+
+// Quarantine bookkeeping must not allocate while cleanup is noexcept.  A
+// bounded process-lifetime table is sufficient for platform instances; if it
+// is exhausted, cleanup deliberately leaks the handles rather than risking a
+// destruction of work whose completion is unknown.
+constexpr std::size_t kQuarantineCapacity = 16;
+std::mutex quarantine_mutex;
+std::array<QuarantinedVulkanResources, kQuarantineCapacity> quarantined_resources;
+std::size_t quarantined_resource_count = 0;
+
 void check_result(VkResult result, const char *operation) {
     if (result != VK_SUCCESS) {
-        throw std::runtime_error(operation);
+        throw std::runtime_error(std::string(operation) + " failed with VkResult " +
+                                 std::to_string(static_cast<int>(result)));
     }
 }
 
@@ -56,9 +96,45 @@ bool has_debug_utils_extension() {
 
 } // namespace
 
+namespace pytorch_vulkan {
+namespace {
+
+std::atomic<bool> forked_child{false};
+
+void mark_forked_child() noexcept { forked_child.store(true, std::memory_order_relaxed); }
+
+} // namespace
+
+bool inherited_fork_state() noexcept {
+    return forked_child.load(std::memory_order_relaxed);
+}
+
+void register_fork_state_handler() {
+#if defined(__unix__) || defined(__APPLE__)
+    static std::once_flag registration;
+    std::call_once(registration, [] {
+        if (pthread_atfork(nullptr, nullptr, &mark_forked_child) != 0) {
+            throw std::runtime_error("Could not register Vulkan fork-state handler");
+        }
+    });
+#endif
+}
+
+void ensure_process_local_vulkan() {
+    if (inherited_fork_state()) {
+        throw std::runtime_error(
+            "Vulkan cannot be used after fork because the child inherited parent Vulkan "
+            "state; use multiprocessing spawn or materialize tensors on CPU");
+    }
+}
+
+} // namespace pytorch_vulkan
+
 VulkanPlatform::VulkanPlatform(bool enable_validation)
     : validation_enabled_(enable_validation) {
     try {
+        pytorch_vulkan::register_fork_state_handler();
+        pytorch_vulkan::ensure_process_local_vulkan();
         uint32_t loader_version = VK_API_VERSION_1_0;
         const auto enumerate_instance_version =
             reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
@@ -178,6 +254,7 @@ VulkanPlatform::VulkanPlatform(bool enable_validation)
                         throw std::runtime_error(
                             "Could not create Vulkan command pool");
                     }
+                    compute_ = std::make_unique<VulkanCompute>(*this);
                     return;
                 }
             }
@@ -190,12 +267,67 @@ VulkanPlatform::VulkanPlatform(bool enable_validation)
     }
 }
 
-VulkanPlatform::~VulkanPlatform() { cleanup(); }
+VulkanPlatform::~VulkanPlatform() noexcept { cleanup(); }
 
-void VulkanPlatform::cleanup() {
-    if (device_ != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(device_);
+void VulkanPlatform::cleanup() noexcept {
+    if (pytorch_vulkan::inherited_fork_state()) {
+        // Do not invoke Vulkan teardown on handles inherited across fork.
+        compute_.release();
+        return;
     }
+    std::scoped_lock lock(queue_mutex_);
+    if (device_ != VK_NULL_HANDLE) {
+        if (vkDeviceWaitIdle(device_) != VK_SUCCESS) {
+            std::scoped_lock quarantine_lock(quarantine_mutex);
+            if (quarantined_resource_count < kQuarantineCapacity) {
+                QuarantinedVulkanResources &resources =
+                    quarantined_resources[quarantined_resource_count++];
+                resources.compute = std::move(compute_);
+                resources.instance = instance_;
+                resources.device = device_;
+                resources.command_pool = command_pool_;
+                resources.debug_messenger = debug_messenger_;
+                pending_compute_resources_.clear();
+                pending_transfer_resources_.clear();
+            } else {
+                // No allocation-free owner remains.  Leak every handle and
+                // the compute object rather than destroying unknown work.
+                compute_.release();
+                pending_compute_resources_.clear();
+                pending_transfer_resources_.clear();
+            }
+            instance_ = VK_NULL_HANDLE;
+            device_ = VK_NULL_HANDLE;
+            command_pool_ = VK_NULL_HANDLE;
+            debug_messenger_ = VK_NULL_HANDLE;
+            compute_queue_ = VK_NULL_HANDLE;
+            physical_device_ = VK_NULL_HANDLE;
+            return;
+        }
+    }
+    // Compute owns device objects; wait for all queue work before destroying them.
+    compute_.reset();
+    for (const PendingComputeResources &resources : pending_compute_resources_) {
+        if (resources.fence != VK_NULL_HANDLE) {
+            vkDestroyFence(device_, resources.fence, nullptr);
+        }
+        if (resources.command_buffer != VK_NULL_HANDLE) {
+            vkFreeCommandBuffers(device_, command_pool_, 1, &resources.command_buffer);
+        }
+        if (resources.descriptor_pool != VK_NULL_HANDLE) {
+            vkDestroyDescriptorPool(device_, resources.descriptor_pool, nullptr);
+        }
+    }
+    pending_compute_resources_.clear();
+    for (const PendingTransferResources &resources : pending_transfer_resources_) {
+        if (resources.fence != VK_NULL_HANDLE) {
+            vkDestroyFence(device_, resources.fence, nullptr);
+        }
+        if (resources.command_buffer != VK_NULL_HANDLE) {
+            vkFreeCommandBuffers(device_, command_pool_, 1, &resources.command_buffer);
+        }
+    }
+    pending_transfer_resources_.clear();
     if (command_pool_ != VK_NULL_HANDLE) {
         vkDestroyCommandPool(device_, command_pool_, nullptr);
         command_pool_ = VK_NULL_HANDLE;
@@ -221,6 +353,7 @@ void VulkanPlatform::cleanup() {
 
 bool VulkanPlatform::is_available() noexcept {
     try {
+        pytorch_vulkan::register_fork_state_handler();
         const VulkanPlatform platform;
         return platform.device() != VK_NULL_HANDLE;
     } catch (...) {
@@ -240,13 +373,43 @@ VkQueue VulkanPlatform::compute_queue() const { return compute_queue_; }
 
 VkCommandPool VulkanPlatform::command_pool() const { return command_pool_; }
 
+VulkanCompute &VulkanPlatform::compute() const { return *compute_; }
+
+std::mutex &VulkanPlatform::queue_mutex() const { return queue_mutex_; }
+
+void VulkanPlatform::defer_compute_resources(VkDescriptorPool descriptor_pool,
+                                              VkCommandBuffer command_buffer,
+                                              VkFence fence) const noexcept {
+    if (pending_compute_resources_.size() < pending_compute_resources_.capacity()) {
+        pending_compute_resources_.push_back({descriptor_pool, command_buffer, fence});
+        return;
+    }
+    // This is a defensive fail-safe for allocator/container anomalies.  The
+    // submitted resources are intentionally leaked, never destroyed while
+    // completion is unknown.
+}
+
+void VulkanPlatform::reserve_compute_resources() const {
+    pending_compute_resources_.reserve(pending_compute_resources_.size() + 1);
+}
+
+std::size_t VulkanPlatform::pending_transfer_count() const {
+    return pending_transfer_resources_.size();
+}
+
+std::size_t VulkanPlatform::compute_dispatch_count() const {
+    return compute_ == nullptr ? 0 : compute_->dispatch_count();
+}
+
 bool VulkanPlatform::validation_enabled() const { return validation_enabled_; }
 
-void VulkanPlatform::copy_buffer(VkBuffer source, VkBuffer destination,
-                                 VkDeviceSize size) const {
+void VulkanPlatform::copy_buffer_sync(VkBuffer source, VkBuffer destination,
+                                       VkDeviceSize size) const {
     if (source == VK_NULL_HANDLE || destination == VK_NULL_HANDLE || size == 0) {
         throw std::invalid_argument("Invalid Vulkan buffer copy arguments");
     }
+
+    std::scoped_lock lock(queue_mutex_);
 
     VkCommandBufferAllocateInfo allocation_info{};
     allocation_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -257,6 +420,28 @@ void VulkanPlatform::copy_buffer(VkBuffer source, VkBuffer destination,
     check_result(vkAllocateCommandBuffers(device_, &allocation_info, &command_buffer),
                  "Could not allocate Vulkan command buffer");
 
+    VkFence fence = VK_NULL_HANDLE;
+    bool submission_may_be_pending = false;
+    const auto release_resources = [&]() {
+        if (fence != VK_NULL_HANDLE) {
+            vkDestroyFence(device_, fence, nullptr);
+            fence = VK_NULL_HANDLE;
+        }
+        if (command_buffer != VK_NULL_HANDLE) {
+            vkFreeCommandBuffers(device_, command_pool_, 1, &command_buffer);
+            command_buffer = VK_NULL_HANDLE;
+        }
+    };
+    const auto defer_resources = [&]() {
+        if (pending_transfer_resources_.size() < pending_transfer_resources_.capacity()) {
+            pending_transfer_resources_.push_back({command_buffer, fence});
+        }
+        // If bookkeeping capacity is unexpectedly unavailable, intentionally
+        // leak submitted resources rather than destroy them with unknown
+        // completion.
+        command_buffer = VK_NULL_HANDLE;
+        fence = VK_NULL_HANDLE;
+    };
     try {
         VkCommandBufferBeginInfo begin_info{};
         begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -274,14 +459,75 @@ void VulkanPlatform::copy_buffer(VkBuffer source, VkBuffer destination,
         submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         submit_info.commandBufferCount = 1;
         submit_info.pCommandBuffers = &command_buffer;
-        check_result(vkQueueSubmit(compute_queue_, 1, &submit_info, VK_NULL_HANDLE),
+        VkFenceCreateInfo fence_info{};
+        fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        check_result(vkCreateFence(device_, &fence_info, nullptr, &fence),
+                     "Could not create Vulkan transfer fence");
+        // Ensure deferred ownership cannot allocate after submission starts.
+        pending_transfer_resources_.reserve(pending_transfer_resources_.size() + 1);
+        submission_may_be_pending = true;
+        check_result(vkQueueSubmit(compute_queue_, 1, &submit_info, fence),
                      "Could not submit Vulkan command buffer");
-        check_result(vkQueueWaitIdle(compute_queue_),
-                     "Could not synchronize Vulkan compute queue");
+        const VkResult wait_result =
+            vkWaitForFences(device_, 1, &fence, VK_TRUE, UINT64_MAX);
+        if (wait_result != VK_SUCCESS) {
+            const VkResult recovery_result = vkQueueWaitIdle(compute_queue_);
+            if (recovery_result == VK_SUCCESS) {
+                release_resources();
+            } else {
+                defer_resources();
+                std::ostringstream message;
+                message << "Could not wait for Vulkan transfer fence failed with VkResult "
+                        << static_cast<int>(wait_result)
+                        << "; could not confirm Vulkan transfer completion failed with "
+                           "VkResult "
+                        << static_cast<int>(recovery_result);
+                throw std::runtime_error(message.str());
+            }
+            check_result(wait_result, "Could not wait for Vulkan transfer fence");
+        }
     } catch (...) {
-        vkFreeCommandBuffers(device_, command_pool_, 1, &command_buffer);
+        if (command_buffer == VK_NULL_HANDLE && fence == VK_NULL_HANDLE) {
+            throw;
+        }
+        if (submission_may_be_pending) {
+            const VkResult recovery_result = vkQueueWaitIdle(compute_queue_);
+            if (recovery_result == VK_SUCCESS) {
+                release_resources();
+            } else {
+                defer_resources();
+                std::ostringstream message;
+                try {
+                    throw;
+                } catch (const std::exception &error) {
+                    message << error.what();
+                } catch (...) {
+                    message << "Vulkan transfer failed with a non-standard exception";
+                }
+                message << "; could not confirm Vulkan transfer completion failed with "
+                           "VkResult "
+                        << static_cast<int>(recovery_result);
+                throw std::runtime_error(message.str());
+            }
+        } else {
+            release_resources();
+        }
         throw;
     }
 
-    vkFreeCommandBuffers(device_, command_pool_, 1, &command_buffer);
+    release_resources();
+}
+
+void VulkanPlatform::wait_for_transfer() const {
+    std::scoped_lock lock(queue_mutex_);
+    const VkResult result = vkQueueWaitIdle(compute_queue_);
+    if (result != VK_SUCCESS) {
+        throw std::runtime_error("Could not wait for Vulkan transfer queue with VkResult " +
+                                 std::to_string(static_cast<int>(result)));
+    }
+}
+
+void VulkanPlatform::copy_buffer(VkBuffer source, VkBuffer destination,
+                                  VkDeviceSize size) const {
+    copy_buffer_sync(source, destination, size);
 }

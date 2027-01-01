@@ -5,9 +5,9 @@
 #include <ATen/detail/PrivateUse1HooksInterface.h>
 #include <c10/util/Exception.h>
 
+#include <cstdlib>
 #include <memory>
 #include <mutex>
-#include <cstdlib>
 
 namespace pytorch_vulkan {
 namespace {
@@ -15,8 +15,6 @@ namespace {
 std::shared_ptr<VulkanPlatform> platform_instance;
 std::exception_ptr platform_initialization_error;
 std::once_flag platform_initialization;
-
-void shutdown_platform() { platform_instance.reset(); }
 
 const c10::Device kDevice(c10::DeviceType::PrivateUse1, 0);
 thread_local c10::Device current = kDevice;
@@ -51,10 +49,14 @@ const bool hooks_registered = [] {
 } // namespace
 
 std::shared_ptr<VulkanPlatform> platform() {
+    ensure_process_local_vulkan();
     std::call_once(platform_initialization, [] {
         try {
+            register_fork_state_handler();
             platform_instance = std::make_shared<VulkanPlatform>();
-            std::atexit(shutdown_platform);
+            // Destroy the cached platform before static teardown can outlive
+            // Vulkan's loader and validation-layer dispatch.
+            std::atexit(&shutdown_platform);
         } catch (...) {
             platform_initialization_error = std::current_exception();
         }
@@ -118,14 +120,18 @@ c10::DeviceIndex VulkanDeviceGuard::deviceCount() const noexcept {
 
 bool VulkanDeviceGuard::queryStream(const c10::Stream &stream) const {
     check_device(stream.device());
-    const VkResult result = vkQueueWaitIdle(platform()->compute_queue());
+    const auto owner = platform();
+    std::scoped_lock lock(owner->queue_mutex());
+    const VkResult result = vkQueueWaitIdle(owner->compute_queue());
     TORCH_CHECK(result == VK_SUCCESS, "Could not query Vulkan compute queue");
     return true;
 }
 
 void VulkanDeviceGuard::synchronizeStream(const c10::Stream &stream) const {
     check_device(stream.device());
-    const VkResult result = vkQueueWaitIdle(platform()->compute_queue());
+    const auto owner = platform();
+    std::scoped_lock lock(owner->queue_mutex());
+    const VkResult result = vkQueueWaitIdle(owner->compute_queue());
     TORCH_CHECK(result == VK_SUCCESS, "Could not synchronize Vulkan compute queue");
 }
 
@@ -137,6 +143,8 @@ void set_device(c10::DeviceIndex index) {
     VulkanDeviceGuard guard;
     guard.setDevice(c10::Device(c10::DeviceType::PrivateUse1, index));
 }
+
+void shutdown_platform() { platform_instance.reset(); }
 
 } // namespace pytorch_vulkan
 
