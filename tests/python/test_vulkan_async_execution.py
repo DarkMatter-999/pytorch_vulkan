@@ -17,7 +17,10 @@ def _run_child(script, env):
     sha = env.get("PYTORCH_VULKAN_TEST_EXTENSION_SHA256")
     if bool(build_value) != bool(sha):
         raise AssertionError("Set both PYTORCH_VULKAN_TEST_BUILD and PYTORCH_VULKAN_TEST_EXTENSION_SHA256")
-    build = Path(build_value or ROOT / "build").resolve()
+    if not build_value:
+        from loaded_build import loaded_build_dir
+        build_value = loaded_build_dir()
+    build = Path(build_value).resolve()
     candidates = [build / "pytorch_vulkan" / ("_C" + suffix)
                   for suffix in importlib.machinery.EXTENSION_SUFFIXES]
     candidates = [path.resolve() for path in candidates if path.is_file()]

@@ -80,8 +80,10 @@ def test_bool_alias_overlap_and_strided_contracts(vulkan_backend):
         device[:1].expand(4).copy_(device[:4])
     with pytest.raises(RuntimeError, match="non_blocking"):
         device.copy_(cpu, non_blocking=True)
-    with pytest.raises(RuntimeError, match="matching dtypes"):
-        device.copy_(cpu.float())
+    converted = torch.empty_like(cpu).to(vulkan_backend)
+    converted.copy_(cpu.float())
+    api.synchronize()
+    assert torch.equal(converted.cpu(), cpu)
     api.synchronize()
     assert torch.equal(device.cpu(), cpu)
     expected = cpu.clone()

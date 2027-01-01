@@ -7,6 +7,8 @@ import subprocess
 import sys
 import importlib
 import os
+import pickle
+import shutil
 import types
 
 import pytest
@@ -511,13 +513,8 @@ def original_objects():
             "manifest_template": json.loads(git("show", "90461da:docs/vulkan_capabilities.json"))}
 
 
-@pytest.fixture
-def origin_fixture(tmp_path, monkeypatch, original_objects):
-    """Original versioned objects, divergent live tree; ONLY git is adapted."""
-    root = tmp_path / "checkout"
-    root.mkdir()
-    for relative in original_objects["blobs"]:
-        write(root, relative, b"synthetic divergent live content\n")
+def _adapt_git(monkeypatch):
+    """ONLY git is adapted: it answers from this repository's object store."""
     git_dir_result = REAL_RUN(["git", "rev-parse", "--absolute-git-dir"], cwd=ROOT,
                               capture_output=True, check=True)
     git_dir = git_dir_result.stdout.decode().strip()
@@ -527,7 +524,20 @@ def origin_fixture(tmp_path, monkeypatch, original_objects):
         return REAL_RUN(["git", f"--git-dir={git_dir}", *command[1:]], **kwargs)
 
     monkeypatch.setattr(integrity.subprocess, "run", run)
+
+
+def _origin(root, monkeypatch, original_objects):
+    """Original versioned objects, divergent live tree."""
+    root.mkdir()
+    for relative in original_objects["blobs"]:
+        write(root, relative, b"synthetic divergent live content\n")
+    _adapt_git(monkeypatch)
     return {**original_objects, "root": root}
+
+
+@pytest.fixture
+def origin_fixture(tmp_path, monkeypatch, original_objects):
+    return _origin(tmp_path / "checkout", monkeypatch, original_objects)
 
 
 def authenticate(fixture, raw=None, **kwargs):
@@ -705,15 +715,41 @@ def seal_epoch(root, candidate, epoch):
     seal_model(root, candidate)
 
 
+@pytest.fixture(scope="session")
+def built_candidate(tmp_path_factory, original_objects):
+    """Build the candidate once per process, then keep a pristine copy of it.
+
+    Building costs seconds of JSON encoding. The documents embed absolute paths,
+    so every test reuses the same checkout path and gets its files restored.
+    """
+    base = tmp_path_factory.mktemp("candidate")
+    live = base / "live"
+    live.mkdir()
+    with pytest.MonkeyPatch.context() as patch:
+        _, candidate = _build_candidate(_origin(live / "checkout", patch, original_objects))
+    pristine = base / "pristine"
+    shutil.copytree(live, pristine, symlinks=True)
+    return live, pristine, pickle.dumps(candidate)
+
+
 @pytest.fixture
-def candidate_fixture(tmp_path, origin_fixture):
+def candidate_fixture(built_candidate, monkeypatch, original_objects):
+    """A private view of the built candidate: clean files and a fresh object."""
+    live, pristine, payload = built_candidate
+    shutil.rmtree(live)
+    shutil.copytree(pristine, live, symlinks=True)
+    root = live / "checkout"
+    _adapt_git(monkeypatch)
+    return root, pickle.loads(payload)
+
+
+def _build_candidate(f):
     """Full production-shaped payloads, SYNTHETIC artifacts/runtime, no execution.
 
     Known model source-path data comes from authenticated versioned model records,
     not imports of capture/semantic machinery. All digest expectations use local
     stdlib encoding, independent of production builders.
     """
-    f = origin_fixture
     root = f["root"]
     predecessor = authenticate(f, attempts=restored_attempts(f))
     template = copy.deepcopy(f["epoch_template"])

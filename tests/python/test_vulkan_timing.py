@@ -10,6 +10,7 @@ import pytest
 import torch
 
 import pytorch_vulkan
+from loaded_build import loaded_build_dir
 
 
 def _training_benchmark_module():
@@ -44,9 +45,8 @@ def test_model_artifact_identifies_execution_mode_and_rejects_missing_or_invalid
     )
     environment = os.environ.copy()
     environment["PYTORCH_VULKAN_ASYNC_EXECUTION"] = "1"
-    module_root = Path(pytorch_vulkan.__file__).resolve().parent.parent
     environment["PYTHONPATH"] = os.pathsep.join(
-        [str(Path(__file__).resolve().parents[2]), str(module_root), environment.get("PYTHONPATH", "")]
+        [str(Path(__file__).resolve().parents[2]), loaded_build_dir(), environment.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     result = subprocess.run(
         [sys.executable, "-c", script],
@@ -325,15 +325,15 @@ def test_device_loss_quarantines_timing_context_and_rejects_new_work(timestamp_q
         else:
             raise AssertionError("device-loss context accepted new work")
         assert pytorch_vulkan._C.gpu_timing_snapshot() == []
-        print("timing-device-loss-ok")
+        pytorch_vulkan._C.cancel_training_step()
+        print("timing-device-loss-ok", flush=True)
         """
     )
     environment = os.environ.copy()
     # Keep the synthetic loss child isolated from validation-layer driver aborts.
     environment.pop("VK_INSTANCE_LAYERS", None)
-    module_root = Path(pytorch_vulkan.__file__).resolve().parent.parent
     environment["PYTHONPATH"] = os.pathsep.join(
-        [os.path.abspath("build"), str(module_root), environment.get("PYTHONPATH", "")]
+        [loaded_build_dir(), environment.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     result = subprocess.run(
         [sys.executable, "-c", script],
@@ -342,8 +342,11 @@ def test_device_loss_quarantines_timing_context_and_rejects_new_work(timestamp_q
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "timing-device-loss-ok" in result.stdout
+    # Device loss is a failed run: a lost device cannot be torn down, so shutdown
+    # contains it with exit 70. That skips Python's flush, hence flush=True above.
+    assert result.returncode == 70, result.stdout + result.stderr
+    assert "timing-device-loss-ok" in result.stdout, result.stderr
+    assert "Vulkan terminal fault: Python completion barrier failed" in result.stderr
 
 
 def test_runtime_foundation_benchmark_schema_is_machine_readable():

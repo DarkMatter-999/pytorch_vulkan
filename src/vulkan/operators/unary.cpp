@@ -1,4 +1,8 @@
+#include "integer.h"
+#include "transformer.h"
+#include <ATen/native/Resize.h>
 #include "unary.h"
+#include "half.h"
 
 #include "autograd.h"
 #include "binary.h"
@@ -13,6 +17,7 @@
 #include "vulkan_platform.h"
 
 #include <ATen/ops/abs.h>
+#include <ATen/ops/clamp_min.h>
 #include <ATen/ops/neg.h>
 #include <ATen/ops/relu.h>
 #include <c10/core/DeviceType.h>
@@ -115,10 +120,14 @@ at::Tensor dispatch_unary(const at::Tensor &input,
 namespace pytorch_vulkan {
 
 at::Tensor neg_tensor(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::unary(integer::Op::Neg, input);
     return dispatch_unary(input, PointwiseOperation::Neg, "neg");
 }
 
 at::Tensor abs_tensor(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::unary(integer::Op::Abs, input);
     return dispatch_unary(input, PointwiseOperation::Abs, "abs");
 }
 
@@ -134,9 +143,17 @@ at::Tensor tanh_tensor(const at::Tensor &input) {
     return dispatch_unary(input, PointwiseOperation::Tanh, "tanh");
 }
 
+namespace {
+void check_gelu(c10::string_view approximate) {
+    TORCH_CHECK(approximate == "tanh" || approximate == "none",
+                "approximate argument must be either none or tanh");
+}
+} // namespace
+
 at::Tensor gelu_tensor(const at::Tensor &input, c10::string_view approximate) {
-    TORCH_CHECK(approximate == "tanh",
-                "Vulkan gelu supports only approximate=\"tanh\"");
+    check_gelu(approximate);
+    if (approximate == "none")
+        return gelu_exact(input);
     return dispatch_unary(input, PointwiseOperation::GeluTanh, "gelu");
 }
 
@@ -185,8 +202,9 @@ at::Tensor gelu_backward_tensor(const at::Tensor &input, const at::Tensor &grad,
                                 c10::string_view approximate) {
     TORCH_CHECK(!c10::GradMode::is_enabled(),
                 "Vulkan gelu does not support higher-order gradients");
-    TORCH_CHECK(approximate == "tanh",
-                "Vulkan gelu supports only approximate=\"tanh\"");
+    check_gelu(approximate);
+    if (approximate == "none")
+        return gelu_exact_backward(grad, input);
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         return at::mul(
             dispatch_unary(input, PointwiseOperation::GeluTanhBackward, "gelu backward"), grad);
@@ -213,8 +231,9 @@ at::Tensor &tanh_backward_out(const at::Tensor &grad_output, const at::Tensor &o
 
 at::Tensor &gelu_backward_out(const at::Tensor &grad_output, const at::Tensor &input,
                               c10::string_view approximate, at::Tensor &grad_input) {
-    TORCH_CHECK(approximate == "tanh",
-                "Vulkan gelu supports only approximate=\"tanh\"");
+    check_gelu(approximate);
+    if (approximate == "none")
+        return grad_input.copy_(gelu_exact_backward(grad_output, input));
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor& {
         return grad_input.copy_(at::mul(
             dispatch_unary(input, PointwiseOperation::GeluTanhBackward, "gelu backward"), grad_output));
@@ -222,11 +241,15 @@ at::Tensor &gelu_backward_out(const at::Tensor &grad_output, const at::Tensor &i
 }
 
 at::Tensor &neg_out(const at::Tensor &input, at::Tensor &out) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::write_out(integer::unary(integer::Op::Neg, input), out);
     return pytorch_vulkan::dispatch_unary_out(input, out, PointwiseOperation::Neg,
                                               "neg");
 }
 
 at::Tensor &abs_out(const at::Tensor &input, at::Tensor &out) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::write_out(integer::unary(integer::Op::Abs, input), out);
     return pytorch_vulkan::dispatch_unary_out(input, out, PointwiseOperation::Abs,
                                               "abs");
 }
@@ -258,8 +281,12 @@ at::Tensor &tanh_out(const at::Tensor &input, at::Tensor &out) {
 
 at::Tensor &gelu_out(const at::Tensor &input, c10::string_view approximate,
                      at::Tensor &out) {
-    TORCH_CHECK(approximate == "tanh",
-                "Vulkan gelu supports only approximate=\"tanh\"");
+    check_gelu(approximate);
+    if (approximate == "none") {
+        const at::Tensor result = gelu_exact(input);
+        at::native::resize_output(out, result.sizes());
+        return out.copy_(result);
+    }
     return pytorch_vulkan::dispatch_unary_out(input, out, PointwiseOperation::GeluTanh,
                                               "gelu");
 }
@@ -274,9 +301,8 @@ at::Tensor &reject_abs_inplace(at::Tensor &self) {
     return self;
 }
 
-at::Tensor &reject_relu_inplace(at::Tensor &self) {
-    TORCH_CHECK(false, "Vulkan relu in-place variants are unsupported");
-    return self;
+at::Tensor &relu_inplace(at::Tensor &self) {
+    return at::clamp_min_(self, 0);
 }
 
 at::Tensor &reject_ceil_inplace(at::Tensor &self) {
@@ -303,27 +329,27 @@ at::Tensor &reject_gelu_inplace(at::Tensor &self, c10::string_view approximate) 
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("neg", &pytorch_vulkan::neg_tensor);
-    m.impl("abs", &pytorch_vulkan::abs_tensor);
-    m.impl("relu", &pytorch_vulkan::relu_tensor);
-    m.impl("sigmoid", &pytorch_vulkan::sigmoid_tensor);
-    m.impl("tanh", &pytorch_vulkan::tanh_tensor);
-    m.impl("gelu", &pytorch_vulkan::gelu_tensor);
-    m.impl("sigmoid_backward.grad_input", &pytorch_vulkan::sigmoid_backward_out);
-    m.impl("tanh_backward.grad_input", &pytorch_vulkan::tanh_backward_out);
-    m.impl("gelu_backward.grad_input", &pytorch_vulkan::gelu_backward_out);
-    m.impl("ceil", &pytorch_vulkan::ceil_tensor);
-    m.impl("neg.out", &pytorch_vulkan::neg_out);
-    m.impl("abs.out", &pytorch_vulkan::abs_out);
-    m.impl("relu.out", &pytorch_vulkan::relu_out);
-    m.impl("sqrt.out", &pytorch_vulkan::sqrt_out);
-    m.impl("ceil.out", &pytorch_vulkan::ceil_out);
-    m.impl("sigmoid.out", &pytorch_vulkan::sigmoid_out);
-    m.impl("tanh.out", &pytorch_vulkan::tanh_out);
-    m.impl("gelu.out", &pytorch_vulkan::gelu_out);
+    m.impl("neg", pytorch_vulkan::half::promoting<&pytorch_vulkan::neg_tensor>);
+    m.impl("abs", pytorch_vulkan::half::promoting<&pytorch_vulkan::abs_tensor>);
+    m.impl("relu", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_tensor>);
+    m.impl("sigmoid", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_tensor>);
+    m.impl("tanh", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_tensor>);
+    m.impl("gelu", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_tensor>);
+    m.impl("sigmoid_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_backward_out>);
+    m.impl("tanh_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_backward_out>);
+    m.impl("gelu_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_backward_out>);
+    m.impl("ceil", pytorch_vulkan::half::promoting<&pytorch_vulkan::ceil_tensor>);
+    m.impl("neg.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::neg_out>);
+    m.impl("abs.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::abs_out>);
+    m.impl("relu.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_out>);
+    m.impl("sqrt.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::sqrt_out>);
+    m.impl("ceil.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::ceil_out>);
+    m.impl("sigmoid.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::sigmoid_out>);
+    m.impl("tanh.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::tanh_out>);
+    m.impl("gelu.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::gelu_out>);
     m.impl("neg_", &pytorch_vulkan::reject_neg_inplace);
     m.impl("abs_", &pytorch_vulkan::reject_abs_inplace);
-    m.impl("relu_", &pytorch_vulkan::reject_relu_inplace);
+    m.impl("relu_", pytorch_vulkan::half::promoting<&pytorch_vulkan::relu_inplace>);
     m.impl("ceil_", &pytorch_vulkan::reject_ceil_inplace);
     m.impl("sigmoid_", &pytorch_vulkan::reject_sigmoid_inplace);
     m.impl("tanh_", &pytorch_vulkan::reject_tanh_inplace);
@@ -331,10 +357,10 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
 }
 
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
-    m.impl("neg", &pytorch_vulkan::autograd_neg);
-    m.impl("abs", &pytorch_vulkan::autograd_abs);
-    m.impl("relu", &pytorch_vulkan::autograd_relu);
-    m.impl("sigmoid", &pytorch_vulkan::autograd_sigmoid);
-    m.impl("tanh", &pytorch_vulkan::autograd_tanh);
-    m.impl("gelu", &pytorch_vulkan::autograd_gelu);
+    m.impl("neg", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_neg>);
+    m.impl("abs", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_abs>);
+    m.impl("relu", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_relu>);
+    m.impl("sigmoid", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_sigmoid>);
+    m.impl("tanh", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_tanh>);
+    m.impl("gelu", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_gelu>);
 }

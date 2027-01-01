@@ -190,11 +190,12 @@ def test_fixed_cnn_forward_and_first_order_gradients(vulkan_backend):
     _assert_vulkan(vk_bias.grad)
 
 
-def test_model_workload_float16_is_explicitly_unsupported(vulkan_backend):
-    with pytest.raises((RuntimeError, TypeError), match="float16|Float16|dtype|Vulkan"):
-        x = torch.ones(2, 4, dtype=torch.float16, device=vulkan_backend)
-        weight = torch.ones(3, 4, dtype=torch.float16, device=vulkan_backend)
-        torch.nn.functional.linear(x, weight)
+def test_model_workload_float16_linear_matches_cpu(vulkan_backend):
+    x = torch.ones(2, 4, dtype=torch.float16)
+    weight = torch.full((3, 4), 0.5, dtype=torch.float16)
+    actual = torch.nn.functional.linear(x.to(vulkan_backend), weight.to(vulkan_backend))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(actual.cpu(), torch.nn.functional.linear(x, weight))
 
 
 def test_model_workload_unsupported_variants_are_rejected(vulkan_backend):
@@ -205,8 +206,9 @@ def test_model_workload_unsupported_variants_are_rejected(vulkan_backend):
     with pytest.raises(RuntimeError, match="convolution|stride|fixed"):
         torch.nn.functional.conv2d(input, weight, bias, groups=2, padding=1)
 
-    with pytest.raises(RuntimeError, match="pooling|output|size|fixed"):
-        torch.nn.functional.adaptive_avg_pool2d(
-            torch.relu(torch.nn.functional.conv2d(input, weight, bias, padding=1)),
-            (2, 2),
-        )
+    features = torch.relu(torch.nn.functional.conv2d(input, weight, bias, padding=1))
+    pooled = torch.nn.functional.adaptive_avg_pool2d(features, (2, 2))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(
+        pooled.cpu(),
+        torch.nn.functional.adaptive_avg_pool2d(features.cpu(), (2, 2)))

@@ -9,8 +9,8 @@ layout(set = 0, binding = 4, std430) buffer I4 { float e[]; };
 layout(set = 0, binding = 5, std430) buffer O0 { float f[]; };
 layout(set = 0, binding = 6, std430) buffer O1 { float g[]; };
 layout(set = 0, binding = 7, std430) buffer O2 { float h[]; };
-layout(set = 0, binding = 8, std430) buffer I5 { float i[]; };
-layout(set = 0, binding = 9, std430) buffer I6 { float j[]; };
+// Mode 9 reads binding 0 as int64 (the batches-tracked counter).
+layout(set = 0, binding = 0, std430) buffer Counter { int64_t counter[]; };
 layout(push_constant, std430) uniform Params {
   uint mode; uint batch; uint channels; uint spatial; uint classes;
   uint ignore_index; uint padding0; uint padding1; float momentum; float eps;
@@ -32,39 +32,63 @@ float variance(uint ch, float m) {
   return v / float(p.batch * p.spatial);
 }
 
-void batch_norm_forward(uint index) {
-  if (index < p.channels) {
-    float m = mean(index); float v = variance(index, m); float r = 1.0 / sqrt(v + p.eps);
-    g[index] = m; h[index] = r;
-    d[index] = p.momentum * m + (1.0 - p.momentum) * d[index];
-    e[index] = p.momentum * (v * float(p.batch * p.spatial) / float(p.batch * p.spatial - 1u)) + (1.0 - p.momentum) * e[index];
-  }
-  if (index < p.batch * p.channels * p.spatial) {
-    uint ch = (index / p.spatial) % p.channels;
-    float m = mean(ch); float v = variance(ch, m); float r = 1.0 / sqrt(v + p.eps);
-    f[index] = (a[index] - m) * r * b[ch] + c[ch];
-  }
+// Training runs in two passes, so each channel is summed once, not per element.
+// mode 0 (one invocation per channel): in a=x, d=running mean, e=running var;
+// out f=mean, g=invstd; d and e are updated in place.
+void batch_norm_stats(uint index) {
+  if (index >= p.channels) return;
+  float m = mean(index); float v = variance(index, m);
+  f[index] = m; g[index] = 1.0 / sqrt(v + p.eps);
+  d[index] = p.momentum * m + (1.0 - p.momentum) * d[index];
+  e[index] = p.momentum * (v * float(p.batch * p.spatial) / float(p.batch * p.spatial - 1u)) + (1.0 - p.momentum) * e[index];
 }
 
-void batch_norm_sums(uint ch, out float sum_dy, out float sum_xdy) {
-  float m = f[ch]; sum_dy = 0.0; sum_xdy = 0.0;
+// mode 10: in a=x, b=weight, c=bias, d=mean, e=invstd; out f=y.
+void batch_norm_apply(uint index) {
+  if (index >= p.batch * p.channels * p.spatial) return;
+  uint ch = (index / p.spatial) % p.channels;
+  f[index] = (a[index] - d[ch]) * e[ch] * b[ch] + c[ch];
+}
+
+// mode 1 (one invocation per channel): in a=dy, b=x, d=mean, e=invstd;
+// out f=dweight, g=dbias.
+void batch_norm_backward_sums(uint index) {
+  if (index >= p.channels) return;
+  float sum_dy = 0.0; float sum_xdy = 0.0;
   for (uint n = 0u; n < p.batch; ++n) for (uint s = 0u; s < p.spatial; ++s) {
-    uint q = xidx(n, ch, s); float dy = a[q]; sum_dy += dy; sum_xdy += (b[q] - m) * dy;
+    uint q = xidx(n, index, s); float dy = a[q]; sum_dy += dy; sum_xdy += (b[q] - d[index]) * dy;
   }
+  f[index] = sum_xdy * e[index]; g[index] = sum_dy;
 }
 
-void batch_norm_backward(uint index) {
+// mode 11: in a=dy, b=x, c=weight, d=mean, e=invstd, f=dweight, g=dbias; out h=dx.
+void batch_norm_backward_input(uint index) {
+  if (index >= p.batch * p.channels * p.spatial) return;
+  uint ch = (index / p.spatial) % p.channels;
+  float count = float(p.batch * p.spatial);
+  h[index] = (a[index] - g[ch] / count - (b[index] - d[ch]) * e[ch] * f[ch] / count) * e[ch] * c[ch];
+}
+
+// Eval: normalise with the running statistics in d (mean) and e (variance).
+// mode 7: in a=x, b=weight, c=bias; out f=y.
+void batch_norm_eval(uint index) {
+  if (index >= p.batch * p.channels * p.spatial) return;
+  uint ch = (index / p.spatial) % p.channels;
+  f[index] = (a[index] - d[ch]) / sqrt(e[ch] + p.eps) * b[ch] + c[ch];
+}
+
+// mode 8: in a=dy, b=x, c=weight; out f=dx, g=dweight, h=dbias.
+void batch_norm_eval_backward(uint index) {
   if (index < p.channels) {
-    float sum_dy, sum_xdy;
-    batch_norm_sums(index, sum_dy, sum_xdy);
-    i[index] = sum_xdy * g[index]; j[index] = sum_dy;
+    float sum_dy = 0.0; float sum_xdy = 0.0;
+    for (uint n = 0u; n < p.batch; ++n) for (uint s = 0u; s < p.spatial; ++s) {
+      uint q = xidx(n, index, s); sum_dy += a[q]; sum_xdy += (b[q] - d[index]) * a[q];
+    }
+    g[index] = sum_xdy / sqrt(e[index] + p.eps); h[index] = sum_dy;
   }
   if (index < p.batch * p.channels * p.spatial) {
     uint ch = (index / p.spatial) % p.channels;
-    float m = f[ch]; float r = g[ch]; float sum_dy, sum_xdy;
-    batch_norm_sums(ch, sum_dy, sum_xdy);
-    float dy = a[index]; float dx = (float(p.batch * p.spatial) * dy - sum_dy - (b[index] - m) * r * r * sum_xdy) * r * c[ch] / float(p.batch * p.spatial);
-    h[index] = dx;
+    f[index] = a[index] * c[ch] / sqrt(e[ch] + p.eps);
   }
 }
 
@@ -138,13 +162,23 @@ void layer_norm_backward_input(uint index) {
   h[index] = r * a[index] * (ln_has_weight() ? e[col] : 1.0) + bb * b[index] + cc;
 }
 
+// mode 9: counter += the int64 passed in classes (low) and ignore_index (high).
+void counter_add() {
+  counter[0] += packInt2x32(ivec2(int(p.classes), int(p.ignore_index)));
+}
+
 void main() {
   uint index = gl_GlobalInvocationID.x;
-  if (p.mode == 0u) batch_norm_forward(index);
-  else if (p.mode == 1u) batch_norm_backward(index);
+  if (p.mode == 0u) batch_norm_stats(index);
+  else if (p.mode == 1u) batch_norm_backward_sums(index);
   else if (p.mode == 2u) layer_norm_stats(index);
   else if (p.mode == 3u) layer_norm_apply(index);
   else if (p.mode == 4u) layer_norm_backward_rows(index);
   else if (p.mode == 5u) layer_norm_backward_columns(index);
   else if (p.mode == 6u) layer_norm_backward_input(index);
+  else if (p.mode == 7u) batch_norm_eval(index);
+  else if (p.mode == 8u) batch_norm_eval_backward(index);
+  else if (p.mode == 9u && index == 0u) counter_add();
+  else if (p.mode == 10u) batch_norm_apply(index);
+  else if (p.mode == 11u) batch_norm_backward_input(index);
 }

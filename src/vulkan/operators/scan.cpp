@@ -1,4 +1,5 @@
 #include "scan.h"
+#include "half.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -53,11 +54,16 @@ at::Tensor flip_tensor(const at::Tensor &self, at::IntArrayRef dims) {
                     " appears multiple times in the list of dims");
         mask |= bit;
     }
+    // Broadcast-expanded inputs, which cumsum's gradient flips, are read from a
+    // dense copy. Other overlapping layouts stay rejected below.
+    for (int64_t i = 0; i < self.dim(); ++i)
+        if (self.stride(i) == 0 && self.size(i) > 1)
+            return scan_copy(self.contiguous(), mask, true);
     return scan_copy(self, mask, true);
 }
 }
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("cumprod", &pytorch_vulkan::cumprod_tensor);
-    m.impl("flip", &pytorch_vulkan::flip_tensor);
+    m.impl("flip", pytorch_vulkan::half::promoting<&pytorch_vulkan::flip_tensor>);
 }

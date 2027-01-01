@@ -118,7 +118,7 @@ def test_global_extrema_invalid_zero_work(op, case):
 
 
 @pytest.mark.parametrize('op', ['max', 'min'])
-@pytest.mark.parametrize('dtype', [torch.bool, torch.int64])
+@pytest.mark.parametrize('dtype', [torch.bool])
 def test_global_extrema_unsupported_dtype_zero_work(op, dtype):
     x = torch.tensor([1, 0], dtype=dtype).to('vk:0')
     pytorch_vulkan._C.synchronize()
@@ -241,3 +241,14 @@ def test_produced_bool_control_recording_rejects_directly():
             scalar.item()
     finally:
         pytorch_vulkan._C.cancel_training_step()
+
+
+@pytest.mark.parametrize('op', ['max', 'min'])
+@pytest.mark.parametrize('dtype', [torch.int32, torch.int64])
+def test_global_integer_extrema_match_cpu(op, dtype):
+    cpu = torch.tensor([3, -7, 9, 0], dtype=dtype)
+    expected = call(cpu, op)
+    actual = call(cpu.to('vk:0'), op)
+    pytorch_vulkan._C.synchronize()
+    assert actual.dtype == expected.dtype
+    torch.testing.assert_close(actual.cpu(), expected)

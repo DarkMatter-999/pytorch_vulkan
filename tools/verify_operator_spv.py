@@ -14,7 +14,7 @@ HOST_FIELDS = [("uint32_t", n) for n in ("mode", "batch", "channels", "spatial",
 HOST_FIELDS += [("int32_t", "ignore_index"), ("uint32_t", "padding0"),
                 ("uint32_t", "padding1"), ("float", "momentum"), ("float", "eps")]
 ABI = {
-    "normalization": (10, [0, 4, 8, 12, 32, 36], ["uint", "uint", "uint", "uint", "float", "float"]),
+    "normalization": (10, [0, 4, 8, 12, 16, 20, 32, 36], ["uint"] * 6 + ["float", "float"]),
 }
 
 
@@ -23,12 +23,12 @@ def assert_contracts(root):
     bindings = re.findall(
         r"layout\(set = 0, binding = (\d+), std430\) (\w+)", normalization
     )
-    assert [(int(binding), access) for binding, access in bindings] == [
-        (i, "buffer") for i in range(10)
-    ]
+    # Binding 0 is declared twice: floats, and the int64 batch counter.
+    assert sorted((int(binding), access) for binding, access in bindings) == sorted(
+        [(0, "buffer")] + [(i, "buffer") for i in range(8)]
+    )
     assert "writeonly buffer" not in normalization
     assert "d[index] =" in normalization and "e[index] =" in normalization
-    assert "float m = f[ch]" in normalization and "float r = g[ch]" in normalization
     assert (
         "uint mode; uint batch; uint channels; uint spatial; uint classes;"
         in normalization
@@ -69,7 +69,9 @@ def verify_abi(assembly, name):
     count, wanted_offsets, wanted_types = ABI[name]
     bindings = re.findall(r"OpDecorate (%\S+) Binding (\d+)", assembly)
     sets = dict(re.findall(r"OpDecorate (%\S+) DescriptorSet (\d+)", assembly))
-    if sorted(int(b) for _, b in bindings) != list(range(count)) or any(sets.get(v) != "0" for v, _ in bindings):
+    # Binding 0 is declared twice (floats, and the int64 batch counter). The host
+    # layout has `count` slots; this kernel uses the first eight.
+    if sorted(int(b) for _, b in bindings) != sorted([0, *range(8)]) or any(sets.get(v) != "0" for v, _ in bindings):
         raise ValueError(f"{name}: compiled descriptor ABI must be set0 bindings0-{count - 1}")
     if re.findall(r"OpExecutionMode %\S+ LocalSize (\d+) (\d+) (\d+)", assembly) != [("256", "1", "1")]:
         raise ValueError(f"{name}: compiled local size must be 256x1x1")

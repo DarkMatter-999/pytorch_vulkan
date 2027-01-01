@@ -1,3 +1,4 @@
+#include "composite.h"
 #include "pooling.h"
 #include "autograd.h"
 #include "vulkan_allocator.h"
@@ -11,6 +12,7 @@
 #include <c10/util/Exception.h>
 #include <limits>
 #include <torch/library.h>
+#include "half.h"
 namespace pytorch_vulkan {
 namespace {
 VkDeviceSize bytes(const at::Tensor &tensor, const char *name) {
@@ -87,6 +89,9 @@ at::Tensor dispatch(const at::Tensor &input, const at::Tensor &grad,
 }
 } // namespace
 at::Tensor adaptive_avg_pool2d(const at::Tensor &input, at::IntArrayRef output_size) {
+    // Global pooling has its own shader; other sizes are composed.
+    if (output_size.size() == 2 && (output_size[0] != 1 || output_size[1] != 1))
+        return composite::adaptive_avg_pool2d(input, output_size);
     validate_output_size(output_size);
     return dispatch(input, at::Tensor(), 0);
 }
@@ -472,17 +477,14 @@ at::Tensor max_pool2d_with_indices_backward(
 }
 } // namespace pytorch_vulkan
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("_adaptive_avg_pool2d", &pytorch_vulkan::adaptive_avg_pool2d);
-    m.impl("_adaptive_avg_pool2d_backward",
-           &pytorch_vulkan::adaptive_avg_pool2d_backward);
-    m.impl("avg_pool2d", &pytorch_vulkan::avg_pool2d);
-    m.impl("avg_pool2d_backward", &pytorch_vulkan::avg_pool2d_backward);
-    m.impl("avg_pool2d_backward.grad_input",
-           &pytorch_vulkan::avg_pool2d_backward_out);
-    m.impl("max_pool2d_with_indices", &pytorch_vulkan::max_pool2d_with_indices);
-    m.impl("max_pool2d_with_indices_backward",
-           &pytorch_vulkan::max_pool2d_with_indices_backward);
+    m.impl("_adaptive_avg_pool2d", pytorch_vulkan::half::promoting<&pytorch_vulkan::adaptive_avg_pool2d>);
+    m.impl("_adaptive_avg_pool2d_backward", pytorch_vulkan::half::promoting<&pytorch_vulkan::adaptive_avg_pool2d_backward>);
+    m.impl("avg_pool2d", pytorch_vulkan::half::promoting<&pytorch_vulkan::avg_pool2d>);
+    m.impl("avg_pool2d_backward", pytorch_vulkan::half::promoting<&pytorch_vulkan::avg_pool2d_backward>);
+    m.impl("avg_pool2d_backward.grad_input", pytorch_vulkan::half::promoting<&pytorch_vulkan::avg_pool2d_backward_out>);
+    m.impl("max_pool2d_with_indices", pytorch_vulkan::half::promoting<&pytorch_vulkan::max_pool2d_with_indices>);
+    m.impl("max_pool2d_with_indices_backward", pytorch_vulkan::half::promoting<&pytorch_vulkan::max_pool2d_with_indices_backward>);
 }
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
-    m.impl("_adaptive_avg_pool2d", &pytorch_vulkan::autograd_adaptive_avg_pool2d);
+    m.impl("_adaptive_avg_pool2d", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_adaptive_avg_pool2d>);
 }

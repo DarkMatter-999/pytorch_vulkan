@@ -1,3 +1,4 @@
+#include "integer.h"
 #include "reduction.h"
 #include "reduction_support.h"
 #include "capability.h"
@@ -6,6 +7,7 @@
 #include "vulkan_compute.h"
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
+#include "half.h"
 
 #include <c10/core/DeviceType.h>
 #include <c10/util/Exception.h>
@@ -71,12 +73,13 @@ class ReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
-        auto input = ctx->get_saved_variables()[0];
+        const at::Tensor &input = saved[0];
         pytorch_vulkan::validate_operator_rank(input.dim(),
                                                Mean ? "mean backward" : "sum backward");
         const at::Tensor &grad = grads[0];
@@ -225,9 +228,12 @@ at::Tensor dispatch(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims
     }
     const bool expanded_read =
         pytorch_vulkan::is_non_overlapping_except_broadcast_dims(input_layout);
-    TORCH_CHECK(input_layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No ||
-                    (operation == 0u && expanded_read),
-                "Vulkan ", name, " rejects overlapping input views");
+    // Views that revisit elements, such as sliding unfold windows, are reduced
+    // from a dense copy.
+    if (input_layout.internal_overlap != pytorch_vulkan::VulkanOverlap::No &&
+        !(operation == 0u && expanded_read))
+        return dispatch(input.contiguous(), dims, keepdim, operation, name,
+                        provided_output, global_product);
     auto output_layout = pytorch_vulkan::inspect_vulkan_tensor_layout(output, name);
     TORCH_CHECK(output_layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No,
                 "Vulkan ", name, " rejects overlapping output views");
@@ -338,7 +344,9 @@ class ExtendedReductionAutograd final
                                Operation == 2   ? "amax"
                                : Operation == 3 ? "amin"
                                                 : "prod");
-        ctx->save_for_backward({input, output});
+        // The backward shader reads a dense input; views get their gradient from
+        // the dense shape and pass it on to their base.
+        ctx->save_for_backward({input.contiguous(), output.detach()});
         ctx->saved_data["dim"] = normalized[0];
         ctx->saved_data["keepdim"] = keepdim;
         return output;
@@ -347,12 +355,12 @@ class ExtendedReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
-        auto saved = ctx->get_saved_variables();
         return {reduction_backward_dispatch(saved[0], saved[1], grads[0],
                                             ctx->saved_data["dim"].toInt(),
                                             Operation == 4   ? 2u
@@ -374,7 +382,7 @@ class SoftmaxAutograd final : public torch::autograd::Function<SoftmaxAutograd> 
         auto output =
             logarithmic ? pytorch_vulkan::log_softmax_tensor(input, dim, half_to_float)
                         : pytorch_vulkan::softmax_tensor(input, dim, half_to_float);
-        ctx->save_for_backward({input, output});
+        ctx->save_for_backward({input.contiguous(), output.detach()});
         ctx->saved_data["dim"] = dim < 0 ? dim + input.dim() : dim;
         ctx->saved_data["logarithmic"] = logarithmic;
         return output;
@@ -383,12 +391,12 @@ class SoftmaxAutograd final : public torch::autograd::Function<SoftmaxAutograd> 
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grads = std::move(incoming_grads);
-        auto saved = ctx->get_saved_variables();
         return {reduction_backward_dispatch(
                     saved[0], saved[1], grads[0], ctx->saved_data["dim"].toInt(),
                     ctx->saved_data["logarithmic"].toBool() ? 4u : 3u, true),
@@ -436,6 +444,10 @@ at::Tensor global_min(const at::Tensor &input) {
 }
 at::Tensor sum_tensor(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims,
                       bool keepdim, c10::optional<at::ScalarType> dtype) {
+    if (integer::is_integer(input.scalar_type()) || input.scalar_type() == at::kBool) {
+        const at::Tensor total = integer::sum(input, dims, keepdim);
+        return !dtype || *dtype == at::kLong ? total : integer::convert(total, *dtype);
+    }
     TORCH_CHECK(!dtype || *dtype == at::kFloat,
                 "Vulkan sum supports only float32 output");
     if (input.dim() == 0) {
@@ -605,6 +617,9 @@ at::Tensor &prod_int_out(const at::Tensor &input, int64_t dim, bool keepdim,
 at::Tensor softmax_tensor(const at::Tensor &input, int64_t dim, bool half_to_float) {
     TORCH_CHECK(!half_to_float, "Vulkan softmax does not support half_to_float");
     validate_input(input, "softmax");
+    if (inspect_vulkan_tensor_layout(input, "softmax").internal_overlap !=
+        VulkanOverlap::No)
+        return softmax_tensor(input.contiguous(), dim, half_to_float);
     validate_operator_rank(input.dim(), "softmax");
     validate_reduction_dtype(input.scalar_type(), false, "softmax");
     auto dims = normalized_dims(input, c10::ArrayRef<int64_t>(&dim, 1), "softmax");
@@ -660,6 +675,9 @@ at::Tensor log_softmax_tensor(const at::Tensor &input, int64_t dim,
     // Keep the same validation and dispatch contract as softmax; the shader selects log
     // mode.
     validate_input(input, "log_softmax");
+    if (inspect_vulkan_tensor_layout(input, "log_softmax").internal_overlap !=
+        VulkanOverlap::No)
+        return log_softmax_tensor(input.contiguous(), dim, half_to_float);
     validate_operator_rank(input.dim(), "log_softmax");
     validate_reduction_dtype(input.scalar_type(), false, "log_softmax");
     TORCH_CHECK(dim >= -input.dim() && dim < input.dim(),
@@ -710,9 +728,15 @@ at::Tensor &log_softmax_out(const at::Tensor &input, int64_t dim, bool half_to_f
 at::Tensor &sum_out(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims,
                     bool keepdim, c10::optional<at::ScalarType> dtype,
                     at::Tensor &out) {
+    if (integer::is_integer(input.scalar_type()) || input.scalar_type() == at::kBool)
+        return integer::write_out(sum_tensor(input, dims, keepdim, dtype), out);
     TORCH_CHECK(out.device() == input.device() && out.scalar_type() == at::kFloat &&
                     out.is_contiguous(),
                 "Vulkan sum out requires contiguous float32 Vulkan output");
+    at::native::resize_output(
+        out, input.dim() == 0
+                 ? std::vector<int64_t>{}
+                 : output_sizes(input, normalized_dims(input, dims, "sum"), keepdim));
     dispatch(input, dims, keepdim, 0u, "sum", &out);
     return out;
 }
@@ -722,6 +746,10 @@ at::Tensor &mean_out(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dim
     TORCH_CHECK(out.device() == input.device() && out.scalar_type() == at::kFloat &&
                     out.is_contiguous(),
                 "Vulkan mean out requires contiguous float32 Vulkan output");
+    at::native::resize_output(
+        out, input.dim() == 0
+                 ? std::vector<int64_t>{}
+                 : output_sizes(input, normalized_dims(input, dims, "mean"), keepdim));
     dispatch(input, dims, keepdim, 1u, "mean", &out);
     return out;
 }
@@ -734,7 +762,9 @@ at::Tensor autograd_mean(const at::Tensor &input, c10::OptionalArrayRef<int64_t>
     return ReductionAutograd<true>::apply(input, dims, keepdim, dtype);
 }
 at::Tensor sum_default(const at::Tensor &input, c10::optional<at::ScalarType> dtype) {
-    if (input.scalar_type() == at::kBool)
+    if (integer::is_integer(input.scalar_type()))
+        return sum_tensor(input, c10::nullopt, false, dtype);
+    if (input.scalar_type() == at::kBool && (!dtype || *dtype == at::kLong))
         return reduction_bool_sum(input, dtype);
     return sum_tensor(input, c10::nullopt, false, dtype);
 }
@@ -797,33 +827,33 @@ at::Tensor &log_softmax_backward_out(const at::Tensor &grad_output,
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
-    m.impl("mean", &pytorch_vulkan::mean_default);
-    m.impl("mean.dim", &pytorch_vulkan::autograd_mean);
-    m.impl("amax", &pytorch_vulkan::autograd_amax);
-    m.impl("amin", &pytorch_vulkan::autograd_amin);
-    m.impl("prod.dim_int", &pytorch_vulkan::autograd_prod_dim);
-    m.impl("_softmax", &pytorch_vulkan::autograd_softmax);
-    m.impl("_log_softmax", &pytorch_vulkan::autograd_log_softmax);
+    m.impl("mean", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_default>);
+    m.impl("mean.dim", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_mean>);
+    m.impl("amax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_amax>);
+    m.impl("amin", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_amin>);
+    m.impl("prod.dim_int", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_prod_dim>);
+    m.impl("_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_softmax>);
+    m.impl("_log_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::autograd_log_softmax>);
 }
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("sum", &pytorch_vulkan::sum_default);
-    m.impl("sum.dim_IntList", &pytorch_vulkan::sum_tensor);
-    m.impl("sum.IntList_out", &pytorch_vulkan::sum_out);
-    m.impl("mean", &pytorch_vulkan::mean_default);
-    m.impl("mean.dim", &pytorch_vulkan::mean_tensor);
-    m.impl("mean.out", &pytorch_vulkan::mean_out);
-    m.impl("amax", &pytorch_vulkan::amax_tensor);
-    m.impl("amin", &pytorch_vulkan::amin_tensor);
-    m.impl("amax.out", &pytorch_vulkan::amax_out);
-    m.impl("amin.out", &pytorch_vulkan::amin_out);
-    m.impl("prod.dim_int", &pytorch_vulkan::prod_dim_tensor);
-    m.impl("prod", &pytorch_vulkan::prod_default);
-    m.impl("prod.int_out", &pytorch_vulkan::prod_int_out);
-    m.impl("_softmax", &pytorch_vulkan::softmax_tensor);
-    m.impl("_softmax.out", &pytorch_vulkan::softmax_out);
-    m.impl("_log_softmax", &pytorch_vulkan::log_softmax_tensor);
-    m.impl("_log_softmax.out", &pytorch_vulkan::log_softmax_out);
+    m.impl("sum", pytorch_vulkan::half::promoting<&pytorch_vulkan::sum_default>);
+    m.impl("sum.dim_IntList", pytorch_vulkan::half::promoting<&pytorch_vulkan::sum_tensor>);
+    m.impl("sum.IntList_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::sum_out>);
+    m.impl("mean", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_default>);
+    m.impl("mean.dim", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_tensor>);
+    m.impl("mean.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::mean_out>);
+    m.impl("amax", pytorch_vulkan::half::promoting<&pytorch_vulkan::amax_tensor>);
+    m.impl("amin", pytorch_vulkan::half::promoting<&pytorch_vulkan::amin_tensor>);
+    m.impl("amax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::amax_out>);
+    m.impl("amin.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::amin_out>);
+    m.impl("prod.dim_int", pytorch_vulkan::half::promoting<&pytorch_vulkan::prod_dim_tensor>);
+    m.impl("prod", pytorch_vulkan::half::promoting<&pytorch_vulkan::prod_default>);
+    m.impl("prod.int_out", pytorch_vulkan::half::promoting<&pytorch_vulkan::prod_int_out>);
+    m.impl("_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::softmax_tensor>);
+    m.impl("_softmax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::softmax_out>);
+    m.impl("_log_softmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::log_softmax_tensor>);
+    m.impl("_log_softmax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::log_softmax_out>);
     m.impl("_softmax_backward_data.out", &pytorch_vulkan::softmax_backward_out);
     m.impl("_log_softmax_backward_data.out", &pytorch_vulkan::log_softmax_backward_out);
 }

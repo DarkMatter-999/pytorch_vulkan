@@ -1,4 +1,7 @@
+#include "integer.h"
+#include "half.h"
 #include "formatter_double.h"
+#include "select.h"
 
 #include "binary.h"
 #include "reduction_support.h"
@@ -19,7 +22,7 @@
 namespace pytorch_vulkan {
 namespace {
 
-enum : uint32_t { kAbs, kMin, kMax, kDiv, kNe, kGt, kCeil, kLt };
+enum : uint32_t { kAbs, kMin, kMax, kDiv, kNe, kGt, kCeil, kLt, kReciprocal, kNarrow };
 
 void validate(const at::Tensor &input, const char *name) {
     TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1 &&
@@ -53,12 +56,13 @@ VkDeviceSize checked_bytes(uint64_t count, const char *name) {
 at::Tensor dispatch(const at::Tensor &input, uint32_t operation, const char *name,
                     bool bool_output = false, double scalar = 0.0,
                     uint32_t output_numel = 0, bool reduction_output = false,
-                    const at::Tensor *rhs_tensor = nullptr) {
+                    const at::Tensor *rhs_tensor = nullptr, at::Tensor *into = nullptr) {
     validate(input, name);
     const uint32_t count = checked_count(input, name);
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
     at::Tensor output =
-        at::empty(reduction_output ? at::IntArrayRef{} : input.sizes(),
+        into ? *into
+             : at::empty(reduction_output ? at::IntArrayRef{} : input.sizes(),
                   input.options().dtype(bool_output ? at::kBool : at::kDouble));
     if (output_numel == 0)
         output_numel = count;
@@ -87,20 +91,58 @@ at::Tensor dispatch(const at::Tensor &input, uint32_t operation, const char *nam
 
 } // namespace
 
+at::Tensor &formatter_double_reciprocal(const at::Tensor &input, at::Tensor &out) {
+    validate(input, "reciprocal");
+    if (out.sizes() != input.sizes())
+        out.resize_(input.sizes());
+    TORCH_CHECK(out.scalar_type() == at::kDouble && out.is_contiguous() &&
+                    out.storage_offset() == 0,
+                "Vulkan formatter Double reciprocal requires a plain float64 out tensor");
+    dispatch(input, kReciprocal, "reciprocal", false, 0.0, 0, false, nullptr, &out);
+    return out;
+}
+at::Tensor formatter_double_narrow(const at::Tensor &input) {
+    validate(input, "to float32");
+    const uint32_t count = checked_count(input, "to float32");
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+    at::Tensor output = at::empty(input.sizes(), input.options().dtype(at::kFloat));
+    const VkDeviceSize input_bytes = checked_bytes(count, "to float32");
+    const VkDeviceSize output_bytes = static_cast<VkDeviceSize>(count) * sizeof(float);
+    const auto &input_data = input.storage().data_ptr();
+    const auto &output_data = output.storage().data_ptr();
+    validate_allocation(input_data, input_bytes, "formatter input");
+    validate_allocation(output_data, output_bytes, "formatter output");
+    // The fourth binding is the one that is not typed as float64.
+    allocation_platform(input_data).compute().formatter_double(
+        allocation_buffer(input_data).buffer(), allocation_buffer(input_data).buffer(),
+        allocation_buffer(output_data).buffer(), input_bytes, input_bytes, output_bytes,
+        count, kNarrow, 0.0, count, true);
+    return output;
+    });
+}
+
 at::Tensor formatter_double_abs(const at::Tensor &input) {
     return dispatch(input, kAbs, "abs");
 }
 at::Tensor formatter_double_min(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::extreme(input, false);
     if (input.scalar_type() == at::kFloat)
         return global_min(input);
     return dispatch(input, kMin, "min", false, 0.0, 1, true);
 }
 at::Tensor formatter_double_max(const at::Tensor &input) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::extreme(input, true);
     if (input.scalar_type() == at::kFloat)
         return global_max(input);
     return dispatch(input, kMax, "max", false, 0.0, 1, true);
 }
 at::Tensor formatter_double_div(const at::Tensor &input, const at::Tensor &other) {
+    // float / scalar Long count keeps its own path below (used by mean).
+    if (integer::is_integer(input.scalar_type()) ||
+        (integer::is_integer(other.scalar_type()) && other.dim() != 0))
+        return integer::pointwise(PointwiseOperation::Div, input, other, at::Scalar(1));
     if (input.scalar_type() == at::kFloat && other.scalar_type() == at::kLong &&
         other.device() == c10::Device(c10::DeviceType::PrivateUse1, 0) && other.dim() == 0)
         return reduction_div_long_scalar(input, other);
@@ -120,6 +162,10 @@ at::Tensor formatter_double_div(const at::Tensor &input, const at::Tensor &other
     return dispatch(input, kDiv, "div.Tensor", false, 0.0, 0, false, &other);
 }
 at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::binary(integer::Op::Ne, input, other);
+    if (input.scalar_type() == at::kFloat)
+        return ne_float(input, other);
     if (input.scalar_type() == at::kFloat && other.scalar_type() == at::kFloat) {
         TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1 &&
                         input.device().index() == 0 && input.is_contiguous() &&
@@ -163,11 +209,19 @@ at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other)
     return dispatch(input, kNe, "ne.Tensor", true, 0.0, 0, false, &other);
 }
 at::Tensor formatter_double_gt(const at::Tensor &input, const at::Scalar &other) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::binary(integer::Op::Gt, input, other);
+    if (input.scalar_type() == at::kFloat)
+        return gt_float(input, other);
     TORCH_CHECK(!other.isComplex(),
                 "Vulkan formatter Double gt.Scalar requires a real scalar");
     return dispatch(input, kGt, "gt.Scalar", true, other.toDouble());
 }
 at::Tensor formatter_double_lt(const at::Tensor &input, const at::Scalar &other) {
+    if (integer::is_integer(input.scalar_type()))
+        return integer::binary(integer::Op::Lt, input, other);
+    if (input.scalar_type() == at::kFloat)
+        return lt_float(input, other);
     TORCH_CHECK(!other.isComplex(),
                 "Vulkan formatter Double lt.Scalar requires a real scalar");
     return dispatch(input, kLt, "lt.Scalar", true, other.toDouble());
@@ -180,7 +234,8 @@ at::Tensor formatter_double_ceil(const at::Tensor &input) {
 at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
     TORCH_CHECK(
         (input.scalar_type() == at::kBool || input.scalar_type() == at::kFloat ||
-         input.scalar_type() == at::kDouble) &&
+         input.scalar_type() == at::kDouble || input.scalar_type() == at::kLong ||
+         input.scalar_type() == at::kInt) &&
             input.device().type() == c10::DeviceType::PrivateUse1 &&
             input.device().index() == 0 && input.dim() == 0 && input.is_contiguous(),
         "Vulkan formatter _local_scalar_dense requires a contiguous scalar");
@@ -200,11 +255,11 @@ at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("min", &pytorch_vulkan::formatter_double_min);
-    m.impl("max", &pytorch_vulkan::formatter_double_max);
-    m.impl("div.Tensor", &pytorch_vulkan::formatter_double_div);
-    m.impl("ne.Tensor", &pytorch_vulkan::formatter_double_ne);
-    m.impl("gt.Scalar", &pytorch_vulkan::formatter_double_gt);
-    m.impl("lt.Scalar", &pytorch_vulkan::formatter_double_lt);
+    m.impl("min", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_min>);
+    m.impl("max", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_max>);
+    m.impl("div.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_div>);
+    m.impl("ne.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_ne>);
+    m.impl("gt.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_gt>);
+    m.impl("lt.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::formatter_double_lt>);
     m.impl("_local_scalar_dense", &pytorch_vulkan::formatter_double_local_scalar_dense);
 }

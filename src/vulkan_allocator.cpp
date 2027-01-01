@@ -138,13 +138,22 @@ std::size_t vulkan_storage_bytes(c10::ScalarType dtype) {
     if (dtype == at::kLong) {
         return sizeof(int64_t);
     }
+    if (dtype == at::kInt) {
+        return sizeof(int32_t);
+    }
     if (dtype == at::kDouble) {
         TORCH_CHECK(formatter_double_supported(),
                     "Vulkan formatter Double support requires the shaderFloat64 device "
                     "feature");
         return sizeof(double);
     }
+    // Byte is a storage-only type: PyTorch serialization moves storages as bytes.
+    if (dtype == at::kByte) {
+        return sizeof(uint8_t);
+    }
     validate_vulkan_dtype(dtype, "storage");
+    if (dtype == at::kHalf)
+        return sizeof(at::Half);
     return dtype == at::kFloat ? sizeof(float) : sizeof(bool);
 }
 
@@ -292,7 +301,8 @@ at::DataPtr VulkanAllocator::allocate(size_t nbytes) {
         allocation->platform = platform;
         allocation->platform->throw_if_device_lost();
         allocation->buffer =
-            std::make_unique<VulkanBuffer>(*allocation->platform, nbytes);
+            // Shaders address 16-bit elements through whole 32-bit words.
+            std::make_unique<VulkanBuffer>(*allocation->platform, (nbytes + 3) & ~size_t{3});
         allocation->platform->record_allocation_created();
         allocation->counted = true;
         allocation->validated_label = allow_label_allocation;
@@ -338,12 +348,7 @@ at::Tensor vulkan_empty(c10::SymIntArrayRef size, c10::optional<at::ScalarType> 
     TORCH_CHECK(!allow_count_allocation ||
                     (allocation_dtype == at::kLong && size.empty()),
                 "Vulkan produced count allocation requires a Long scalar");
-    TORCH_CHECK((allocation_dtype == at::kLong &&
-                 (allow_index_output_allocation || allow_label_allocation || allow_count_allocation)) ||
-                    allocation_dtype != at::kLong,
-                "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
-                "supports only float32 and bool tensors, got Long");
-    if (allocation_dtype != at::kLong)
+    if (allocation_dtype != at::kByte)
         pytorch_vulkan::validate_vulkan_dtype(allocation_dtype, "allocation");
     AllocationDeviceOverrideGuard override(target);
     return at::detail::empty_generic_symint(
@@ -372,12 +377,7 @@ at::Tensor vulkan_empty_strided(c10::SymIntArrayRef size, c10::SymIntArrayRef st
         dtype.value_or(c10::get_default_dtype_as_scalartype());
     TORCH_CHECK(!allow_count_allocation,
                 "Vulkan produced count allocation does not allow empty_strided");
-    TORCH_CHECK((allocation_dtype == at::kLong &&
-                 (allow_index_output_allocation || allow_label_allocation)) ||
-                    allocation_dtype != at::kLong,
-                "Vulkan allocation dtype int64 is limited to indices, labels and produced counts; "
-                "supports only float32 and bool tensors, got Long");
-    if (allocation_dtype != at::kLong)
+    if (allocation_dtype != at::kByte)
         pytorch_vulkan::validate_vulkan_dtype(allocation_dtype, "allocation");
     AllocationDeviceOverrideGuard override(target);
     return at::detail::empty_strided_symint_generic(
@@ -435,8 +435,10 @@ const at::Tensor &vulkan_resize_(
     c10::optional<at::MemoryFormat> memory_format) {
     TORCH_CHECK(self.layout() == at::kStrided,
                 "Vulkan resize_ supports only strided tensors");
-    TORCH_CHECK(self.scalar_type() == at::kFloat,
-                "Vulkan resize_ currently supports only float32 tensors");
+    TORCH_CHECK(self.scalar_type() == at::kFloat || self.scalar_type() == at::kHalf ||
+                    // GradScaler's float64 reciprocal fills an empty out tensor.
+                    (self.scalar_type() == at::kDouble && self.numel() == 0),
+                "Vulkan resize_ currently supports only float32, float16 and float64 tensors");
     auto *impl = self.unsafeGetTensorImpl();
     std::vector<int64_t> concrete_size;
     concrete_size.reserve(size.size());
@@ -508,18 +510,21 @@ const at::Tensor &vulkan_resize_(
     });
 }
 
-void check_set_f32(const at::Tensor &self) {
+void check_set_dtype(const at::Tensor &self) {
     TORCH_CHECK(self.layout() == at::kStrided,
                 "Vulkan set_ supports only strided tensors");
-    TORCH_CHECK(self.scalar_type() == at::kFloat,
-                "Vulkan set_ currently supports only float32 tensors");
+    TORCH_CHECK(self.scalar_type() == at::kFloat || self.scalar_type() == at::kBool ||
+                    self.scalar_type() == at::kByte || self.scalar_type() == at::kInt ||
+                    self.scalar_type() == at::kLong || self.scalar_type() == at::kHalf,
+                "Vulkan set_ currently supports only float32, float16, bool, uint8, int32 and int64 "
+                "tensors");
 }
 
 at::Tensor &vulkan_set_storage_(at::Tensor &self, c10::Storage storage,
                                 int64_t storage_offset,
                                 at::IntArrayRef size,
                                 at::IntArrayRef stride) {
-    check_set_f32(self);
+    check_set_dtype(self);
     TORCH_CHECK(stride.empty() || size.size() == stride.size(),
                 "unequal size length (", size.size(), ") and stride length (",
                 stride.size(), ")");
@@ -595,7 +600,7 @@ at::Tensor &vulkan_set_storage_symint_(at::Tensor &self, c10::Storage storage,
 }
 
 at::Tensor &vulkan_set_storage_all_(at::Tensor &self, c10::Storage storage) {
-    check_set_f32(self);
+    check_set_dtype(self);
     TORCH_CHECK(storage.nbytes() / self.itemsize() <=
                     static_cast<size_t>(std::numeric_limits<int64_t>::max()),
                 "Vulkan set_ storage is too large");
@@ -605,7 +610,7 @@ at::Tensor &vulkan_set_storage_all_(at::Tensor &self, c10::Storage storage) {
 }
 
 at::Tensor &vulkan_set_tensor_(at::Tensor &self, const at::Tensor &source) {
-    check_set_f32(self);
+    check_set_dtype(self);
     if (self.unsafeGetTensorImpl() != source.unsafeGetTensorImpl()) {
         std::vector<int64_t> size(source.sizes().begin(), source.sizes().end());
         std::vector<int64_t> stride(source.strides().begin(), source.strides().end());
@@ -616,7 +621,7 @@ at::Tensor &vulkan_set_tensor_(at::Tensor &self, const at::Tensor &source) {
 }
 
 at::Tensor &vulkan_set_empty_(at::Tensor &self) {
-    check_set_f32(self);
+    check_set_dtype(self);
     return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(self.storage().data_ptr()), [&]() -> at::Tensor& {
     auto empty = at::empty({0}, self.options());
     auto *impl = self.unsafeGetTensorImpl();

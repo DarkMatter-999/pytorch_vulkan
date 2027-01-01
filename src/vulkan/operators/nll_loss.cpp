@@ -19,6 +19,22 @@
 // the kernel is a gather and a fixed-order reduction.  Targets are validated exactly
 // at the call (CPU raises IndexError), see validate_targets().
 namespace pytorch_vulkan {
+void read_status_words(const at::Tensor &status, uint32_t (&words)[4]) {
+    const auto &platform = allocation_platform(status.storage().data_ptr());
+    VulkanBuffer &buffer = allocation_buffer(status.storage().data_ptr());
+    if ((buffer.memory_properties() & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0) {
+        auto lock = platform.acquire_host_transfer_lock();
+        buffer.read(words, sizeof(words));
+    } else {
+        // Same staged path the public transfer uses, but internal: it is validation
+        // plumbing, not a user-visible device-to-host copy.
+        std::unique_lock<std::mutex> transfer_lock(platform.transfer_mutex());
+        VulkanBuffer &staging = platform.staging_buffer(sizeof(words));
+        platform.copy_buffer_sync(buffer.buffer(), staging.buffer(), sizeof(words), 0, 0);
+        staging.read(words, sizeof(words));
+    }
+}
+
 namespace {
 enum Operation : uint32_t {
     kInit = 0,
@@ -69,9 +85,6 @@ void check_arguments(const at::Tensor &self, const at::Tensor &target,
                               : target.dim() == 1 && target.size(0) == self.size(0);
     TORCH_CHECK(shape_ok, "size mismatch (got input: ", self.sizes(),
                 ", target: ", target.sizes(), ")");
-    // An empty label tensor owns no allocation, so it carries no provenance to check.
-    TORCH_CHECK(target.numel() == 0 || is_validated_label_allocation(target.storage().data_ptr()),
-                "Vulkan nll_loss labels have no validated CPU provenance");
     const int64_t classes = self.size(self.dim() - 1);
     if (has_weight(weight)) {
         check_float(*weight, "weight");
@@ -171,18 +184,7 @@ void validate_targets(const at::Tensor &target, const at::Tensor &filler,
     params.count = 1;
     dispatch(slots, params, 1);
     uint32_t words[4] = {0, 0, 0, 0};
-    VulkanBuffer &buffer = allocation_buffer(status.storage().data_ptr());
-    if ((buffer.memory_properties() & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0) {
-        auto lock = platform.acquire_host_transfer_lock();
-        buffer.read(words, sizeof(words));
-    } else {
-        // Same staged path the public transfer uses, but internal: it is validation
-        // plumbing, not a user-visible device-to-host copy.
-        std::unique_lock<std::mutex> transfer_lock(platform.transfer_mutex());
-        VulkanBuffer &staging = platform.staging_buffer(sizeof(words));
-        platform.copy_buffer_sync(buffer.buffer(), staging.buffer(), sizeof(words), 0, 0);
-        staging.read(words, sizeof(words));
-    }
+    read_status_words(status, words);
     if (words[0] != 0) {
         const uint64_t bits = (static_cast<uint64_t>(words[3]) << 32) | words[2];
         TORCH_CHECK_INDEX(false, "Target ", static_cast<int64_t>(bits),

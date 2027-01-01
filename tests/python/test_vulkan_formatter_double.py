@@ -61,14 +61,15 @@ def test_formatter_double_scalar_comparisons(double_tensor):
     torch.testing.assert_close(torch.tensor(greater.cpu().item()), cpu_value.gt(1.0e8))
 
 
-def test_float_ne_tensor_nonzero_storage_offset_is_rejected(double_tensor):
-    base = CPU_VALUES.to(dtype=torch.float32).to(double_tensor.device)
+def test_float_ne_tensor_nonzero_storage_offset_matches_cpu(double_tensor):
+    values = CPU_VALUES.to(dtype=torch.float32)
+    base = values.to(double_tensor.device)
     lhs = torch.as_strided(base, (3,), (1,), storage_offset=1)
     rhs = torch.tensor([1.0, 1.0, 1.0], dtype=torch.float32).to(double_tensor.device)
     assert lhs.storage_offset() != 0
 
-    with pytest.raises(RuntimeError, match="storage_offset"):
-        torch.ne(lhs, rhs)
+    expected = torch.ne(torch.as_strided(values, (3,), (1,), 1), torch.ones(3))
+    torch.testing.assert_close(torch.ne(lhs, rhs).cpu(), expected)
 
 
 def test_formatter_double_ceil(double_tensor):

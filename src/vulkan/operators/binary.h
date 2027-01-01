@@ -27,6 +27,13 @@ enum class PointwiseOperation : uint32_t {
     Ceil = 10,
 };
 
+// Two-input float32 kernels of elementwise.comp. Operands broadcast.
+enum class FloatBinary : uint32_t {
+    Pow = 29, Atan2, Hypot, LogAddExp, Copysign, Fmod, Remainder, FloorDivide, TruncDivide
+};
+at::Tensor float_binary(FloatBinary operation, const at::Tensor &self,
+                        const at::Tensor &other);
+
 at::Tensor add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
                       const at::Scalar &alpha);
 at::Tensor div_tensor(const at::Tensor &lhs, const at::Tensor &rhs);

@@ -1,3 +1,5 @@
+#include <ATen/ops/cat.h>
+#include <ATen/ops/zeros_like.h>
 #include "rnn.h"
 
 #include "vulkan_allocator.h"
@@ -265,7 +267,7 @@ class RnnSequenceAutograd final : public torch::autograd::Function<RnnSequenceAu
         return with_vulkan_operation(allocation_platform(input.storage().data_ptr()).runtime_lifecycle(), [&]() -> at::Tensor {
         at::AutoDispatchBelowAutograd guard;
         auto output = rnn_sequence_forward(input, weight, recurrent_weight, bias);
-        ctx->save_for_backward({input, weight, recurrent_weight, bias, output});
+        ctx->save_for_backward({input, weight, recurrent_weight, bias, output.detach()});
         return output;
         });
     }
@@ -273,14 +275,14 @@ class RnnSequenceAutograd final : public torch::autograd::Function<RnnSequenceAu
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_gradients) {
-        at::AutoDispatchBelowAutograd guard;
         TORCH_CHECK(!c10::GradMode::is_enabled(),
                     "Vulkan RNN sequence does not support higher-order gradients");
         if (!incoming_gradients[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return with_vulkan_operation(allocation_platform(incoming_gradients[0].storage().data_ptr()).runtime_lifecycle(), [&]() -> torch::autograd::variable_list {
         auto gradients = std::move(incoming_gradients);
-        const auto saved = ctx->get_saved_variables();
         auto gradients_out = rnn_sequence_backward_impl(
             gradients[0], saved[0], saved[1], saved[2], saved[3], saved[4],
             saved[0].requires_grad(), saved[1].requires_grad(),
@@ -308,4 +310,96 @@ TORCH_LIBRARY_IMPL(pytorch_vulkan, PrivateUse1, m) {
 
 TORCH_LIBRARY_IMPL(pytorch_vulkan, AutogradPrivateUse1, m) {
     m.impl("rnn_sequence", &pytorch_vulkan::rnn_sequence);
+}
+
+// ---- LSTM and GRU cells -----------------------------------------------------
+//
+// PyTorch's own recurrent loop computes the two linear layers of each step and
+// hands the gates to these; everything around them is backend independent.
+
+namespace pytorch_vulkan {
+namespace {
+
+using Bias = c10::optional<at::Tensor>;
+
+at::Tensor biased(const at::Tensor &gates, const Bias &bias) {
+    return bias && bias->defined() ? gates + *bias : gates;
+}
+
+// workspace: the activated gates, input | forget | cell | output.
+std::tuple<at::Tensor, at::Tensor, at::Tensor> fused_lstm_cell(
+    const at::Tensor &input_gates, const at::Tensor &hidden_gates, const at::Tensor &cx,
+    const Bias &input_bias, const Bias &hidden_bias) {
+    const auto gates =
+        (biased(input_gates, input_bias) + biased(hidden_gates, hidden_bias)).chunk(4, 1);
+    const at::Tensor in = gates[0].sigmoid(), forget = gates[1].sigmoid();
+    const at::Tensor cell = gates[2].tanh(), out = gates[3].sigmoid();
+    const at::Tensor cy = forget * cx + in * cell;
+    return {out * cy.tanh(), cy, at::cat({in, forget, cell, out}, 1)};
+}
+
+// Returns the gradients of the gates (the same for both linear layers), of cx and
+// of the bias (likewise).
+std::tuple<at::Tensor, at::Tensor, at::Tensor> fused_lstm_cell_backward(
+    const Bias &grad_hy, const Bias &grad_cy, const at::Tensor &cx, const at::Tensor &cy,
+    const at::Tensor &workspace, bool has_bias) {
+    const auto gates = workspace.chunk(4, 1);
+    const at::Tensor &in = gates[0], &forget = gates[1], &cell = gates[2], &out = gates[3];
+    const at::Tensor dh = grad_hy && grad_hy->defined() ? *grad_hy : at::zeros_like(cy);
+    const at::Tensor dc = grad_cy && grad_cy->defined() ? *grad_cy : at::zeros_like(cy);
+    const at::Tensor t = cy.tanh();
+    const at::Tensor state = dc + dh * out * (1 - t * t);
+    const at::Tensor grad_gates =
+        at::cat({state * cell * in * (1 - in), state * cx * forget * (1 - forget),
+                 state * in * (1 - cell * cell), dh * t * out * (1 - out)},
+                1);
+    at::Tensor grad_bias;
+    if (has_bias)
+        grad_bias = grad_gates.sum(std::vector<int64_t>{0});
+    return {grad_gates, state * forget, grad_bias};
+}
+
+// workspace: reset | update | candidate | hidden candidate gate | hx. The reset
+// gate scales the hidden candidate, so the two layers are not simply summed.
+std::tuple<at::Tensor, at::Tensor> fused_gru_cell(
+    const at::Tensor &input_gates, const at::Tensor &hidden_gates, const at::Tensor &hx,
+    const Bias &input_bias, const Bias &hidden_bias) {
+    const auto input = biased(input_gates, input_bias).chunk(3, 1);
+    const auto hidden = biased(hidden_gates, hidden_bias).chunk(3, 1);
+    const at::Tensor reset = (input[0] + hidden[0]).sigmoid();
+    const at::Tensor update = (input[1] + hidden[1]).sigmoid();
+    const at::Tensor candidate = (input[2] + reset * hidden[2]).tanh();
+    return {(hx - candidate) * update + candidate,
+            at::cat({reset, update, candidate, hidden[2], hx}, 1)};
+}
+
+std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+fused_gru_cell_backward(const at::Tensor &grad_hy, const at::Tensor &workspace,
+                        bool has_bias) {
+    const auto parts = workspace.chunk(5, 1);
+    const at::Tensor &reset = parts[0], &update = parts[1], &candidate = parts[2];
+    const at::Tensor &hidden = parts[3], &hx = parts[4];
+    const at::Tensor inner =
+        grad_hy * (1 - update) * (1 - candidate * candidate);
+    const at::Tensor reset_gate = inner * hidden * reset * (1 - reset);
+    const at::Tensor update_gate = grad_hy * (hx - candidate) * update * (1 - update);
+    const at::Tensor grad_input = at::cat({reset_gate, update_gate, inner}, 1);
+    const at::Tensor grad_hidden = at::cat({reset_gate, update_gate, inner * reset}, 1);
+    at::Tensor grad_input_bias, grad_hidden_bias;
+    if (has_bias) {
+        grad_input_bias = grad_input.sum(std::vector<int64_t>{0});
+        grad_hidden_bias = grad_hidden.sum(std::vector<int64_t>{0});
+    }
+    return {grad_input, grad_hidden, grad_hy * update, grad_input_bias, grad_hidden_bias};
+}
+
+} // namespace
+} // namespace pytorch_vulkan
+
+TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
+    m.impl("_thnn_fused_lstm_cell", &pytorch_vulkan::fused_lstm_cell);
+    m.impl("_thnn_fused_lstm_cell_backward_impl",
+           &pytorch_vulkan::fused_lstm_cell_backward);
+    m.impl("_thnn_fused_gru_cell", &pytorch_vulkan::fused_gru_cell);
+    m.impl("_thnn_fused_gru_cell_backward", &pytorch_vulkan::fused_gru_cell_backward);
 }

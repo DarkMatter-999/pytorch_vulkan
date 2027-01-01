@@ -83,6 +83,8 @@ if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
                      src/vulkan/shaders/generated/interpolation_spv.sha256
                      src/vulkan/shaders/generated/nll_loss_spv.h
                      src/vulkan/shaders/generated/nll_loss_spv.sha256
+                     src/vulkan/shaders/generated/transformer_spv.h
+                     src/vulkan/shaders/generated/transformer_spv.sha256
                     src/vulkan/shaders/generated/f32_to_double_spv.h
                     src/vulkan/shaders/generated/linear_relu_backward_spv.h
                     src/vulkan/shaders/generated/linear_relu_backward_spv.sha256
@@ -370,6 +372,11 @@ if(BUILD_PYTHON_EXTENSION)
           src/vulkan/operators/loss.cpp src/vulkan/operators/loss.h
          src/vulkan/operators/out.cpp src/vulkan/operators/optimizer.cpp
           src/vulkan/operators/out.h src/vulkan/operators/capability.h
+          src/vulkan/operators/integer.cpp
+          src/vulkan/operators/select.cpp
+          src/vulkan/operators/elementwise.cpp
+          src/vulkan/operators/random.cpp
+          src/vulkan/operators/composite.cpp
           src/vulkan/operators/unary.cpp
          src/vulkan/operators/unary.h src/vulkan/operators/view.cpp
           src/vulkan/operators/view.h src/vulkan/operators/reduction.cpp
@@ -380,8 +387,10 @@ if(BUILD_PYTHON_EXTENSION)
               src/vulkan/operators/pooling.h src/vulkan/operators/comparison.cpp
               src/vulkan/operators/reduction_support.cpp src/vulkan/operators/reduction_support.h
               src/vulkan/operators/scan.cpp src/vulkan/operators/scan.h
+              src/vulkan/operators/autocast.cpp src/vulkan/operators/amp.cpp
               src/vulkan/operators/interpolation.cpp src/vulkan/operators/interpolation.h
               src/vulkan/operators/nll_loss.cpp src/vulkan/operators/nll_loss.h
+              src/vulkan/operators/transformer.cpp src/vulkan/operators/transformer.h
                src/vulkan/operators/comparison.h src/vulkan/operators/optimizer.h
                 src/vulkan/operators/normalization.cpp src/vulkan/operators/normalization.h
                 src/vulkan/operators/f32_to_double.cpp
@@ -505,7 +514,20 @@ if(BUILD_PYTHON_EXTENSION)
                                  ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/glsl/normalization.comp
                                               ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/operator_spv.h
                                   ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/operator_spv.sha256)
-       # An ordinary extension build verifies existing qualified artifacts;
+       add_custom_target(vulkan_elementwise_shader_integrity
+                         COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_elementwise_spv.py --check
+                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_elementwise_spv.py
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/glsl/elementwise.comp
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/glsl/select.comp
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/glsl/integer.comp
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/elementwise_spv.h
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/select_spv.h
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/integer_spv.h
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/elementwise_spv.sha256
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/select_spv.sha256
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/integer_spv.sha256)
+      add_dependencies(vulkan_platform vulkan_elementwise_shader_integrity)
+      # An ordinary extension build verifies existing qualified artifacts;
        # generation is never an implicit repair for source/compiler drift.
        add_dependencies(vulkan_platform
            vulkan_linear_relu_backward_shader_integrity
@@ -527,13 +549,17 @@ if(BUILD_PYTHON_EXTENSION)
                       COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_pooling_spv.py)
            add_test(NAME vulkan_interpolation_shader_integrity
                       COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_interpolation_spv.py)
+           add_test(NAME vulkan_transformer_shader_integrity
+                      COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_transformer_spv.py)
            add_test(NAME vulkan_nll_loss_shader_integrity
                       COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_nll_loss_spv.py)
            add_test(NAME vulkan_formatter_double_shader_integrity
                       COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_formatter_double_spv.py)
              add_test(NAME vulkan_pointwise_shader_integrity
                        COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_pointwise_spv.py)
-             add_test(NAME vulkan_operator_shader_integrity
+             add_test(NAME vulkan_elementwise_shader_integrity
+                   COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_elementwise_spv.py --check)
+         add_test(NAME vulkan_operator_shader_integrity
                        COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_operator_spv.py)
              add_test(NAME vulkan_linear_relu_backward_shader_integrity
                        COMMAND ${VULKAN_SHADER_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_linear_relu_backward_spv.py)
@@ -632,7 +658,12 @@ if(BUILD_PYTHON_EXTENSION)
                         src/vulkan/operators/f32_to_double.cpp
                         src/vulkan/operators/formatter_double.cpp
                         src/vulkan/operators/rnn.cpp
-                        src/vulkan/operators/pooling.cpp)
+                        src/vulkan/operators/pooling.cpp
+                        src/vulkan/operators/integer.cpp
+                        src/vulkan/operators/select.cpp
+                        src/vulkan/operators/elementwise.cpp
+                        src/vulkan/operators/random.cpp
+                        src/vulkan/operators/composite.cpp)
     target_compile_features(vulkan_transfer_tensor_test PRIVATE cxx_std_17)
     target_include_directories(vulkan_transfer_tensor_test PRIVATE ${TORCH_INCLUDE_DIRS})
     if(TORCH_CXX_FLAGS)

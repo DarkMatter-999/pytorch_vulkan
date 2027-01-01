@@ -64,6 +64,17 @@ VulkanBuffer::VulkanBuffer(const VulkanPlatform &platform, VkDeviceSize size,
     }
     pytorch_vulkan::with_vulkan_operation(platform.runtime_lifecycle(), [&] {
     const auto create_start = std::chrono::steady_clock::now();
+    requested_properties_ = memory_properties_;
+    VulkanBufferPool::Entry reused;
+    if (!any && platform.buffer_pool().take(size, requested_properties_, reused)) {
+        buffer_ = reused.buffer;
+        memory_ = reused.memory;
+        allocation_size_ = reused.allocation_size;
+        memory_properties_ = reused.properties;
+        mapped_base_ = reused.mapped;
+        platform_->record_buffer_created(size);
+        return;
+    }
 
     VkBufferCreateInfo buffer_info{};
     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -96,9 +107,14 @@ VulkanBuffer::VulkanBuffer(const VulkanPlatform &platform, VkDeviceSize size,
         get_memory_properties(ops, platform.physical_device(), &available_memory);
         memory_properties_ =
             available_memory.memoryTypes[allocation_info.memoryTypeIndex].propertyFlags;
-        const auto allocate = ops.allocate_memory
+        auto allocate = ops.allocate_memory
             ? ops.allocate_memory(ops.cookie, device_, &allocation_info, &memory_)
             : vkAllocateMemory(device_, &allocation_info, nullptr, &memory_);
+        if (allocate != VK_SUCCESS && !any) {
+            // Give pooled memory back to the driver and try once more.
+            VulkanBufferPool::destroy(device_, platform.buffer_pool().drain());
+            allocate = vkAllocateMemory(device_, &allocation_info, nullptr, &memory_);
+        }
         if (allocate !=
             VK_SUCCESS) {
             throw std::runtime_error("Could not allocate Vulkan buffer memory");
@@ -151,6 +167,8 @@ VulkanBuffer::~VulkanBuffer() {
                     .count());
         }
     } destroy_timer{platform_, destroy_start};
+    if (recycle())
+        return;
     if (mapped_base_ != nullptr) {
         unmap_memory();
         mapped_base_ = nullptr;
@@ -167,6 +185,33 @@ VulkanBuffer::~VulkanBuffer() {
         else
             vkFreeMemory(device_, memory_, nullptr);
     }
+}
+
+bool VulkanBuffer::poolable() const {
+    const auto &ops = resource_ops_for_testing_;
+    const auto &map = map_ops_for_testing_;
+    return !ops.create_buffer && !map.map && !map.unmap && !map.flush && !map.invalidate &&
+           !map.override_coherent_for_testing && !before_map_for_testing_;
+}
+
+bool VulkanBuffer::recycle() {
+    if (!poolable() || platform_->device_lost())
+        return false;
+    try {
+        std::vector<VulkanBufferPool::Entry> evicted;
+        if (!platform_->buffer_pool().put({buffer_, memory_, size_, allocation_size_,
+                                           requested_properties_, memory_properties_,
+                                           mapped_base_},
+                                          evicted))
+            return false;
+        VulkanBufferPool::destroy(device_, evicted);
+    } catch (const std::bad_alloc &) {
+        return false;
+    }
+    buffer_ = VK_NULL_HANDLE;
+    memory_ = VK_NULL_HANDLE;
+    mapped_base_ = nullptr;
+    return true;
 }
 
 VkBuffer VulkanBuffer::buffer() const { return buffer_; }

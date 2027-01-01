@@ -1,4 +1,6 @@
 #include "cat.h"
+#include "half.h"
+#include "integer.h"
 
 #include <algorithm>
 #include <ATen/WrapDimUtils.h>
@@ -245,11 +247,42 @@ at::Tensor cat(const at::TensorList &inputs, int64_t dim) {
 }
 
 namespace {
+// Other dtypes copy each piece into its slice of the result.
+at::Tensor cat_by_copy(const std::vector<at::Tensor> &values, int64_t dim) {
+  dim = at::maybe_wrap_dim(dim, values[0].dim());
+  std::vector<int64_t> sizes = values[0].sizes().vec();
+  sizes[dim] = 0;
+  for (const auto &value : values) {
+    TORCH_CHECK(value.scalar_type() == values[0].scalar_type() && value.dim() == values[0].dim(),
+                "Vulkan cat requires inputs of one dtype and rank");
+    for (int64_t i = 0; i < value.dim(); ++i)
+      TORCH_CHECK(i == dim || value.size(i) == sizes[i], "Sizes of tensors must match");
+    sizes[dim] += value.size(dim);
+  }
+  at::Tensor result = at::empty(sizes, values[0].options());
+  int64_t offset = 0;
+  for (const auto &value : values) {
+    if (value.numel() != 0)
+      result.narrow(dim, offset, value.size(dim)).copy_(value);
+    offset += value.size(dim);
+  }
+  return result;
+}
 at::Tensor cat_dispatch(const c10::IListRef<at::Tensor> &inputs, int64_t dim) {
   std::vector<at::Tensor> values;
   values.reserve(inputs.size());
   for (const auto &input : inputs) values.push_back(input);
+  if (!values.empty()) {
+        // Mixed input types promote like the stock backends.
+        at::ScalarType type = values[0].scalar_type();
+        for (const auto &value : values) type = c10::promoteTypes(type, value.scalar_type());
+        for (auto &value : values)
+            if (value.scalar_type() != type) value = pytorch_vulkan::integer::convert(value, type);
+  }
+  // The cat shader handles up to four dimensions.
+  if (!values.empty() && (values[0].scalar_type() != at::kFloat || values[0].dim() > 4))
+    return cat_by_copy(values, dim);
   return pytorch_vulkan::cat(at::TensorList(values), dim);
 }
 }
-TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) { m.impl("cat", TORCH_FN(cat_dispatch)); }
+TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) { m.impl("cat", pytorch_vulkan::half::promoting<&cat_dispatch>); }

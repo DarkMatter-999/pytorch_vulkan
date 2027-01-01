@@ -21,7 +21,7 @@
           "cases": [
             "attention.bmm.forward_backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -31,7 +31,7 @@
           "cases": [
             "matrix.graph.bmm.generated"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async",
@@ -126,7 +126,7 @@
             "aten._adaptive_avg_pool2d.global",
             "aten._adaptive_avg_pool2d.global.strided"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -215,7 +215,7 @@
           "cases": [
             "aten._adaptive_avg_pool2d.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -295,7 +295,7 @@
           "cases": [
             "transfer.copy_from.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -377,7 +377,7 @@
             "reduction.log-softmax.default.rank1",
             "reduction.log-softmax.default.wide"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -473,7 +473,7 @@
           "cases": [
             "reduction.log-softmax.dim"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -553,7 +553,7 @@
           "cases": [
             "reduction.log-softmax.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -633,7 +633,7 @@
           "cases": [
             "view.reshape-alias.metadata"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -713,7 +713,7 @@
           "cases": [
             "reduction.softmax.default"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -793,7 +793,7 @@
           "cases": [
             "reduction.softmax.dim"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -873,7 +873,7 @@
           "cases": [
             "reduction.softmax.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -953,7 +953,7 @@
           "cases": [
             "transfer.to_copy.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1033,7 +1033,7 @@
           "cases": [
             "unary.abs.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1114,7 +1114,7 @@
             "arithmetic.autograd.add-scalar",
             "scalar.add.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1202,7 +1202,7 @@
           "cases": [
             "out.add.scalar.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1283,7 +1283,7 @@
             "arithmetic.autograd.add-tensor",
             "binary.add.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1332,7 +1332,7 @@
           "supported": false
         },
         {
-          "name": "binary.add.broadcast.rejected",
+          "name": "binary.add.incompatible-broadcast.rejected",
           "supported": false
         }
       ],
@@ -1383,7 +1383,7 @@
           "cases": [
             "out.add.tensor.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1463,7 +1463,7 @@
           "cases": [
             "optimizer.add.inplace"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1498,6 +1498,10 @@
         {
           "name": "optimizer.add.inplace",
           "supported": true
+        },
+        {
+          "name": "inplace.add.partial-overlap.rejected",
+          "supported": false
         }
       ],
       "tests": [
@@ -1543,7 +1547,7 @@
           "cases": [
             "optimizer.addcdiv.inplace"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1623,7 +1627,7 @@
           "cases": [
             "optimizer.addcmul.inplace"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1704,7 +1708,7 @@
             "addmm.forward",
             "matrix.graph.addmm.generated"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1803,7 +1807,7 @@
           "cases": [
             "addmm.out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1884,7 +1888,7 @@
           "cases": [
             "reduction.amax.default"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -1964,7 +1968,7 @@
           "cases": [
             "reduction.amax.dim"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -2044,7 +2048,7 @@
           "cases": [
             "reduction.amin.default"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -2124,7 +2128,7 @@
           "cases": [
             "reduction.amin.dim"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -2206,7 +2210,7 @@
             "indexing.argmax.optional-dim.keepdim",
             "indexing.argmax.strided"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -2296,7 +2300,7 @@
           "cases": [
             "view.as-strided.metadata"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -2397,7 +2401,7 @@
             "convolution.transposed.forward.bias-absent",
             "convolution.transposed.forward.bias-present"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -2668,7 +2672,7 @@
             "convolution.transposed.backward.bias-present.mask-110",
             "convolution.transposed.backward.bias-present.mask-111"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -2994,7 +2998,7 @@
           "cases": [
             "transfer.copy.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3074,7 +3078,7 @@
           "cases": [
             "optimizer.div.scalar"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3156,7 +3160,7 @@
             "scalar-division.rank1",
             "scalar-division.rank2"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3257,7 +3261,7 @@
           "cases": [
             "transfer.empty.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3337,7 +3341,7 @@
           "cases": [
             "transfer.empty_strided.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3417,7 +3421,7 @@
           "cases": [
             "unary.gelu.tanh.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3497,7 +3501,7 @@
           "cases": [
             "unary.gelu.tanh.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3577,7 +3581,7 @@
           "cases": [
             "optimizer.lerp.out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3657,7 +3661,7 @@
           "cases": [
             "optimizer.lerp.inplace"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3739,7 +3743,7 @@
             "linear.forward",
             "linear.forward.strided"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -3832,7 +3836,7 @@
             "linear.rank8.offset-transposed.bias-present.no-grad",
             "linear.rank8.offset-transposed.bias-present.trainable"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "stock_linear",
           "modes": [
             "async"
@@ -4380,7 +4384,7 @@
             "masked-select.bool-mask",
             "masked-select.strided-value-view"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -4474,7 +4478,7 @@
             "reduction.mean.empty-dim",
             "reduction.mean.optional-dim"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -4564,7 +4568,7 @@
           "cases": [
             "mm.forward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -4574,7 +4578,7 @@
           "cases": [
             "matrix.graph.mm.generated"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async",
@@ -4673,7 +4677,7 @@
             "g1.matmul.vv.at",
             "g1.matmul.vv.torch-matmul"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "g1",
           "modes": [
             "async"
@@ -4900,7 +4904,7 @@
             "g2.zero-batch.none.grad-mode.@",
             "g2.zero-batch.none.grad-mode.matmul"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "g2",
           "modes": [
             "async",
@@ -6289,7 +6293,7 @@
             "loss.mse.rank1",
             "loss.mse.sum"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -6388,7 +6392,7 @@
             "mse-ad.scalar-sum-target.functional",
             "mse-ad.scalar-sum-target.module"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "mse",
           "modes": [
             "async",
@@ -7133,7 +7137,7 @@
           "cases": [
             "loss.mse.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7214,7 +7218,7 @@
             "arithmetic.autograd.mul-scalar",
             "scalar.mul.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7302,7 +7306,7 @@
           "cases": [
             "out.mul.scalar.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7383,7 +7387,7 @@
             "arithmetic.autograd.mul-tensor",
             "binary.mul.float32.empty"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7395,7 +7399,7 @@
             "g1.mul.broadcast.rank2",
             "g1.mul.broadcast.rank3-rank2"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "g1",
           "modes": [
             "async"
@@ -7515,7 +7519,7 @@
           "cases": [
             "out.mul.tensor.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7595,7 +7599,7 @@
           "cases": [
             "optimizer.mul.scalar.inplace"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7678,7 +7682,7 @@
             "normalization.native-batch-norm.4d",
             "normalization.native-batch-norm.4d-single-channel"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7781,7 +7785,7 @@
             "normalization.native-batch-norm-backward",
             "normalization.native-batch-norm-backward.4d"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7872,7 +7876,7 @@
             "unary.neg.float32",
             "unary.neg.float32.strided"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -7978,7 +7982,7 @@
             "classification.nll-backward.weighted.sum",
             "classification.nll-backward.wide"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8106,7 +8110,7 @@
             "classification.nll-backward-out.rank2.none",
             "classification.nll-backward-out.rank2.sum"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8227,7 +8231,7 @@
             "classification.nll-forward.weighted.total-weight",
             "classification.nll-forward.wide"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8369,7 +8373,7 @@
             "classification.nll-forward-out.rank2.none",
             "classification.nll-forward-out.rank2.sum"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8481,7 +8485,7 @@
           "cases": [
             "reduction.prod.default"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8561,7 +8565,7 @@
           "cases": [
             "reduction.prod.dim"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8641,7 +8645,7 @@
           "cases": [
             "unary.relu.float32.empty"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8723,7 +8727,7 @@
             "view.reshape.float32",
             "view.reshape.offset-copy.second-order"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8818,7 +8822,7 @@
           "cases": [
             "scalar.rsub.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8898,7 +8902,7 @@
           "cases": [
             "out.rsub.scalar.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -8979,7 +8983,7 @@
             "unary.sigmoid.float32",
             "unary.sigmoid.float32.empty"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9069,7 +9073,7 @@
           "cases": [
             "unary.sigmoid.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9149,7 +9153,7 @@
           "cases": [
             "optimizer.sqrt.out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9229,7 +9233,7 @@
           "cases": [
             "scalar.sub.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9309,7 +9313,7 @@
           "cases": [
             "out.sub.scalar.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9389,7 +9393,7 @@
           "cases": [
             "binary.sub.float32.strided"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9469,7 +9473,7 @@
           "cases": [
             "out.sub.tensor.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9553,7 +9557,7 @@
             "reduction.sum.expanded-readable-input",
             "reduction.sum.keepdim.strided"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9604,10 +9608,6 @@
         {
           "name": "reduction.sum.expanded-readable-input",
           "supported": true
-        },
-        {
-          "name": "reduction.sum.mixed-expanded-overlap.rejected",
-          "supported": false
         }
       ],
       "tests": [
@@ -9665,7 +9665,7 @@
           "cases": [
             "unary.tanh.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9745,7 +9745,7 @@
           "cases": [
             "unary.tanh.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9826,7 +9826,7 @@
             "view.view.metadata",
             "view.view.trainable-seed"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -9914,7 +9914,7 @@
           "cases": [
             "optimizer.zero.inplace"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -10330,7 +10330,7 @@
           "cases": [
             "out.interpolation.nearest-exact.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -10411,7 +10411,7 @@
           "cases": [
             "unary.abs-out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -10491,7 +10491,7 @@
           "cases": [
             "inplace.add-scalar"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -10715,7 +10715,7 @@
           "cases": [
             "comparison.argmax-out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -10892,7 +10892,7 @@
             "out.pool.avg.backward",
             "out.pool.avg.backward.rank3"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -11178,7 +11178,7 @@
           "cases": [
             "comparison.bitwise-and-out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -11505,7 +11505,7 @@
             "cat.rank3.forward",
             "cat.rank4.native-seed"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -11643,7 +11643,7 @@
             "unary.ceil.float32.empty",
             "unary.ceil.float32.strided"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -11752,7 +11752,7 @@
             "unary.ceil-out",
             "unary.ceil-out.empty"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -11938,7 +11938,7 @@
           "cases": [
             "convolution.backward-overrideable.bias-present.mask-111"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -12018,7 +12018,7 @@
           "cases": [
             "convolution.graph.overrideable.first"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -12151,7 +12151,7 @@
             "g1.dot.rank1.grad-a-wrt-b",
             "g1.dot.rank1.grad-b-wrt-a"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "g1",
           "modes": [
             "async"
@@ -12253,7 +12253,7 @@
             "g1.mv.rank2-rank1.grad-m-wrt-x",
             "g1.mv.rank2-rank1.grad-x-wrt-m"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "g1",
           "modes": [
             "async"
@@ -12402,7 +12402,7 @@
           "cases": [
             "comparison.eq-tensor-out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -12530,7 +12530,7 @@
           "cases": [
             "inplace.fill-scalar"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -12707,7 +12707,7 @@
             "unary.gelu-out",
             "unary.gelu-out.empty"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -12750,10 +12750,6 @@
         },
         {
           "name": "unary.gelu-out.dtype.rejected",
-          "supported": false
-        },
-        {
-          "name": "unary.gelu-out.approximate-none.rejected",
           "supported": false
         }
       ],
@@ -13329,7 +13325,7 @@
           "cases": [
             "comparison.isfinite"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -14095,7 +14091,7 @@
             "reductions-expansion.max.rank7",
             "reductions-expansion.max.rank8"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "reductions",
           "modes": [
             "async"
@@ -14309,7 +14305,7 @@
             "pooling.max-pool2d.rank3",
             "pooling.max-pool2d.rank3.indices"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -14511,7 +14507,7 @@
           "cases": [
             "reduction.mean.default"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -14591,7 +14587,7 @@
           "cases": [
             "reduction.mean.out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -14685,7 +14681,7 @@
             "reductions-expansion.min.rank7",
             "reductions-expansion.min.rank8"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "reductions",
           "modes": [
             "async"
@@ -14983,7 +14979,7 @@
           "cases": [
             "inplace.mul-tensor"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -15164,7 +15160,7 @@
             "normalization.native-layer-norm.non-affine",
             "normalization.native-layer-norm.zero-width"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -15295,7 +15291,7 @@
             "normalization.native-layer-norm-backward.non-affine",
             "normalization.native-layer-norm-backward.zero-width"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -15413,7 +15409,7 @@
           "cases": [
             "comparison.ne-scalar-out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -15493,7 +15489,7 @@
           "cases": [
             "comparison.ne-tensor"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -15625,7 +15621,7 @@
           "cases": [
             "unary.neg-out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -15857,7 +15853,7 @@
           "cases": [
             "unary.relu-out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -16274,7 +16270,7 @@
             "unary.sigmoid-out",
             "unary.sigmoid-out.empty"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -16508,7 +16504,7 @@
           "cases": [
             "inplace.sub-scalar"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -16588,7 +16584,7 @@
           "cases": [
             "inplace.sub-tensor"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -16668,7 +16664,7 @@
           "cases": [
             "reduction.sum.intlist.out"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -16749,7 +16745,7 @@
             "arithmetic.autograd.sum-default",
             "reduction.sum.default"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -16838,7 +16834,7 @@
             "unary.tanh-out",
             "unary.tanh-out.empty"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -17120,7 +17116,7 @@
           "cases": [
             "out.interpolation.bilinear.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -17249,7 +17245,7 @@
           "cases": [
             "out.interpolation.nearest.backward"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -17425,8 +17421,8 @@
           "float32"
         ]
       },
-      "empty": "empty_rejected",
-      "execution_contract": "rejected_before_vulkan",
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
       "inplace": "validated_exact_alias_inplace",
       "layouts": [
         "strided",
@@ -17437,7 +17433,7 @@
         "max": 8,
         "min": 0
       },
-      "reason": "explicit_source_rejection",
+      "reason": "deferred_contract",
       "required_vulkan_features": [],
       "scalar_constraints": [
         "none"
@@ -17446,7 +17442,7 @@
       "shape_constraints": [
         "unwitnessed"
       ],
-      "status": "rejected",
+      "status": "deferred",
       "test_cases": [],
       "tests": [
         "tests/python/test_vulkan_operator_capabilities.py"
@@ -17580,7 +17576,7 @@
             "pooling.avg-pool2d.empty-batch",
             "pooling.avg-pool2d.rank3"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -17706,7 +17702,7 @@
             "pooling.avg-pool2d-backward.empty-batch",
             "pooling.avg-pool2d-backward.rank3"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -17816,7 +17812,7 @@
             "pooling.max-pool2d-backward.empty-batch",
             "pooling.max-pool2d-backward.rank3"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -17929,7 +17925,7 @@
             "interpolation.nearest.identity",
             "interpolation.nearest.scale-hint"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18053,7 +18049,7 @@
             "interpolation.nearest-backward.empty-batch",
             "interpolation.nearest-backward.scale-hint"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18166,7 +18162,7 @@
             "interpolation.nearest-exact.identity",
             "interpolation.nearest-exact.scale-hint"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18286,7 +18282,7 @@
             "interpolation.nearest-exact-backward.empty-batch",
             "interpolation.nearest-exact-backward.scale-hint"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18395,7 +18391,7 @@
             "interpolation.bilinear.identity",
             "interpolation.bilinear.scale-hint"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18516,7 +18512,7 @@
             "interpolation.bilinear-backward.empty-batch",
             "interpolation.bilinear-backward.scale-hint"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18624,7 +18620,7 @@
           "cases": [
             "sequence.stack.float32"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18706,7 +18702,7 @@
             "pin.memory.f32.rank2",
             "pin.memory.f32.rank2.stride-holes"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18806,7 +18802,7 @@
             "pin.is-pinned.pinned-input",
             "pin.is-pinned.pinned-view"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "conformance",
           "modes": [
             "async"
@@ -18879,6 +18875,6150 @@
     },
     {
       "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_index_put_impl_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_prelu_kernel.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_prelu_kernel_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_thnn_fused_gru_cell.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_thnn_fused_gru_cell_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_thnn_fused_lstm_cell.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_thnn_fused_lstm_cell_backward_impl.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::_transformer_encoder_layer_fwd.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::all.all_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::all.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::any.all_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::any.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::arange.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::arange.start",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::arange.start_step",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::atan2.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::bernoulli_.Tensor",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::binary_cross_entropy.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::bincount.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::clamp.Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::clamp_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::clamp_max.Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::clamp_max.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::clamp_max_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::clamp_min.Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::clamp_min_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::copysign.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::cos.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::cumsum.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::div.Tensor_mode",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::div.out_mode",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::elu.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::elu_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::elu_backward.grad_input",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::embedding_dense_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::equal.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::erf.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::floor.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::floor_divide.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::floor_divide.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::fmax.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::fmin.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::fmod.Scalar_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::fmod.Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::gather.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::glu.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::glu_backward.grad_input",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::hardswish.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::hardswish.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::hardtanh.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::hardtanh_backward.grad_input",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::huber_loss.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::huber_loss.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::huber_loss_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::huber_loss_backward.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::hypot.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::index.Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::index_add.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::index_add_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::index_select.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::leaky_relu_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::lerp.Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::linalg_vector_norm.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::linspace.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::logaddexp.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::logical_and.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::logical_and_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::logical_not.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::logical_or.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::logical_xor.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::logspace.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::masked_fill_.Scalar",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::masked_scatter_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::max.dim",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::min.dim",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::mish.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::mish_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::native_group_norm_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::pow.Scalar_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::pow.Tensor_Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::pow_.Scalar",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::pow_.Tensor",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::random_.from",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::random_.to",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::reflection_pad1d.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::reflection_pad2d.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::reflection_pad3d.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::remainder.Scalar_Tensor",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::remainder.Scalar_Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::remainder.Scalar_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::remainder.Tensor_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::replication_pad1d.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::replication_pad2d.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::replication_pad3d.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::roll.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::rsqrt.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::rsub.Tensor",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::scatter.src_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::scatter.value_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::scatter_.src",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::scatter_.value",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::scatter_add.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::scatter_add_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::sign.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::silu_.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::sin.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::smooth_l1_loss.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::smooth_l1_loss.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::smooth_l1_loss_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::smooth_l1_loss_backward.grad_input",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::softplus.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::softplus_backward.grad_input",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::sort.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::sort.stable",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::std.correction",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::std_mean.correction",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::topk.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::tril.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::triu.out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::unfold.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::unfold_backward.default",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::var.correction",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::var_mean.correction",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::where.self",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::where.self_out",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::xlogy.OutScalar_Other",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::xlogy.OutScalar_Self",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
+      "autograd": "not_applicable",
+      "device": {
+        "index": 0,
+        "type": "PrivateUse1"
+      },
+      "dtypes": {
+        "inputs": [
+          "float32"
+        ],
+        "outputs": [
+          "float32"
+        ]
+      },
+      "empty": "empty_deferred",
+      "execution_contract": "deferred_before_vulkan",
+      "inplace": "not_applicable",
+      "layouts": [
+        "strided",
+        "non-overlapping"
+      ],
+      "out": "not_applicable",
+      "ranks": {
+        "max": 8,
+        "min": 0
+      },
+      "reason": "deferred_contract",
+      "required_vulkan_features": [],
+      "scalar_constraints": [
+        "none"
+      ],
+      "schema": "aten::xlogy.OutTensor",
+      "shape_constraints": [
+        "unwitnessed"
+      ],
+      "status": "deferred",
+      "test_cases": [],
+      "tests": [
+        "tests/python/test_vulkan_operator_capabilities.py"
+      ],
+      "witnesses": {
+        "cases": [],
+        "dtypes": [],
+        "pairs": [],
+        "ranks": []
+      }
+    },
+    {
+      "aliasing": "no_overlap",
       "autograd": "first_order_or_none",
       "device": {
         "index": 0,
@@ -18915,7 +25055,7 @@
             "reductions-expansion.prod.rank7",
             "reductions-expansion.prod.rank8"
           ],
-          "epoch": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+          "epoch": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
           "family": "reductions",
           "modes": [
             "async"
@@ -19499,17 +25639,17 @@
     }
   ],
   "evidence_epoch": {
-    "build_receipt_digest": "b2317719924f6f2416667889733ca63e08960b4a8ef873a3be5bbb213a45d385",
+    "build_receipt_digest": "1436feb7d8a0982bae65a40ebd7d7bbb3eaa7b49d1bd902c838a1f8131c67ee3",
     "environment": {
       "device": "vk:0",
-      "driver": "radv Mesa 26.3.1-arch1.3",
+      "driver": "radv Mesa 26.3.2-arch1.2",
       "hardware": "AMD Radeon Graphics (RADV RENOIR)",
       "pytorch_git_revision": "e4ee3be4063b7c430974252fdf7db42273388d86",
       "pytorch_version": "2.4.0+cpu",
       "vulkan_api_version": "1.4.363",
-      "vulkan_instance_version": "1.4.363"
+      "vulkan_instance_version": "1.4.370"
     },
-    "epoch_id": "e4d3d2bd7fb304e80960ad844ad0ac364e19f5962464c1264368b603cb5fd39c",
+    "epoch_id": "59da6b685d2ea3d491930149fef8f597f061a0415f6f16ad17358d5ea1bea2b1",
     "ledger_sha256": "16aece18fc3b2a1d930c1b6005f386345706d7b22e412948bfa40b973c559ea3",
     "modes": [
       "async",

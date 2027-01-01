@@ -1,4 +1,5 @@
 #include "out.h"
+#include "half.h"
 
 #include <torch/library.h>
 
@@ -12,5 +13,5 @@ at::Tensor &div_scalar_inplace(at::Tensor &self, const at::Scalar &other) {
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("div_.Scalar", &pytorch_vulkan::div_scalar_inplace);
+    m.impl("div_.Scalar", pytorch_vulkan::half::promoting<&pytorch_vulkan::div_scalar_inplace>);
 }

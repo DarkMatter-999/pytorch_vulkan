@@ -49,6 +49,54 @@ struct VulkanInterpolation2dGeometry {
     bool align_corners;
 };
 
+// Push constants of transformer.comp.
+struct TransformerParams {
+    uint32_t operation = 0;
+    uint32_t count = 0;
+    uint32_t a_offset = 0;
+    uint32_t b_offset = 0;
+    uint32_t out_offset = 0;
+    uint32_t dim0 = 0;
+    uint32_t dim1 = 0;
+    uint32_t dim2 = 0;
+    int32_t start = 0;
+    int32_t step = 0;
+};
+
+/// Push constants of elementwise.comp.
+struct ElementwiseParams {
+    uint32_t count;
+    uint32_t offset;
+    uint32_t operation;
+    float a;
+    float b;
+    float c;
+    uint32_t second_offset;
+    uint32_t seed_low;
+    uint32_t seed_high;
+    uint32_t call_low;
+    uint32_t call_high;
+};
+
+/// Push constants of select.comp.
+struct SelectParams {
+    uint32_t count;
+    uint32_t operation;
+    uint32_t flags;
+    uint32_t a_offset;
+    uint32_t b_offset;
+    uint32_t mask_offset;
+    float a_scalar;
+    float b_scalar;
+};
+
+/// Push constants of integer.comp.
+struct IntegerParams {
+    uint32_t count, operation, a_type, b_type, out_type, flags;
+    uint32_t a_offset, b_offset, c_offset, line_length, inner;
+    uint32_t a_low, a_high, b_low, b_high;
+};
+
 class VulkanCompute final {
   public:
     explicit VulkanCompute(const VulkanPlatform &platform);
@@ -76,6 +124,17 @@ class VulkanCompute final {
                              const VulkanTensorLayout &tensor_layout, VkBuffer output,
                              const VulkanTensorLayout &output_layout,
                              uint32_t operation = 0, bool bool_dtype = false) const;
+    void integer(const VulkanBuffer *const *inputs,
+                 const VulkanTensorLayout *const *input_layouts, const VulkanBuffer &output,
+                 const VulkanTensorLayout &output_layout, const IntegerParams &params,
+                 uint32_t invocations) const;
+    void select(const VulkanBuffer *const *inputs,
+                const VulkanTensorLayout *const *input_layouts, const VulkanBuffer &output,
+                const VulkanTensorLayout &output_layout, const SelectParams &params) const;
+    void elementwise(const VulkanBuffer *const *inputs,
+                     const VulkanTensorLayout *const *input_layouts,
+                     const VulkanBuffer &output, const VulkanTensorLayout &output_layout,
+                     const ElementwiseParams &params) const;
     void unary(VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer output,
                const VulkanTensorLayout &output_layout, uint32_t operation,
                bool bool_dtype = false) const;
@@ -168,7 +227,7 @@ class VulkanCompute final {
               float alpha = 1.0F, float beta = 0.0F, bool has_bias = false,
                uint32_t batch_count = 0, uint32_t batch_stride_a = 0,
                 uint32_t batch_stride_b = 0, uint32_t batch_stride_c = 0,
-                uint32_t batch_stride_d = 0) const;
+                uint32_t batch_stride_d = 0, bool relu = false) const;
     void validate_gemm_preflight(const VulkanTensorLayout &a_layout,
                                  const VulkanTensorLayout &b_layout,
                                  const VulkanTensorLayout &output_layout, uint32_t m,
@@ -275,6 +334,12 @@ class VulkanCompute final {
                               uint32_t input_count, uint32_t output_count,
                               uint32_t invocation_count, const void *params,
                               uint32_t params_size, bool nll_loss) const;
+    // Two inputs (bindings 0, 1) and two outputs (bindings 2, 3).
+    void transformer(const VulkanBuffer *const *inputs,
+                     const VulkanTensorLayout *const *input_layouts,
+                     const VulkanBuffer *const *outputs,
+                     const VulkanTensorLayout *const *output_layouts,
+                     const TransformerParams &params) const;
     void f32_to_double(VkBuffer input, VkBuffer output, VkDeviceSize input_bytes,
                        VkDeviceSize output_bytes, uint32_t element_count) const;
     void formatter_double(VkBuffer input, VkBuffer rhs, VkBuffer output,
@@ -450,13 +515,29 @@ class VulkanCompute final {
     VkShaderModule interpolation_shader_ = VK_NULL_HANDLE;
     VkPipeline interpolation_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout normalization_descriptor_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout elementwise_descriptor_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout select_op_descriptor_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout int_op_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout normalization_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout elementwise_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout select_op_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout int_op_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule normalization_shader_ = VK_NULL_HANDLE;
+    VkShaderModule elementwise_shader_ = VK_NULL_HANDLE;
+    VkShaderModule select_op_shader_ = VK_NULL_HANDLE;
+    VkShaderModule int_op_shader_ = VK_NULL_HANDLE;
     VkPipeline normalization_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline elementwise_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline select_op_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline int_op_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout nll_loss_descriptor_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout transformer_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout transformer_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule nll_loss_shader_ = VK_NULL_HANDLE;
+    VkShaderModule transformer_shader_ = VK_NULL_HANDLE;
     VkPipeline nll_loss_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline transformer_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout masked_count_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout masked_count_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule masked_count_shader_ = VK_NULL_HANDLE;

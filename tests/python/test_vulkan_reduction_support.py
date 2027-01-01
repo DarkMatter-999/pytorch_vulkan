@@ -75,14 +75,13 @@ def test_long_division_conversion_independent_varied_numerators(divisor):
     torch.testing.assert_close(host(actual), seed / rounded, rtol=1e-6, atol=0)
 
 
-@pytest.mark.parametrize('bad', ['vector', 'cpu_vector', 'bool', 'index_provenance', 'meta_device'])
+@pytest.mark.parametrize('bad', ['cpu_vector', 'bool', 'meta_device'])
 def test_count_division_invalid_operands_zero_work(bad):
     lhs = torch.tensor([6.]).to('vk:0')
     rhs = torch.tensor([3], dtype=torch.int64).to('vk:0')
     if bad == 'cpu_vector': rhs = torch.tensor([3], dtype=torch.int64)
     if bad == 'meta_device': rhs = torch.empty((), dtype=torch.int64, device='meta')
     if bad == 'bool': rhs = torch.tensor(True).to('vk:0')
-    if bad == 'index_provenance': rhs = torch.tensor([1., 3., 2.]).to('vk:0').argmax()
     pytorch_vulkan._C.synchronize()
     pytorch_vulkan._C.reset_execution_counters()
     with pytest.raises(RuntimeError): lhs / rhs
@@ -90,24 +89,32 @@ def test_count_division_invalid_operands_zero_work(bad):
 
 
 @pytest.mark.parametrize('dtype', [torch.float32, torch.bool, torch.int32])
-def test_bool_count_unsupported_dtype_zero_work(dtype):
-    mask = torch.tensor([True, False]).to('vk:0')
-    pytorch_vulkan._C.synchronize()
-    pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError): mask.sum(dtype=dtype)
-    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 0, 0, 0)
+def test_bool_count_with_requested_dtype_matches_cpu(dtype):
+    mask = torch.tensor([True, False, True])
+    expected = mask.sum(dtype=dtype)
+    actual = mask.to('vk:0').sum(dtype=dtype)
+    assert actual.dtype == expected.dtype
+    torch.testing.assert_close(host(actual), expected)
 
 
-def test_bool_count_explicit_long_and_not_validated_label():
+def test_bool_count_explicit_long_works_as_label():
     mask = torch.tensor([True, False]).to('vk:0')
     count = mask.sum(dtype=torch.int64)
     torch.testing.assert_close(host(count), torch.tensor(1))
     logits = torch.tensor([[1., 2., 3.]]).to('vk:0')
-    pytorch_vulkan._C.synchronize()
-    pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match='provenance'):
-        torch.nn.functional.nll_loss(logits, count.reshape(1))
-    assert pytorch_vulkan._C.execution_counter_snapshot() == (0, 0, 0, 0)
+    loss = torch.nn.functional.nll_loss(logits, count.reshape(1))
+    torch.testing.assert_close(host(loss), torch.tensor(-2.))
+
+
+@pytest.mark.parametrize('source', ['vector', 'argmax'])
+def test_float_divided_by_integer_tensor_matches_cpu(source):
+    def evaluate(device):
+        lhs = torch.tensor([6.]).to(device)
+        if source == 'vector':
+            return lhs / torch.tensor([3]).to(device)
+        return lhs / torch.tensor([1., 3., 2.]).to(device).argmax()
+
+    torch.testing.assert_close(host(evaluate('vk:0')), evaluate('cpu'))
 
 
 def test_eq_incompatible_broadcast_zero_work():

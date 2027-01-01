@@ -7,6 +7,13 @@
 
 namespace pytorch_vulkan {
 
+// Backward functions read saved tensors before turning autograd off: under
+// non-reentrant checkpointing that read re-runs the forward pass.
+//
+// Forward functions save an output as output.detach(). PyTorch sets grad_fn
+// before packing saved tensors, so a pack that throws (checkpoint's early stop)
+// would otherwise leak the cycle output -> grad_fn -> saved output.
+
 using RawUnaryForward = at::Tensor (*)(const at::Tensor &);
 using RawUnaryBackward = at::Tensor (*)(const at::Tensor &, const at::Tensor &);
 using RawUnaryNoSaveBackward = at::Tensor (*)(const at::Tensor &);
@@ -36,13 +43,14 @@ class UnaryAutogradFunctionSaved
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grad_outputs[0].defined()) {
             return {at::Tensor()};
         }
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return with_vulkan_operation(allocation_runtime(incoming_grad_outputs[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grad_outputs = std::move(incoming_grad_outputs);
-        return {Backward(ctx->get_saved_variables()[0], grad_outputs[0])};
+        return {Backward(saved[0], grad_outputs[0])};
         });
     }
 };
@@ -62,7 +70,7 @@ class UnaryAutogradFunctionSavedOutput
         return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         at::AutoDispatchBelowAutograd guard;
         at::Tensor output = Forward(input);
-        ctx->save_for_backward({output});
+        ctx->save_for_backward({output.detach()});
         return output;
         });
     }
@@ -70,13 +78,14 @@ class UnaryAutogradFunctionSavedOutput
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grad_outputs[0].defined()) {
             return {at::Tensor()};
         }
+        const auto saved = ctx->get_saved_variables();
+        at::AutoDispatchBelowAutograd guard;
         return with_vulkan_operation(allocation_runtime(incoming_grad_outputs[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grad_outputs = std::move(incoming_grad_outputs);
-        return {Backward(ctx->get_saved_variables()[0], grad_outputs[0])};
+        return {Backward(saved[0], grad_outputs[0])};
         });
     }
 };
@@ -149,16 +158,19 @@ class BinaryTensorAutogradFunction
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grad_outputs) {
-        at::AutoDispatchBelowAutograd guard;
         if (!incoming_grad_outputs[0].defined()) {
             return {at::Tensor(), at::Tensor(), at::Tensor()};
         }
+        torch::autograd::variable_list saved;
+        if constexpr (SaveOperands) {
+            saved = ctx->get_saved_variables();
+        }
+        at::AutoDispatchBelowAutograd guard;
         return with_vulkan_operation(allocation_runtime(incoming_grad_outputs[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
         auto grad_outputs = std::move(incoming_grad_outputs);
         at::Tensor lhs;
         at::Tensor rhs;
         if constexpr (SaveOperands) {
-            auto saved = ctx->get_saved_variables();
             lhs = saved[0];
             rhs = saved[1];
         }

@@ -1,4 +1,5 @@
 #include "normalization.h"
+#include "half.h"
 
 #include "capability.h"
 #include "vulkan_allocator.h"
@@ -16,182 +17,10 @@
 
 namespace pytorch_vulkan {
 namespace {
-void validate(const at::Tensor &tensor, const char *name, bool channel,
-              int64_t channels = 0) {
-    TORCH_CHECK(tensor.device() == c10::Device(c10::DeviceType::PrivateUse1, 0),
-                "Vulkan native_batch_norm ", name, " requires vk:0");
-    TORCH_CHECK(tensor.scalar_type() == at::kFloat && tensor.layout() == at::kStrided,
-                "Vulkan native_batch_norm ", name, " requires strided float32");
-    TORCH_CHECK(tensor.is_contiguous(), "Vulkan native_batch_norm ", name,
-                " requires contiguous tensors");
-    if (channel)
-        TORCH_CHECK(tensor.dim() == 1 && tensor.size(0) == channels,
-                    "Vulkan native_batch_norm ", name, " requires ", channels,
-                    " channels, got ", tensor.size(0));
-}
-void validate_input(const at::Tensor &input) {
-    validate(input, "input", false);
-    TORCH_CHECK(input.dim() == 2 || input.dim() == 4,
-                "Vulkan native_batch_norm requires 2-D (N,C) or 4-D (N,C,H,W) "
-                "input, got ", input.dim(), " dimensions");
-}
-void validate_common(const at::Tensor &input, const c10::optional<at::Tensor> &weight,
-                     const c10::optional<at::Tensor> &bias,
-                     const c10::optional<at::Tensor> &running_mean,
-                     const c10::optional<at::Tensor> &running_var) {
-    validate_input(input);
-    const int64_t channels = input.size(1);
-    TORCH_CHECK(weight.has_value() == bias.has_value(),
-                "Vulkan native_batch_norm requires both affine tensors or neither");
-    TORCH_CHECK(
-        weight.has_value() && running_mean.has_value() && running_var.has_value(),
-        "Vulkan native_batch_norm requires affine and running-statistics tensors");
-    validate(*weight, "weight", true, channels);
-    validate(*bias, "bias", true, channels);
-    validate(*running_mean, "running_mean", true, channels);
-    validate(*running_var, "running_var", true, channels);
-}
-void run(const at::Tensor &primary, const at::Tensor &weight, const at::Tensor &bias,
-         const at::Tensor &running_mean, const at::Tensor &running_var,
-         const at::Tensor *secondary, const at::Tensor *save_mean,
-         const at::Tensor *save_inv, at::Tensor &out0, at::Tensor &out1,
-         at::Tensor &out2, uint32_t mode, double momentum, double eps) {
-    const auto &data = primary.storage().data_ptr();
-    const auto &platform = allocation_platform(data);
-    const at::Tensor *inputs[] = {&primary,     &weight,   &bias,   &running_mean,
-                                  &running_var, save_mean, save_inv};
-    const at::Tensor *outputs[] = {&out0, &out1, &out2};
-    const uint32_t input_count = mode == 0 ? 5 : 7;
-    const int64_t rank = primary.dim();
-    TORCH_CHECK(rank == 2 || rank == 4,
-                "Vulkan native_batch_norm requires 2-D (N,C) or 4-D (N,C,H,W) "
-                "input, got ", rank, " dimensions");
-    const uint32_t batch = static_cast<uint32_t>(primary.size(0));
-    const uint32_t channels = static_cast<uint32_t>(primary.size(1));
-    uint32_t spatial = 1U;
-    for (int64_t dim = 2; dim < rank; ++dim)
-        spatial *= static_cast<uint32_t>(primary.size(dim));
-    const uint64_t elements = static_cast<uint64_t>(batch) * channels * spatial;
-    TORCH_CHECK(elements <= std::numeric_limits<uint32_t>::max(),
-                "Vulkan native_batch_norm element count ", elements,
-                " exceeds the uint32_t shader limit");
-    const uint32_t invocations = std::max(channels, static_cast<uint32_t>(elements));
-    if (mode != 0)
-        inputs[1] = secondary;
-    for (uint32_t i = 0; i < input_count; ++i) {
-        const bool channel = mode == 0 ? (i > 0 && i < 5) : (i >= 2 && i < 5);
-        validate(*inputs[i], "tensor", channel, primary.size(1));
-    }
-    for (const auto *output : outputs)
-        validate(*output, "output", false);
-    const auto layout = [](const at::Tensor &tensor) {
-        return inspect_vulkan_tensor_layout(tensor, "native_batch_norm");
-    };
-    VulkanTensorLayout input_layouts[7];
-    for (uint32_t i = 0; i < input_count; ++i)
-        input_layouts[i] = layout(*inputs[i]);
-    const VulkanTensorLayout *input_layout_ptrs[7];
-    for (uint32_t i = 0; i < input_count; ++i)
-        input_layout_ptrs[i] = &input_layouts[i];
-    VulkanTensorLayout output_layouts[3];
-    for (uint32_t i = 0; i < 3; ++i)
-        output_layouts[i] = layout(*outputs[i]);
-    const VulkanTensorLayout *output_layout_ptrs[3];
-    for (uint32_t i = 0; i < 3; ++i)
-        output_layout_ptrs[i] = &output_layouts[i];
-    const VulkanBuffer *input_buffers[7];
-    for (uint32_t i = 0; i < input_count; ++i)
-        input_buffers[i] = &allocation_buffer(inputs[i]->storage().data_ptr());
-    const VulkanBuffer *output_buffers[3];
-    for (uint32_t i = 0; i < 3; ++i)
-        output_buffers[i] = &allocation_buffer(outputs[i]->storage().data_ptr());
-    struct Params {
-        uint32_t mode, batch, channels, spatial, classes;
-        int32_t ignore;
-        uint32_t p0, p1;
-        float momentum, eps;
-    } params{mode,
-             batch,
-             channels,
-             spatial,
-             0,
-             0,
-             0,
-             0,
-             static_cast<float>(momentum),
-             static_cast<float>(eps)};
-    platform.compute().compute_multi_output(
-        input_buffers, input_layout_ptrs, output_buffers, output_layout_ptrs,
-        input_count, 3, invocations, &params, sizeof(params), false);
-}
-} // namespace
-
-std::tuple<at::Tensor, at::Tensor, at::Tensor>
-native_batch_norm(const at::Tensor &input, const c10::optional<at::Tensor> &weight,
-                  const c10::optional<at::Tensor> &bias,
-                  const c10::optional<at::Tensor> &running_mean,
-                  const c10::optional<at::Tensor> &running_var, bool training,
-                  double momentum, double eps) {
-    TORCH_CHECK(training, "Vulkan native_batch_norm supports training=True only");
-    TORCH_CHECK(momentum == 0.1, "Vulkan native_batch_norm supports momentum=0.1 only");
-    TORCH_CHECK(eps == 1e-5, "Vulkan native_batch_norm supports eps=1e-5 only");
-    validate_common(input, weight, bias, running_mean, running_var);
-    return with_vulkan_operation(allocation_runtime(weight->storage().data_ptr()), [&]() -> std::tuple<at::Tensor, at::Tensor, at::Tensor> {
-    auto output = at::empty_like(input);
-    auto mean = at::empty_like(*weight);
-    auto invstd = at::empty_like(*weight);
-    run(input, *weight, *bias, *running_mean, *running_var, nullptr, nullptr, nullptr,
-        output, mean, invstd, 0, momentum, eps);
-    return {output, mean, invstd};
-    });
-}
-
-std::tuple<at::Tensor, at::Tensor, at::Tensor>
-native_batch_norm_backward(const at::Tensor &grad_out, const at::Tensor &input,
-                           const c10::optional<at::Tensor> &weight,
-                           const c10::optional<at::Tensor> &running_mean,
-                           const c10::optional<at::Tensor> &running_var,
-                           const c10::optional<at::Tensor> &save_mean,
-                           const c10::optional<at::Tensor> &save_invstd, bool train,
-                           double eps, std::array<bool, 3> mask) {
-    TORCH_CHECK(train && mask[0] && mask[1] && mask[2],
-                "Vulkan native_batch_norm_backward requires training and "
-                "output_mask=[true,true,true]");
-    TORCH_CHECK(eps == 1e-5,
-                "Vulkan native_batch_norm_backward supports eps=1e-5 only");
-    TORCH_CHECK(weight && running_mean && running_var && save_mean && save_invstd,
-                "Vulkan native_batch_norm_backward requires all saved tensors");
-    validate_common(input, weight, weight, running_mean, running_var);
-    TORCH_CHECK(grad_out.device() == c10::Device(c10::DeviceType::PrivateUse1, 0),
-                "Vulkan native_batch_norm grad_out requires vk:0");
-    TORCH_CHECK(grad_out.scalar_type() == at::kFloat &&
-                    grad_out.layout() == at::kStrided,
-                "Vulkan native_batch_norm grad_out requires strided float32");
-    TORCH_CHECK(grad_out.sizes().equals(input.sizes()),
-                "Vulkan native_batch_norm_backward shape mismatch");
-    const auto grad_layout = inspect_vulkan_tensor_layout(grad_out, "grad_out");
-    TORCH_CHECK(grad_layout.internal_overlap == VulkanOverlap::No ||
-                    is_non_overlapping_except_broadcast_dims(grad_layout),
-                "Vulkan native_batch_norm grad_out has unsupported overlapping layout");
-    validate(*save_mean, "save_mean", true, input.size(1));
-    validate(*save_invstd, "save_invstd", true, input.size(1));
-    return with_vulkan_operation(allocation_runtime(weight->storage().data_ptr()), [&]() -> std::tuple<at::Tensor, at::Tensor, at::Tensor> {
-    const at::Tensor readable_grad =
-        grad_out.is_contiguous() ? grad_out : grad_out.contiguous();
-    validate(readable_grad, "grad_out", false);
-    auto dx = at::empty_like(input);
-    auto dw = at::empty_like(*weight);
-    auto db = at::empty_like(*weight);
-    run(readable_grad, *weight, *weight, *running_mean, *running_var, &input,
-        save_mean.operator->(), save_invstd.operator->(), dx, dw, db, 1, 0.1, eps);
-    return {dx, dw, db};
-    });
-}
-
-namespace {
-// LayerNorm (shader modes 2-6 of normalization.comp). The kernels index raw
-// contiguous storage from offset 0, so every operand is made dense first, as
-// the CPU kernel does with .contiguous().
+// The kernels of normalization.comp index raw contiguous storage from offset 0,
+// so every operand is made dense first, as the CPU kernels do with .contiguous().
+constexpr uint32_t kBatchNormTrain = 0, kBatchNormTrainBackward = 1, kBatchNormEval = 7,
+                   kBatchNormEvalBackward = 8, kCounterAdd = 9, kBatchNormApply = 10, kBatchNormInputBackward = 11;
 constexpr uint32_t kLayerNormStats = 2, kLayerNormApply = 3, kLayerNormRows = 4,
                    kLayerNormColumns = 5, kLayerNormInput = 6;
 
@@ -249,10 +78,18 @@ LayerNormShape check_layer_norm(const char *op, const at::Tensor &input,
     return result;
 }
 
-void layer_norm_dispatch(uint32_t mode, std::initializer_list<const at::Tensor *> inputs,
-                         std::initializer_list<const at::Tensor *> outputs,
-                         uint32_t invocations, uint32_t rows, uint32_t cols,
-                         uint32_t flags, double eps) {
+// The push constants of normalization.comp.
+struct NormalizationParams {
+    uint32_t mode, batch, channels, spatial, classes;
+    int32_t ignore;
+    uint32_t p0, p1;
+    float momentum, eps;
+};
+
+void normalization_dispatch(const NormalizationParams &params,
+                            std::initializer_list<const at::Tensor *> inputs,
+                            std::initializer_list<const at::Tensor *> outputs,
+                            uint32_t invocations) {
     const auto &platform = allocation_platform((*outputs.begin())->storage().data_ptr());
     const VulkanBuffer *input_buffers[7];
     const VulkanBuffer *output_buffers[3];
@@ -261,7 +98,7 @@ void layer_norm_dispatch(uint32_t mode, std::initializer_list<const at::Tensor *
     uint32_t count = 0;
     for (const auto *tensor : inputs) {
         input_buffers[count] = &allocation_buffer(tensor->storage().data_ptr());
-        input_layouts[count] = inspect_vulkan_tensor_layout(*tensor, "layer_norm");
+        input_layouts[count] = inspect_vulkan_tensor_layout(*tensor, "normalization");
         input_layout_ptrs[count] = &input_layouts[count];
         ++count;
     }
@@ -269,22 +106,182 @@ void layer_norm_dispatch(uint32_t mode, std::initializer_list<const at::Tensor *
     count = 0;
     for (const auto *tensor : outputs) {
         output_buffers[count] = &allocation_buffer(tensor->storage().data_ptr());
-        output_layouts[count] = inspect_vulkan_tensor_layout(*tensor, "layer_norm");
+        output_layouts[count] = inspect_vulkan_tensor_layout(*tensor, "normalization");
         output_layout_ptrs[count] = &output_layouts[count];
         ++count;
     }
-    struct Params {
-        uint32_t mode, batch, channels, spatial, classes;
-        int32_t ignore;
-        uint32_t p0, p1;
-        float momentum, eps;
-    } params{mode, rows, cols, flags, 0, 0, 0, 0, 0.0F, static_cast<float>(eps)};
     platform.compute().compute_multi_output(
         input_buffers, input_layout_ptrs, output_buffers, output_layout_ptrs,
         input_count, count, invocations, &params, sizeof(params), false);
 }
 
+void layer_norm_dispatch(uint32_t mode, std::initializer_list<const at::Tensor *> inputs,
+                         std::initializer_list<const at::Tensor *> outputs,
+                         uint32_t invocations, uint32_t rows, uint32_t cols,
+                         uint32_t flags, double eps) {
+    normalization_dispatch(
+        {mode, rows, cols, flags, 0, 0, 0, 0, 0.0F, static_cast<float>(eps)}, inputs,
+        outputs, invocations);
+}
+
+struct BatchNormShape {
+    uint32_t batch, channels, spatial, elements;
+};
+
+void check_batch_norm_tensor(const at::Tensor &tensor, const char *op, const char *name) {
+    check_layer_norm_tensor(tensor, op, name);
+}
+
+BatchNormShape check_batch_norm(const char *op, const at::Tensor &input) {
+    check_batch_norm_tensor(input, op, "input");
+    TORCH_CHECK(input.dim() >= 2 && input.dim() <= 8, "Vulkan ", op,
+                " requires an (N, C, ...) input of rank 2 to 8, got ", input.dim());
+    TORCH_CHECK(input.numel() > 0, "Vulkan ", op, " does not support empty inputs");
+    TORCH_CHECK(static_cast<uint64_t>(input.numel()) <=
+                    std::numeric_limits<uint32_t>::max(),
+                "Vulkan ", op, " element count exceeds the uint32_t shader limit");
+    const auto batch = static_cast<uint32_t>(input.size(0));
+    const auto channels = static_cast<uint32_t>(input.size(1));
+    const auto elements = static_cast<uint32_t>(input.numel());
+    return {batch, channels, elements / (batch * channels), elements};
+}
+
+// Per-channel operand: present ones must hold one value per channel.
+at::Tensor channel_operand(const c10::optional<at::Tensor> &tensor, const char *op,
+                           const char *name, const BatchNormShape &shape,
+                           const at::Tensor &like, float fallback) {
+    if (!tensor || !tensor->defined())
+        return at::empty({shape.channels}, like.options()).fill_(fallback);
+    check_batch_norm_tensor(*tensor, op, name);
+    TORCH_CHECK(tensor->dim() == 1 && tensor->size(0) == shape.channels, "Vulkan ", op,
+                " ", name, " requires ", shape.channels, " channels");
+    return dense(*tensor);
+}
+
 } // namespace
+
+std::tuple<at::Tensor, at::Tensor, at::Tensor>
+native_batch_norm(const at::Tensor &input, const c10::optional<at::Tensor> &weight_arg,
+                  const c10::optional<at::Tensor> &bias_arg,
+                  const c10::optional<at::Tensor> &running_mean_arg,
+                  const c10::optional<at::Tensor> &running_var_arg, bool training,
+                  double momentum, double eps) {
+    constexpr const char *op = "native_batch_norm";
+    const auto shape = check_batch_norm(op, input);
+    const auto weight_opt = present(weight_arg);
+    const auto bias_opt = present(bias_arg);
+    const auto running_mean = present(running_mean_arg);
+    const auto running_var = present(running_var_arg);
+    TORCH_CHECK(training || (running_mean && running_var),
+                "Vulkan native_batch_norm needs running statistics outside training");
+    // The training kernel updates the running statistics in place.
+    for (const auto *running : {&running_mean, &running_var})
+        if (*running) {
+            check_batch_norm_tensor(**running, op, "running statistics");
+            TORCH_CHECK((*running)->is_contiguous() && (*running)->storage_offset() == 0 &&
+                            (*running)->numel() == shape.channels,
+                        "Vulkan native_batch_norm running statistics must be dense "
+                        "with one value per channel");
+        }
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> std::tuple<at::Tensor, at::Tensor, at::Tensor> {
+    const at::Tensor x = dense(input);
+    const at::Tensor weight = channel_operand(weight_opt, op, "weight", shape, x, 1.0F);
+    const at::Tensor bias = channel_operand(bias_opt, op, "bias", shape, x, 0.0F);
+    at::Tensor mean_stats = channel_operand(running_mean, op, "running_mean", shape, x, 0.0F);
+    at::Tensor var_stats = channel_operand(running_var, op, "running_var", shape, x, 1.0F);
+    auto output = at::empty(input.sizes(), input.options());
+    const NormalizationParams params{
+        training ? kBatchNormTrain : kBatchNormEval, shape.batch, shape.channels,
+        shape.spatial, 0, 0, 0, 0, static_cast<float>(momentum), static_cast<float>(eps)};
+    if (!training) {
+        normalization_dispatch(params, {&x, &weight, &bias, &mean_stats, &var_stats},
+                               {&output}, shape.elements);
+        return {output, at::empty({0}, input.options()), at::empty({0}, input.options())};
+    }
+    auto mean = at::empty({shape.channels}, input.options());
+    auto invstd = at::empty({shape.channels}, input.options());
+    normalization_dispatch(params, {&x, &weight, &bias, &mean_stats, &var_stats},
+                           {&mean, &invstd}, shape.channels);
+    NormalizationParams apply = params;
+    apply.mode = kBatchNormApply;
+    normalization_dispatch(apply, {&x, &weight, &bias, &mean, &invstd}, {&output},
+                           shape.elements);
+    return {output, mean, invstd};
+    });
+}
+
+std::tuple<at::Tensor, at::Tensor, at::Tensor>
+native_batch_norm_backward(const at::Tensor &grad_out, const at::Tensor &input,
+                           const c10::optional<at::Tensor> &weight_arg,
+                           const c10::optional<at::Tensor> &running_mean_arg,
+                           const c10::optional<at::Tensor> &running_var_arg,
+                           const c10::optional<at::Tensor> &save_mean,
+                           const c10::optional<at::Tensor> &save_invstd, bool training,
+                           double eps, std::array<bool, 3> mask) {
+    constexpr const char *op = "native_batch_norm_backward";
+    const auto shape = check_batch_norm(op, input);
+    check_batch_norm_tensor(grad_out, op, "grad_out");
+    TORCH_CHECK(grad_out.sizes().equals(input.sizes()),
+                "Vulkan native_batch_norm_backward shape mismatch");
+    const auto weight_opt = present(weight_arg);
+    // All validation precedes any copy or dispatch.
+    if (training) {
+        TORCH_CHECK(save_mean && save_invstd,
+                    "Vulkan native_batch_norm_backward requires the saved statistics");
+        const std::pair<const char *, const at::Tensor *> saved[] = {
+            {"save_mean", &*save_mean}, {"save_invstd", &*save_invstd}};
+        for (const auto &[name, tensor] : saved) {
+            check_batch_norm_tensor(*tensor, op, name);
+            TORCH_CHECK(tensor->dim() == 1 && tensor->size(0) == shape.channels, "Vulkan ",
+                        op, " ", name, " requires ", shape.channels, " channels");
+        }
+    }
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> std::tuple<at::Tensor, at::Tensor, at::Tensor> {
+    const at::Tensor dy = dense(grad_out), x = dense(input);
+    const at::Tensor weight = channel_operand(weight_opt, op, "weight", shape, x, 1.0F);
+    auto dx = at::empty(input.sizes(), input.options());
+    auto dw = at::empty({shape.channels}, input.options());
+    auto db = at::empty({shape.channels}, input.options());
+    const NormalizationParams params{
+        training ? kBatchNormTrainBackward : kBatchNormEvalBackward, shape.batch,
+        shape.channels, shape.spatial, 0, 0, 0, 0, 0.0F, static_cast<float>(eps)};
+    const uint32_t invocations = std::max(shape.channels, shape.elements);
+    if (training) {
+        const at::Tensor mean = dense(*save_mean), invstd = dense(*save_invstd);
+        normalization_dispatch(params, {&dy, &x, &weight, &mean, &invstd}, {&dw, &db},
+                               shape.channels);
+        NormalizationParams per_element = params;
+        per_element.mode = kBatchNormInputBackward;
+        normalization_dispatch(per_element, {&dy, &x, &weight, &mean, &invstd, &dw, &db},
+                               {&dx}, shape.elements);
+    } else {
+        const at::Tensor mean = channel_operand(present(running_mean_arg), op,
+                                                "running_mean", shape, x, 0.0F);
+        const at::Tensor var = channel_operand(present(running_var_arg), op,
+                                               "running_var", shape, x, 1.0F);
+        normalization_dispatch(params, {&dy, &x, &weight, &mean, &var}, {&dx, &dw, &db},
+                               invocations);
+    }
+    return {mask[0] ? dx : at::Tensor(), mask[1] ? dw : at::Tensor(),
+            mask[2] ? db : at::Tensor()};
+    });
+}
+
+at::Tensor &add_to_int64_counter(at::Tensor &self, int64_t value) {
+    TORCH_CHECK(self.numel() == 1 && self.storage_offset() == 0,
+                "Vulkan int64 add_ supports only a single-element counter at offset 0");
+    return with_vulkan_operation(allocation_runtime(self.storage().data_ptr()), [&]() -> at::Tensor & {
+    const auto bits = static_cast<uint64_t>(value);
+    const NormalizationParams params{
+        kCounterAdd, 0, 0, 0, static_cast<uint32_t>(bits),
+        static_cast<int32_t>(static_cast<uint32_t>(bits >> 32U)), 0, 0, 0.0F, 0.0F};
+    // The dispatch needs one output besides the counter, which the kernel
+    // reaches through binding 0; this one is never written.
+    auto unused = at::empty({1}, self.options().dtype(at::kFloat));
+    normalization_dispatch(params, {&self}, {&unused}, 1);
+    return self;
+    });
+}
 
 std::tuple<at::Tensor, at::Tensor, at::Tensor>
 native_layer_norm(const at::Tensor &input, at::IntArrayRef normalized_shape,
@@ -384,9 +381,63 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> native_layer_norm_backward(
 }
 } // namespace pytorch_vulkan
 
+namespace pytorch_vulkan {
+namespace {
+
+bool is_half(const at::Tensor &t) { return t.defined() && t.scalar_type() == at::kHalf; }
+c10::optional<at::Tensor> widened(const c10::optional<at::Tensor> &t) {
+    if (t && is_half(*t))
+        return t->to(at::kFloat);
+    return t;
+}
+
+// The data may be float16 while weights and running statistics stay float32
+// (autocast), or everything float16 (module.half()). The saved mean and rstd
+// stay float32 for the backward pass.
+std::tuple<at::Tensor, at::Tensor, at::Tensor>
+batch_norm_any_precision(const at::Tensor &input, const c10::optional<at::Tensor> &weight,
+                         const c10::optional<at::Tensor> &bias,
+                         const c10::optional<at::Tensor> &running_mean,
+                         const c10::optional<at::Tensor> &running_var, bool training,
+                         double momentum, double eps) {
+    const auto mean = widened(running_mean), var = widened(running_var);
+    auto [output, saved_mean, saved_rstd] = pytorch_vulkan::native_batch_norm(
+        is_half(input) ? input.to(at::kFloat) : input, widened(weight), widened(bias), mean,
+        var, training, momentum, eps);
+    if (training) {
+        // The kernel updated the float32 copies of float16 statistics.
+        for (const auto &[original, wide] : {std::pair{&running_mean, &mean},
+                                             std::pair{&running_var, &var}})
+            if (*original && is_half(**original))
+                at::Tensor(**original).copy_(**wide);
+    }
+    return {is_half(input) ? output.to(at::kHalf) : output, saved_mean, saved_rstd};
+}
+
+std::tuple<at::Tensor, at::Tensor, at::Tensor> batch_norm_backward_any_precision(
+    const at::Tensor &grad_out, const at::Tensor &input,
+    const c10::optional<at::Tensor> &weight, const c10::optional<at::Tensor> &running_mean,
+    const c10::optional<at::Tensor> &running_var, const c10::optional<at::Tensor> &saved_mean,
+    const c10::optional<at::Tensor> &saved_rstd, bool training, double eps,
+    std::array<bool, 3> mask) {
+    auto [grad_input, grad_weight, grad_bias] = pytorch_vulkan::native_batch_norm_backward(
+        is_half(grad_out) ? grad_out.to(at::kFloat) : grad_out,
+        is_half(input) ? input.to(at::kFloat) : input, widened(weight), widened(running_mean),
+        widened(running_var), saved_mean, saved_rstd, training, eps, mask);
+    const auto narrowed = [](const at::Tensor &t, bool narrow) {
+        return narrow && t.defined() ? t.to(at::kHalf) : t;
+    };
+    const bool half_weight = weight && is_half(*weight);
+    return {narrowed(grad_input, is_half(input)), narrowed(grad_weight, half_weight),
+            narrowed(grad_bias, half_weight)};
+}
+
+} // namespace
+} // namespace pytorch_vulkan
+
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("native_batch_norm", &pytorch_vulkan::native_batch_norm);
-    m.impl("native_batch_norm_backward", &pytorch_vulkan::native_batch_norm_backward);
-    m.impl("native_layer_norm", &pytorch_vulkan::native_layer_norm);
-    m.impl("native_layer_norm_backward", &pytorch_vulkan::native_layer_norm_backward);
+    m.impl("native_batch_norm", &pytorch_vulkan::batch_norm_any_precision);
+    m.impl("native_batch_norm_backward", &pytorch_vulkan::batch_norm_backward_any_precision);
+    m.impl("native_layer_norm", pytorch_vulkan::half::matching<&pytorch_vulkan::native_layer_norm>);
+    m.impl("native_layer_norm_backward", pytorch_vulkan::half::matching<&pytorch_vulkan::native_layer_norm_backward>);
 }

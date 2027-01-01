@@ -49,8 +49,16 @@ def test_adaptive_avg_pool2d_global_backward_matches_cpu(vulkan_backend):
     torch.testing.assert_close(vk_input.grad.cpu(), cpu_input.grad)
 
 
-@pytest.mark.parametrize("output_size", [(2, 2), (1, 2), (2, 1), [1], [1, 1, 1]])
-def test_adaptive_avg_pool2d_rejects_non_global_output_size(
+@pytest.mark.parametrize("output_size", [(2, 2), (1, 2), (2, 1)])
+def test_adaptive_avg_pool2d_supports_non_global_output_size(vulkan_backend, output_size):
+    expected = torch.nn.functional.adaptive_avg_pool2d(_pool_input("cpu"), output_size)
+    actual = torch.nn.functional.adaptive_avg_pool2d(_pool_input(vulkan_backend), output_size)
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(actual.cpu(), expected)
+
+
+@pytest.mark.parametrize("output_size", [[1], [1, 1, 1]])
+def test_adaptive_avg_pool2d_rejects_wrong_output_rank(
     vulkan_backend, output_size
 ):
     with pytest.raises(RuntimeError, match="output|size|global|support|fixed"):

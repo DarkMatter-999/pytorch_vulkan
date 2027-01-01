@@ -273,7 +273,6 @@ def test_functional_cat_dispatch_count_scales_with_inputs_not_size():
 
 def test_functional_cat_errors_dtype_and_empty_rules():
     one = torch.tensor([1.0, 2.0], dtype=torch.float32).to("vk:0")
-    unsupported = torch.tensor([4, 5], dtype=torch.int64).to("vk:0")
     scalar_vk = torch.tensor(7.0, dtype=torch.float32).to("vk:0")
     empty = torch.empty((0,), dtype=torch.float32).to("vk:0")
     mismatch_a = torch.ones(2, 3).to("vk:0")
@@ -290,10 +289,6 @@ def test_functional_cat_errors_dtype_and_empty_rules():
         torch.cat([one], dim=1)
     with pytest.raises(RuntimeError):
         torch.cat([mismatch_a, mismatch_b], dim=1)
-    with pytest.raises(RuntimeError):
-        torch.cat([unsupported, unsupported], dim=0)
-    with pytest.raises(RuntimeError):
-        torch.cat([one, unsupported], dim=0)
     # [0] list skipping is the sole empty-shape special case, including raw dims.
     for dim in range(-6, 7):
         result = torch.cat([empty, empty], dim=dim)
@@ -502,3 +497,18 @@ def test_functional_cat_ambiguous_singleton_and_skipped_empty_format(dim):
     assert skipped_result.stride() == skipped_expected.stride()
     torch.testing.assert_close(singleton_result.cpu(), singleton_expected)
     torch.testing.assert_close(skipped_result.cpu(), skipped_expected)
+
+
+@pytest.mark.parametrize("first,second", [
+    (torch.int64, torch.int64), (torch.float32, torch.int64),
+    (torch.int64, torch.float32), (torch.int32, torch.int64),
+    (torch.bool, torch.int32), (torch.bool, torch.float32),
+])
+def test_cat_promotes_input_types_like_cpu(first, second):
+    a = torch.tensor([1, 0], dtype=first)
+    b = torch.tensor([4, 5]).to(second)
+    expected = torch.cat([a, b])
+    actual = torch.cat([a.to("vk:0"), b.to("vk:0")])
+    pytorch_vulkan._C.synchronize()
+    assert actual.dtype == expected.dtype
+    torch.testing.assert_close(actual.cpu(), expected, rtol=0, atol=0)

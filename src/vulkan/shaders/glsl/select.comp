@@ -1,0 +1,84 @@
+#version 450
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+
+// Comparisons, selection and boolean logic over same-length contiguous buffers.
+// The C++ side broadcasts first. Bindings are aliased because each operation
+// reads F32 or Bool. Keep the operation numbers in step with SelectOperation.
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer AFloat { float a_float[]; };
+layout(set = 0, binding = 0, std430) readonly buffer ABool { uint8_t a_bool[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BFloat { float b_float[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BBool { uint8_t b_bool[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Mask { uint8_t mask[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer OutFloat { float out_float[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer OutBool { uint8_t out_bool[]; };
+
+layout(push_constant) uniform Params {
+  uint count;
+  uint operation;
+  uint flags;  // 1: a is the scalar, 2: b is the scalar
+  uint a_offset;
+  uint b_offset;
+  uint mask_offset;
+  float a_scalar;
+  float b_scalar;
+} params;
+
+// Bit tests: drivers may assume away NaN in ordinary comparisons.
+bool nan(float v) { return (floatBitsToUint(v) & 0x7fffffffu) > 0x7f800000u; }
+
+float a_value(uint i) {
+  return (params.flags & 1u) != 0u ? params.a_scalar : a_float[params.a_offset + i];
+}
+float b_value(uint i) {
+  return (params.flags & 2u) != 0u ? params.b_scalar : b_float[params.b_offset + i];
+}
+
+bool compare(float a, float b) {
+  if (nan(a) || nan(b)) return params.operation == 1u;
+  switch (params.operation) {
+  case 0u: return a == b;
+  case 1u: return a != b;
+  case 2u: return a > b;
+  case 3u: return a >= b;
+  case 4u: return a < b;
+  default: return a <= b;
+  }
+}
+
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= params.count) return;
+  switch (params.operation) {
+  case 0u: case 1u: case 2u: case 3u: case 4u: case 5u:
+    out_bool[i] = uint8_t(uint(compare(a_value(i), b_value(i))));
+    break;
+  case 6u:  // where
+    out_float[i] = mask[params.mask_offset + i] != uint8_t(0) ? a_value(i) : b_value(i);
+    break;
+  case 7u: case 8u: case 9u: case 10u: {  // maximum, minimum, fmax, fmin
+    float a = a_value(i), b = b_value(i);
+    bool larger = params.operation == 7u || params.operation == 9u;
+    float result = (larger ? a > b : a < b) ? a : b;
+    if (nan(a)) result = params.operation < 9u ? a : b;
+    else if (nan(b)) result = params.operation < 9u ? b : a;
+    out_float[i] = result;
+    break;
+  }
+  case 11u:  // sign, which keeps NaN
+  {
+    float a = a_value(i);
+    out_float[i] = nan(a) ? a : (a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0));
+    break;
+  }
+  case 12u:
+    out_bool[i] = uint8_t(a_bool[params.a_offset + i] | b_bool[params.b_offset + i]);
+    break;
+  case 13u:
+    out_bool[i] = uint8_t(a_bool[params.a_offset + i] ^ b_bool[params.b_offset + i]);
+    break;
+  }
+}

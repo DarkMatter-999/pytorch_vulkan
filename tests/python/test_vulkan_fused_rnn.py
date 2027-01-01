@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import torch
 import pytorch_vulkan
+from loaded_build import loaded_build_dir
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -246,6 +247,11 @@ def test_rnn_sequence_rejects_noncontiguous_and_mismatched_dimensions_without_ac
     vulkan_backend,
 ):
     inputs = _rnn_inputs(vulkan_backend)
+    # Built before counting: creating them is real device work.
+    wrong_weight = torch.randn(9, 5, device=vulkan_backend)
+    wrong_bias = torch.randn(6, device=vulkan_backend)
+    wrong_recurrent = torch.randn(6, 6, device=vulkan_backend)
+    pytorch_vulkan._C.synchronize()
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
             inputs[0].transpose(1, 2), inputs[1], inputs[2], inputs[3]
@@ -253,17 +259,17 @@ def test_rnn_sequence_rejects_noncontiguous_and_mismatched_dimensions_without_ac
     )
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
-            inputs[0], torch.randn(9, 5, device=vulkan_backend), inputs[2], inputs[3]
+            inputs[0], wrong_weight, inputs[2], inputs[3]
         )
     )
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
-            inputs[0], inputs[1], inputs[2], torch.randn(6, device=vulkan_backend)
+            inputs[0], inputs[1], inputs[2], wrong_bias
         )
     )
     _assert_rnn_rejected_without_activity(
         lambda: torch.ops.pytorch_vulkan.rnn_sequence(
-            inputs[0], inputs[1], torch.randn(6, 6, device=vulkan_backend), inputs[3]
+            inputs[0], inputs[1], wrong_recurrent, inputs[3]
         )
     )
 
@@ -538,13 +544,13 @@ def test_rnn_sequence_rejects_new_submission_after_device_loss(vulkan_backend):
         assert not pytorch_vulkan._C.training_step_active()
         assert pytorch_vulkan._C.pending_compute_count() == 0
         assert pytorch_vulkan._C.execution_counter_snapshot() == before
-        print("fused-rnn-device-loss-ok")
+        print("fused-rnn-device-loss-ok", flush=True)
         """
     )
     environment = os.environ.copy()
     environment.pop("VK_INSTANCE_LAYERS", None)
     environment["PYTHONPATH"] = os.pathsep.join(
-        [str(ROOT / "build"), environment.get("PYTHONPATH", "")]
+        [loaded_build_dir(), environment.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     result = subprocess.run(
         [sys.executable, "-c", script],
@@ -553,8 +559,11 @@ def test_rnn_sequence_rejects_new_submission_after_device_loss(vulkan_backend):
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "fused-rnn-device-loss-ok" in result.stdout
+    # Device loss is a failed run: a lost device cannot be torn down, so shutdown
+    # contains it with exit 70. That skips Python's flush, hence flush=True above.
+    assert result.returncode == 70, result.stdout + result.stderr
+    assert "fused-rnn-device-loss-ok" in result.stdout, result.stderr
+    assert "Vulkan terminal fault: Python completion barrier failed" in result.stderr
 
 
 def test_rnn_sequence_training_step_updates_parameters_with_one_lifecycle(vulkan_backend):

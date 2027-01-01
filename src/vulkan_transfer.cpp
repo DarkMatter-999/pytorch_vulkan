@@ -1,3 +1,4 @@
+#include "vulkan/operators/integer.h"
 #include "vulkan_transfer.h"
 
 #include "vulkan_allocator.h"
@@ -104,7 +105,7 @@ TransferLayout transfer_layout(const at::Tensor &tensor, const char *label) {
     if (is_vulkan_device(tensor.device())) {
         result.vulkan = true;
         result.vulkan_layout =
-            pytorch_vulkan::inspect_vulkan_tensor_layout(tensor, label);
+            pytorch_vulkan::inspect_vulkan_tensor_layout(tensor, label, true);
     }
     return result;
 }
@@ -146,6 +147,45 @@ bool same_allocation(const at::Tensor &lhs, const at::Tensor &rhs) {
 bool same_layout(const TransferLayout &lhs, const TransferLayout &rhs) {
     return lhs.sizes == rhs.sizes && lhs.strides == rhs.strides &&
            lhs.vulkan_layout.storage_offset == rhs.vulkan_layout.storage_offset;
+}
+
+// True for two same-shaped slices of one tensor that share no element although
+// their byte ranges cross, such as x[:, 0] and x[:, 1].
+bool disjoint_slices(const at::Tensor &lhs, const at::Tensor &rhs) {
+    if (!same_allocation(lhs, rhs) || !lhs.sizes().equals(rhs.sizes()) ||
+        !lhs.strides().equals(rhs.strides()))
+        return false;
+    const int64_t delta = std::abs(lhs.storage_offset() - rhs.storage_offset());
+    std::vector<std::pair<int64_t, int64_t>> dims;  // (stride, size)
+    for (int64_t d = 0; d < lhs.dim(); ++d)
+        if (lhs.size(d) > 1)
+            dims.emplace_back(lhs.stride(d), lhs.size(d));
+    // A unit step with nowhere to move, for offsets between the elements of a row.
+    dims.emplace_back(1, 1);
+    std::sort(dims.begin(), dims.end());
+    if (dims.front().first <= 0)
+        return false;
+    // Try each stride as the one the two slices are apart along.
+    for (size_t split = 0; split < dims.size(); ++split) {
+        const int64_t stride = dims[split].first, size = dims[split].second;
+        if (delta % stride != 0 || delta / stride < size)
+            continue;
+        int64_t span = 0;  // largest offset reached by the smaller strides
+        bool nested = true;
+        for (size_t i = 0; i < split; ++i) {
+            nested &= dims[i].first > span;
+            span += (dims[i].second - 1) * dims[i].first;
+        }
+        nested &= stride > span;
+        span += (size - 1) * stride;
+        for (size_t i = split + 1; i < dims.size(); ++i) {
+            nested &= dims[i].first > span + delta;
+            span += (dims[i].second - 1) * dims[i].first;
+        }
+        if (nested)
+            return true;
+    }
+    return false;
 }
 
 void validate(const at::Tensor &destination, const at::Tensor &source,
@@ -237,8 +277,38 @@ void record_vulkan_copies(const VulkanPlatform &platform, VkBuffer source,
 
 namespace pytorch_vulkan {
 
+namespace {
+// A region list costs one copy command per element. From this size on, a gather
+// dispatch is far cheaper for float32 (about 1 ms against 250 ms at 1M elements).
+constexpr int64_t kGatherCopyElements = 4096;
+
+// Copies a non-contiguous source into a dense destination at storage offset 0 with
+// one dispatch that moves raw bits. Returns false when the shader cannot express it.
+bool try_gather_copy(const VulkanPlatform &platform, const VulkanBuffer &source,
+                     const VulkanTensorLayout &source_layout,
+                     const VulkanBuffer &destination,
+                     const VulkanTensorLayout &destination_layout) {
+    if (source_layout.scalar_type != static_cast<int>(at::kFloat) ||
+        destination_layout.storage_offset != 0 ||
+        source_layout.sizes.size() != destination_layout.sizes.size() ||
+        source_layout.sizes.size() > 8 || source_layout.numel <= 0 ||
+        source_layout.numel > std::numeric_limits<uint32_t>::max())
+        return false;
+    const auto elements = static_cast<uint32_t>(source_layout.numel);
+    try {
+        platform.compute().validate_broadcast_preflight(source_layout, destination_layout,
+                                                        elements);
+    } catch (const std::invalid_argument &) {
+        return false;
+    }
+    platform.compute().broadcast(source.buffer(), source_layout, destination.buffer(),
+                                 destination_layout, elements, 1.0f);
+    return true;
+}
+} // namespace
+
 at::Tensor vulkan_contiguous_copy(const at::Tensor &source) {
-    const auto source_layout = inspect_vulkan_tensor_layout(source, "reshape source");
+    const auto source_layout = inspect_vulkan_tensor_layout(source, "reshape source", true);
     TORCH_CHECK(source_layout.internal_overlap == VulkanOverlap::No,
                 "Vulkan reshape copy requires a non-overlapping source layout");
 
@@ -246,7 +316,7 @@ at::Tensor vulkan_contiguous_copy(const at::Tensor &source) {
     at::Tensor destination =
         at::empty(source.sizes(), source.options().device(source.device()));
     const auto destination_layout =
-        inspect_vulkan_tensor_layout(destination, "reshape destination");
+        inspect_vulkan_tensor_layout(destination, "reshape destination", true);
     TORCH_CHECK(destination_layout.internal_overlap == VulkanOverlap::No &&
                     destination_layout.storage_offset == 0 &&
                     at::geometry_is_contiguous(destination_layout.sizes,
@@ -294,6 +364,11 @@ at::Tensor vulkan_contiguous_copy(const at::Tensor &source) {
         return destination;
     }
 
+    if (source_layout.numel >= kGatherCopyElements &&
+        try_gather_copy(platform, source_buffer, source_layout, destination_buffer,
+                        destination_layout))
+        return destination;
+
     std::vector<VkBufferCopy> regions;
     regions.reserve(static_cast<std::size_t>(source_layout.numel));
     for (int64_t index = 0; index < source_layout.numel; ++index) {
@@ -335,7 +410,7 @@ at::Tensor vulkan_stack_copy(at::TensorList tensors, int64_t dim) {
                               first.size(1)},
                              first.options());
     const auto output_layout =
-        inspect_vulkan_tensor_layout(output, "stack destination");
+        inspect_vulkan_tensor_layout(output, "stack destination", true);
     const auto &first_data = first.storage().data_ptr();
     const auto &output_data = output.storage().data_ptr();
     VulkanBuffer &output_buffer = allocation_buffer(output_data);
@@ -348,7 +423,7 @@ at::Tensor vulkan_stack_copy(at::TensorList tensors, int64_t dim) {
         const auto &tensor = tensors[index];
         const auto &data = tensor.storage().data_ptr();
         const auto &buffer = allocation_buffer(data);
-        const auto layout = inspect_vulkan_tensor_layout(tensor, "stack source");
+        const auto layout = inspect_vulkan_tensor_layout(tensor, "stack source", true);
         const auto element_bytes = static_cast<VkDeviceSize>(layout.element_bytes);
         if (dim == 0) {
             copies.push_back(
@@ -402,8 +477,8 @@ at::Tensor vulkan_stack_copy(at::TensorList tensors, int64_t dim) {
 namespace {
 at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor &source,
                                       bool non_blocking) {
-    if (destination.scalar_type() == at::kFloat &&
-        source.scalar_type() == at::kFloat &&
+    if ((destination.scalar_type() == at::kFloat || destination.scalar_type() == at::kHalf) &&
+        source.scalar_type() == destination.scalar_type() &&
         destination.sizes() != source.sizes()) {
         // Match Tensor.copy_'s destination-shaped broadcast contract. Keep the
         // expanded view alive through the recursive leaf invocation.
@@ -436,12 +511,10 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
 
     const bool cpu_to_vulkan = source.device().is_cpu();
     const bool vulkan_to_vulkan = !destination.device().is_cpu() && !cpu_to_vulkan;
+    // Uploaded labels keep their mark through copies.
     const bool label_copy = vulkan_to_vulkan && source.scalar_type() == at::kLong &&
-                            destination.scalar_type() == at::kLong;
-    if (label_copy) {
-        TORCH_CHECK(is_validated_label_allocation(source.storage().data_ptr()),
-                    "Vulkan int64 copy has no validated label provenance");
-    }
+                            destination.scalar_type() == at::kLong &&
+                            is_validated_label_allocation(source.storage().data_ptr());
     const auto mark_label_copy = [&] {
         if (label_copy)
             mark_validated_label_allocation(destination.storage().data_ptr());
@@ -464,9 +537,12 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
     std::unique_lock<std::mutex> host_access_lock;
     if (host_visible && !vulkan_to_vulkan)
         host_access_lock = platform.acquire_host_transfer_lock();
-    else if (vulkan_to_vulkan &&
-             !platform.compute().training_step_active())
-        platform.wait_for_transfer();
+    // Dispatched and recorded copies are ordered by barriers. A one-off copy
+    // submission outside a training scope first drains the queue.
+    const auto order_before_one_off_copy = [&] {
+        if (!platform.compute().training_step_active())
+            platform.wait_for_transfer();
+    };
     if (vulkan_to_vulkan)
         platform.record_vulkan_copy();
 
@@ -486,7 +562,11 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
     // Copy exactly the logical Bool range: rounding would clobber adjacent views.
     const bool bulk_dtype = source.scalar_type() == destination.scalar_type() &&
                             (source.scalar_type() == at::kFloat ||
-                             source.scalar_type() == at::kBool);
+                             source.scalar_type() == at::kHalf ||
+                             source.scalar_type() == at::kBool ||
+                             source.scalar_type() == at::kByte ||
+                             source.scalar_type() == at::kInt ||
+                             source.scalar_type() == at::kLong);
     const bool bulk_contiguous = bulk_dtype &&
                                  source.is_contiguous() && destination.is_contiguous();
     if (bulk_contiguous) {
@@ -514,6 +594,7 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
                                    destination_buffer.buffer(), bytes, source_offset,
                                    destination_offset);
             } else {
+                order_before_one_off_copy();
                 platform.copy_buffer_sync(source_buffer.buffer(),
                                           destination_buffer.buffer(), bytes,
                                           source_offset, destination_offset);
@@ -530,33 +611,28 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
         mark_label_copy();
         return destination;
     }
-    if (vulkan_to_vulkan && platform.execution_context().recording()) {
+    if (vulkan_to_vulkan) {
         const auto &source_buffer = allocation_buffer(source.storage().data_ptr());
         auto &destination_buffer = allocation_buffer(destination.storage().data_ptr());
-        const bool gather_candidate =
-            source.scalar_type() == at::kFloat && !source.is_contiguous() &&
-            destination.is_contiguous() &&
-            destination_layout.vulkan_layout.storage_offset == 0 &&
-            source_layout.sizes.size() == destination_layout.sizes.size() &&
-            source_layout.sizes.size() <= 8 && source_layout.numel > 0 &&
-            source_layout.numel <= std::numeric_limits<uint32_t>::max();
-        bool gather_preflight_succeeded = gather_candidate;
-        if (gather_preflight_succeeded) {
-            try {
-                platform.compute().validate_broadcast_preflight(
-                    source_layout.vulkan_layout, destination_layout.vulkan_layout,
-                    static_cast<uint32_t>(source_layout.numel));
-            } catch (const std::invalid_argument &) {
-                // This copy path has broader layout/dispatch support. If the
-                // gather cannot represent this particular copy, retain it.
-                gather_preflight_succeeded = false;
-            }
+        // Outside a training scope a small strided copy stays a transfer and
+        // uses no compute dispatch.
+        // The gather shader writes from element 0. A large copy into a dense slice
+        // (select_backward) gathers into a temporary, then moves one block.
+        if (source_layout.numel >= kGatherCopyElements && !source.is_contiguous() &&
+            destination.is_contiguous() && destination.scalar_type() == at::kFloat &&
+            destination_layout.vulkan_layout.storage_offset != 0) {
+            at::Tensor gathered = at::empty(destination.sizes(), destination.options());
+            copy_tensor_blocking_impl(gathered, source, non_blocking);
+            copy_tensor_blocking_impl(destination, gathered, non_blocking);
+            return destination;
         }
-        if (gather_preflight_succeeded) {
-            platform.compute().broadcast(
-                source_buffer.buffer(), source_layout.vulkan_layout,
-                destination_buffer.buffer(), destination_layout.vulkan_layout,
-                static_cast<uint32_t>(source_layout.numel), 1.0f);
+        const bool gather = ((platform.compute().training_step_active() &&
+                              platform.execution_context().recording()) ||
+                             source_layout.numel >= kGatherCopyElements) &&
+                            !source.is_contiguous() && destination.is_contiguous();
+        if (gather && try_gather_copy(platform, source_buffer, source_layout.vulkan_layout,
+                                      destination_buffer,
+                                      destination_layout.vulkan_layout)) {
             mark_label_copy();
             return destination;
         }
@@ -573,8 +649,18 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
                     source_layout.element_bytes, "source"));
             regions.push_back({source_offset, destination_offset, element_size});
         }
-        record_vulkan_copies(platform, source_buffer.buffer(),
-                             destination_buffer.buffer(), regions);
+        if (platform.execution_context().recording()) {
+            record_vulkan_copies(platform, source_buffer.buffer(),
+                                 destination_buffer.buffer(), regions);
+        } else {
+            std::vector<VulkanBufferCopy> copies;
+            copies.reserve(regions.size());
+            for (const auto &region : regions)
+                copies.push_back({source_buffer.buffer(), destination_buffer.buffer(),
+                                  region.srcOffset, region.dstOffset, region.size});
+            order_before_one_off_copy();
+            platform.copy_buffers_sync(copies);
+        }
         mark_label_copy();
         return destination;
     }
@@ -596,13 +682,6 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
                 platform.copy_buffer_sync(staging->buffer(), vulkan_buffer.buffer(),
                                           element_size, 0, destination_offset);
             }
-        } else if (vulkan_to_vulkan) {
-            const auto &source_buffer = allocation_buffer(source.storage().data_ptr());
-            auto &destination_buffer =
-                allocation_buffer(destination.storage().data_ptr());
-            platform.copy_buffer_sync(source_buffer.buffer(),
-                                      destination_buffer.buffer(), element_size,
-                                      source_offset, destination_offset);
         } else {
             if (host_visible) {
                 vulkan_buffer.read(cpu_destination + destination_offset, element_size,
@@ -622,6 +701,27 @@ at::Tensor &copy_tensor_blocking_impl(at::Tensor &destination, const at::Tensor 
 
 at::Tensor &copy_tensor(at::Tensor &destination, const at::Tensor &source,
                         bool non_blocking) {
+    // Copies between float32, bool and integer dtypes convert on the source's
+    // device first.
+    const auto convertible = [](at::ScalarType type) {
+        return type == at::kFloat || type == at::kHalf || type == at::kBool ||
+               integer::is_integer(type);
+    };
+    if (destination.scalar_type() != source.scalar_type() && !non_blocking &&
+        convertible(destination.scalar_type()) && convertible(source.scalar_type())) {
+        const at::Tensor converted =
+            source.device().is_cpu() ? source.to(destination.scalar_type())
+            : destination.device().is_cpu()
+                ? source.to(at::kCPU).to(destination.scalar_type())
+                : integer::convert(source, destination.scalar_type());
+        if (destination.device().is_cpu() && converted.device().is_cpu())
+            return destination.copy_(converted);
+        return copy_tensor(destination, converted, non_blocking);
+    }
+    // Copy through a temporary, so that the two sides do not share a buffer range.
+    if (!destination.device().is_cpu() && !source.device().is_cpu() && !non_blocking &&
+        disjoint_slices(destination, source))
+        return copy_tensor(destination, source.clone(), non_blocking);
     // F32 pairs that can be classified async (non_blocking host transfers, or any
     // Vulkan-to-Vulkan copy) go through async_copy_tensor. Plain blocking host
     // copies and every non-F32 pair keep the unchanged blocking implementation, so

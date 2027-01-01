@@ -1,3 +1,5 @@
+#include "integer.h"
+#include "formatter_double.h"
 #include "capability.h"
 
 #include "vulkan_allocator.h"
@@ -66,6 +68,18 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
         ? nullptr
         : pytorch_vulkan::allocation_runtime(input.storage().data_ptr());
     return pytorch_vulkan::with_vulkan_operation(runtime, [&]() -> at::Tensor {
+    const auto convertible = [](c10::ScalarType type) {
+        return type == at::kFloat || type == at::kHalf || type == at::kBool ||
+               pytorch_vulkan::integer::is_integer(type);
+    };
+    if (requested_dtype != input.scalar_type() && convertible(requested_dtype) &&
+        convertible(input.scalar_type())) {
+        if (output_device.is_cpu())
+            return input.to(at::kCPU).to(requested_dtype);
+        if (input.device().is_cpu())
+            return input.to(requested_dtype).to(output_device);
+        return pytorch_vulkan::integer::convert(input, requested_dtype);
+    }
     if (output_device.is_cpu()) {
         TORCH_CHECK(input.device().type() != c10::DeviceType::PrivateUse1 ||
                         input.scalar_type() != at::kDouble,
@@ -111,8 +125,9 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
         }
         TORCH_CHECK(
             requested_dtype == at::kFloat || requested_dtype == at::kBool ||
-                requested_dtype == at::kLong || requested_dtype == at::kHalf,
-            "Vulkan _to_copy supports only float32, bool, and traced int64 labels");
+                requested_dtype == at::kLong || requested_dtype == at::kInt ||
+                requested_dtype == at::kHalf,
+            "Vulkan _to_copy supports only float32, bool, int32 and int64");
         c10::optional<pytorch_vulkan::VulkanLabelAllocationGuard> label_guard;
         if (requested_dtype == at::kLong) {
             validate_cpu_nll_labels(input);
@@ -124,11 +139,15 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
         pytorch_vulkan::copy_tensor(output, input, non_blocking);
         return output;
     }
+    if (input.scalar_type() == at::kDouble && requested_dtype == at::kFloat &&
+        !output_device.is_cpu()) {
+        return pytorch_vulkan::formatter_double_narrow(input);
+    }
     if (requested_dtype != at::kDouble) {
         TORCH_CHECK(requested_dtype == input.scalar_type(),
                     "Vulkan _to_copy requested dtype does not match source dtype");
-        TORCH_CHECK(input.scalar_type() == at::kFloat,
-                    "Vulkan _to_copy supports only float32 tensors");
+        TORCH_CHECK(convertible(input.scalar_type()),
+                    "Vulkan _to_copy supports only float32, bool, int32 and int64 tensors");
         TORCH_CHECK(!device || !device->is_cpu(),
                     "Vulkan _to_copy requires a Vulkan output device");
         TORCH_CHECK(!layout || *layout == at::kStrided,

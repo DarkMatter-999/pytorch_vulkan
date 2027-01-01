@@ -1,3 +1,5 @@
+#include "integer.h"
+#include "transformer.h"
 #include "out.h"
 
 #include "capability.h"
@@ -140,10 +142,11 @@ VulkanTensorLayout validate_alias_input(const at::Tensor &tensor, const char *na
                 " supports only Vulkan device index 0");
     TORCH_CHECK(tensor.layout() == at::kStrided && tensor.scalar_type() == at::kFloat,
                 "Vulkan ", name, " requires a strided float32 tensor");
-    TORCH_CHECK(allow_internal_overlap ||
-                    at::has_internal_overlap(tensor) == at::MemOverlap::No,
-                "Vulkan ", name, " tensor has internal overlap");
     auto layout = pytorch_vulkan::inspect_vulkan_tensor_layout(tensor, name);
+    // ATen's own check gives up on strided slices; the layout's is exact.
+    TORCH_CHECK(allow_internal_overlap ||
+                    layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No,
+                "Vulkan ", name, " tensor has internal overlap");
     TORCH_CHECK(layout.rank <= 8 &&
                     layout.numel <= std::numeric_limits<uint32_t>::max(),
                 "Vulkan ", name, " tensor layout exceeds supported range");
@@ -162,8 +165,9 @@ void validate_exact_alias(const at::Tensor &self, const at::Tensor &out,
 
 at::MemOverlapStatus classify_overlap(const at::Tensor &input, const at::Tensor &out,
                                       const char *name) {
-    TORCH_CHECK(at::has_internal_overlap(out) == at::MemOverlap::No, "Vulkan ", name,
-                " output has internal overlap");
+    TORCH_CHECK(pytorch_vulkan::inspect_vulkan_tensor_layout(out, name).internal_overlap ==
+                    pytorch_vulkan::VulkanOverlap::No,
+                "Vulkan ", name, " output has internal overlap");
     return at::get_overlap_status(input, out);
 }
 
@@ -269,6 +273,8 @@ at::Tensor &dispatch_unary_out(const at::Tensor &input, at::Tensor &out,
 at::Tensor &dispatch_tensor_tensor_out(const at::Tensor &lhs, const at::Tensor &rhs,
                                        const at::Scalar &alpha, at::Tensor &out,
                                        PointwiseOperation operation, const char *name) {
+    if (integer::handles(lhs, rhs))
+        return integer::write_out(integer::pointwise(operation, lhs, rhs, alpha), out);
     const bool lhs_wrapped_number = lhs.device().is_cpu() && lhs.dim() == 0 &&
                                     lhs.unsafeGetTensorImpl()->is_wrapped_number();
     const bool rhs_wrapped_number = rhs.device().is_cpu() && rhs.dim() == 0 &&
@@ -282,6 +288,15 @@ at::Tensor &dispatch_tensor_tensor_out(const at::Tensor &lhs, const at::Tensor &
                                               name, true);
         }
         return dispatch_tensor_scalar_out(lhs, rhs.item(), alpha, out, operation, name);
+    }
+    if (lhs.device() == rhs.device() && !lhs.sizes().equals(rhs.sizes()) &&
+        lhs.scalar_type() == at::kFloat && rhs.scalar_type() == at::kFloat) {
+        const auto shape = at::infer_size(lhs.sizes(), rhs.sizes());
+        const auto widen = [&](const at::Tensor &value) {
+            return value.sizes().equals(shape) ? value : value.expand(shape).contiguous();
+        };
+        return dispatch_tensor_tensor_out(widen(lhs), widen(rhs), alpha, out, operation,
+                                          name);
     }
     const auto lhs_layout = validate_input(lhs, operation, name);
     const auto rhs_layout = validate_input(rhs, operation, name);
@@ -345,6 +360,9 @@ at::Tensor &dispatch_tensor_scalar_out(const at::Tensor &tensor,
                                        const at::Scalar &alpha, at::Tensor &out,
                                        PointwiseOperation operation, const char *name,
                                        bool scalar_left) {
+    if (integer::is_integer(tensor.scalar_type()))
+        return integer::write_out(
+            integer::pointwise(operation, tensor, scalar, alpha, scalar_left), out);
     const auto tensor_layout = validate_input(tensor, operation, name);
     pytorch_vulkan::validate_scalar_dtype(tensor.scalar_type(), operation, name);
     TORCH_CHECK(alpha.toDouble() == 1.0, "Vulkan ", name, " supports only alpha == 1");
@@ -398,6 +416,8 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
                                          PointwiseOperation operation,
                                          const char *name,
                                          bool allow_broadcast) {
+    if (integer::handles(self, other))
+        return integer::assign(self, integer::pointwise(operation, self, other, alpha));
     const auto self_layout = validate_alias_input(self, name);
     const bool wrapped_scalar = other.device().is_cpu() && other.dim() == 0 &&
                                 other.unsafeGetTensorImpl()->is_wrapped_number();
@@ -406,8 +426,7 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
             scalar_to_float(other.item(), name) * scalar_to_float(alpha, name);
         return dispatch_tensor_scalar_alias(self, at::Scalar(scalar), operation, name);
     }
-    const bool permit_broadcast =
-        allow_broadcast && operation == PointwiseOperation::Add;
+    const bool permit_broadcast = allow_broadcast;
     auto other_layout = validate_alias_input(other, name, permit_broadcast);
     TORCH_CHECK(
         other_layout.internal_overlap == pytorch_vulkan::VulkanOverlap::No ||
@@ -478,6 +497,9 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
 at::Tensor &dispatch_tensor_scalar_alias(at::Tensor &self, const at::Scalar &scalar,
                                          PointwiseOperation operation,
                                          const char *name) {
+    if (integer::is_integer(self.scalar_type()))
+        return integer::assign(
+            self, integer::pointwise(operation, self, scalar, at::Scalar(1), false));
     const auto layout = validate_alias_input(self, name);
     const float value = scalar_to_float(scalar, name);
     if (layout.numel == 0) {
@@ -495,6 +517,16 @@ at::Tensor &dispatch_tensor_scalar_alias(at::Tensor &self, const at::Scalar &sca
 
 at::Tensor &dispatch_fill_impl(at::Tensor &self, const at::Scalar &value,
                                const char *name) {
+    if (integer::is_integer(self.scalar_type()))
+        return self.copy_(integer::full(self, value));
+    if (self.scalar_type() == at::kBool)
+        return fill_bool(self, value.toBool());
+    if (self.scalar_type() == at::kHalf) {
+        (void)value.toHalf(); // PyTorch's checked conversion: overflow raises
+        at::Tensor wide = at::empty(self.sizes(), self.options().dtype(at::kFloat));
+        wide.fill_(value);
+        return self.copy_(wide);
+    }
     const auto layout = validate_alias_input(self, name);
     // PyTorch's fill_empty_deterministic_ uses NaN for newly grown floating
     // storage. Preserve that native fill_ contract; other scalar paths remain

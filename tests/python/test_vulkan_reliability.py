@@ -5,6 +5,7 @@ import sys
 import textwrap
 
 import pytorch_vulkan
+from loaded_build import loaded_build_dir
 
 
 VALIDATION_ERROR_MARKERS = ("vuid-", "validation error")
@@ -147,7 +148,7 @@ def test_large_resident_training_reuses_only_valid_execution_state(vulkan_backen
     )
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
-        [os.path.abspath("build"), environment.get("PYTHONPATH", "")]
+        [loaded_build_dir(), environment.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     result = subprocess.run(
         [sys.executable, "-c", script],
@@ -243,7 +244,7 @@ def test_descriptor_and_allocation_pressure_reuse_is_bounded(vulkan_backend):
     )
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
-        [os.path.abspath("build"), environment.get("PYTHONPATH", "")]
+        [loaded_build_dir(), environment.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     result = subprocess.run(
         [sys.executable, "-c", script],
@@ -370,7 +371,7 @@ def test_mixed_workload_stress_has_bounded_runtime_resources(vulkan_backend):
 def test_mixed_workload_validation_layer_gate():
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
-        [os.path.abspath("build"), environment.get("PYTHONPATH", "")]
+        [loaded_build_dir(), environment.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     environment["VK_INSTANCE_LAYERS"] = "VK_LAYER_KHRONOS_validation"
     result = subprocess.run(

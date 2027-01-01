@@ -13,7 +13,9 @@ from pathlib import Path
 # Make the prescribed standalone invocation independent of the caller's
 # PYTHONPATH while still loading the build-local extension.
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "build"), str(ROOT)]
+# build/ is only a fallback: a caller's PYTHONPATH picks the backend build.
+sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT / "build"))
 
 import torch
 

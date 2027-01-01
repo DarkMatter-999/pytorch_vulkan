@@ -74,10 +74,11 @@ def test_gemm_shader_contract_freezes_bindings_and_push_constant_offsets():
 
 def test_gemm_shader_contract_guards_tiles_and_epilogue():
     source = _source("gemm.comp")
-    assert "layout(local_size_x = 16, local_size_y = 16, local_size_z = 1)" in source
+    assert "layout(local_size_x = 128, local_size_y = 1, local_size_z = 1)" in source
     assert "row >= params.M" in source or "row < params.M" in source
     assert "col >= params.N" in source or "col < params.N" in source
-    assert "k_index >= params.K" in source
+    # Tiles are zero-padded past K, so the loads carry the K guard.
+    assert "a_col < params.K" in source and "b_row < params.K" in source
     assert "barrier();" in source
     assert "params.alpha" in source
     assert "params.beta" in source

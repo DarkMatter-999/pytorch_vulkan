@@ -100,17 +100,76 @@ def test_explicit_round_trip_preserves_chained_view_metadata():
     torch.testing.assert_close(restored["view"].cpu(), view.cpu(), rtol=0, atol=0)
 
 
-@pytest.mark.skipif(not pytorch_vulkan.is_available(), reason="no Vulkan device")
-def test_generic_torch_save_requires_cpu_materialization():
-    tensor = _source().to("vk")
-    with pytest.raises((NotImplementedError, RuntimeError)):
-        torch.save(tensor, io.BytesIO())
-
+def _roundtrip(value, **load_options):
     buffer = io.BytesIO()
-    torch.save(tensor.cpu(), buffer)
+    torch.save(value, buffer)
     buffer.seek(0)
-    restored = torch.load(buffer, map_location="cpu", weights_only=True)
-    torch.testing.assert_close(restored, tensor.cpu(), rtol=0, atol=0)
+    return torch.load(buffer, weights_only=True, **load_options)
+
+
+@pytest.mark.skipif(not pytorch_vulkan.is_available(), reason="no Vulkan device")
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bool])
+def test_generic_torch_save_restores_vulkan_tensors(dtype):
+    expected = torch.arange(12).reshape(3, 4).remainder(2 if dtype == torch.bool else 12).to(dtype)
+
+    restored = _roundtrip(expected.to("vk"))
+
+    assert restored.device == torch.device("vk:0")
+    assert restored.dtype == dtype
+    torch.testing.assert_close(restored.cpu(), expected, rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not pytorch_vulkan.is_available(), reason="no Vulkan device")
+def test_generic_torch_save_keeps_views_of_one_storage():
+    source = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4).to("vk")
+
+    restored = _roundtrip({"source": source, "view": source[1:].transpose(1, 2)})
+
+    assert restored["view"].untyped_storage()._cdata == restored["source"].untyped_storage()._cdata
+    assert restored["view"].stride() == (12, 1, 4)
+    assert restored["view"].storage_offset() == 12
+    torch.testing.assert_close(restored["view"].cpu(), source.cpu()[1:].transpose(1, 2), rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not pytorch_vulkan.is_available(), reason="no Vulkan device")
+@pytest.mark.parametrize("location", ["cpu", "vk", "vk:0"])
+def test_generic_torch_load_honours_map_location(location):
+    expected = _source()
+
+    for stored in (expected, expected.to("vk")):
+        restored = _roundtrip(stored, map_location=location)
+        assert restored.device == torch.device(location if location == "cpu" else "vk:0")
+        torch.testing.assert_close(restored.cpu(), expected, rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not pytorch_vulkan.is_available(), reason="no Vulkan device")
+def test_generic_checkpoint_resumes_training():
+    def build():
+        torch.manual_seed(5)
+        model = torch.nn.Linear(4, 3).to("vk")
+        return model, torch.optim.AdamW(model.parameters(), lr=0.1)
+
+    def step(model, optimizer):
+        optimizer.zero_grad()
+        output = model(torch.ones(2, 4, device="vk"))
+        (output * output).sum().backward()
+        optimizer.step()
+
+    model, optimizer = build()
+    step(model, optimizer)
+    buffer = io.BytesIO()
+    torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict()}, buffer)
+    step(model, optimizer)
+
+    resumed_model, resumed_optimizer = build()
+    buffer.seek(0)
+    checkpoint = torch.load(buffer, weights_only=True)
+    resumed_model.load_state_dict(checkpoint["model"])
+    resumed_optimizer.load_state_dict(checkpoint["optimizer"])
+    step(resumed_model, resumed_optimizer)
+
+    for expected, actual in zip(model.parameters(), resumed_model.parameters()):
+        torch.testing.assert_close(actual.cpu(), expected.cpu(), rtol=0, atol=0)
 
 
 def test_load_rejects_malformed_metadata_before_vulkan_restore():

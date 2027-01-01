@@ -6,7 +6,8 @@
 namespace pytorch_vulkan {
 
 VulkanTensorLayout inspect_vulkan_tensor_layout(const at::Tensor &tensor,
-                                                const char *label);
+                                                const char *label,
+                                                bool moves_bytes_only = false);
 VulkanTensorLayout inspect_vulkan_view_layout(const at::Tensor &storage_owner,
                                               at::IntArrayRef sizes,
                                               at::IntArrayRef strides,

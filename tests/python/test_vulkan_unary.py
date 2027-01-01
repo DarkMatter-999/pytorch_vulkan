@@ -105,7 +105,7 @@ def test_unary_out_variant_is_supported(vulkan_backend, operation):
 
 @pytest.mark.parametrize(
     ("operation", "method"),
-    [(torch.neg, "neg_"), (torch.abs, "abs_"), (torch.relu, "relu_")],
+    [(torch.neg, "neg_"), (torch.abs, "abs_")],
 )
 def test_unary_inplace_variant_is_rejected(vulkan_backend, operation, method):
     tensor = torch.tensor([1.0, -2.0], dtype=torch.float32, device=vulkan_backend)
@@ -113,6 +113,25 @@ def test_unary_inplace_variant_is_rejected(vulkan_backend, operation, method):
 
     _assert_unary_rejected(lambda: getattr(tensor, method)(), "in-place")
     torch.testing.assert_close(tensor.cpu(), before)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.int64])
+def test_relu_inplace_matches_cpu(vulkan_backend, dtype):
+    cpu = torch.tensor([1, -2, 0, 5], dtype=dtype)
+    tensor = cpu.to(vulkan_backend)
+    assert tensor.relu_() is tensor
+    torch.testing.assert_close(tensor.cpu(), cpu.relu_(), rtol=0, atol=0)
+
+
+def test_relu_inplace_gradient_matches_cpu(vulkan_backend):
+    values = torch.tensor([1.0, -2.0, 3.0])
+    gradients = []
+    for device in ("cpu", vulkan_backend):
+        leaf = values.clone().to(device).requires_grad_()
+        leaf.mul(2).relu_().sum().backward()
+        pytorch_vulkan._C.synchronize()
+        gradients.append(leaf.grad.cpu())
+    torch.testing.assert_close(*gradients)
 
 
 @pytest.mark.parametrize("operation", UNARY_OPERATIONS)
@@ -277,7 +296,7 @@ def test_activation_empty_result_is_vulkan_resident(vulkan_backend, operation):
     assert pytorch_vulkan._C.fallback_count() == 0
 
 
-def test_gelu_tanh_matches_cpu_and_rejects_exact_mode(vulkan_backend):
+def test_gelu_tanh_and_exact_mode_match_cpu(vulkan_backend):
     values = torch.tensor([-4.0, -1.5, 0.0, 1.5, 4.0], dtype=torch.float32)
     tensor = values.to(vulkan_backend)
 
@@ -290,23 +309,26 @@ def test_gelu_tanh_matches_cpu_and_rejects_exact_mode(vulkan_backend):
     )
 
     pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match="approximate.*tanh|GELU"):
-        torch.nn.functional.gelu(tensor, approximate="none")
-    assert pytorch_vulkan._C.compute_dispatch_count() == 0
-    assert pytorch_vulkan._C.vulkan_copy_count() == 0
+    exact = torch.nn.functional.gelu(tensor, approximate="none")
     assert pytorch_vulkan._C.fallback_count() == 0
+    torch.testing.assert_close(
+        exact.cpu(),
+        torch.nn.functional.gelu(values, approximate="none"),
+        rtol=2e-6,
+        atol=2e-6,
+    )
 
 
 # sigmoid.out and tanh.out are supported since the unary out= suite in
-# test_vulkan_out.py replaced their old rejection; gelu.out is supported for
-# approximate="tanh" only, so the unsupported approximation stays rejected.
+# test_vulkan_out.py replaced their old rejection; gelu.out accepts "tanh" and
+# "none", so only an unknown approximation stays rejected.
 def test_gelu_out_with_unsupported_approximation_does_not_dispatch(vulkan_backend):
     tensor = torch.ones(2, dtype=torch.float32, device=vulkan_backend)
     output = torch.empty_like(tensor)
     pytorch_vulkan._C.reset_execution_counters()
 
-    with pytest.raises(RuntimeError, match="Vulkan gelu supports only approximate"):
-        torch._C._nn.gelu(tensor, approximate="none", out=output)
+    with pytest.raises(RuntimeError, match="approximate argument must be either"):
+        torch._C._nn.gelu(tensor, approximate="erf", out=output)
     assert pytorch_vulkan._C.compute_dispatch_count() == 0
     assert pytorch_vulkan._C.vulkan_copy_count() == 0
     assert pytorch_vulkan._C.fallback_count() == 0
@@ -327,14 +349,14 @@ def test_activation_inplace_variant_is_rejected(vulkan_backend, method):
 
 
 @pytest.mark.parametrize("operation", [torch.sigmoid, torch.tanh])
-def test_activation_rejects_bool_and_float16(vulkan_backend, operation):
+def test_activation_rejects_bool_and_float16_matches_cpu(vulkan_backend, operation):
     bool_tensor = torch.tensor([True, False], dtype=torch.bool, device=vulkan_backend)
     with pytest.raises(RuntimeError, match="float32|dtype|support"):
         operation(bool_tensor)
-    if pytorch_vulkan.formatter_double_supported():
-        with pytest.raises(RuntimeError, match="float16|float32|dtype"):
-            float16_tensor = torch.empty(2, dtype=torch.float16, device=vulkan_backend)
-            operation(float16_tensor)
+    half = torch.tensor([-1.0, 0.5], dtype=torch.float16)
+    actual = operation(half.to(vulkan_backend))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(actual.cpu(), operation(half))
 
 
 @pytest.mark.parametrize(

@@ -407,11 +407,10 @@ def test_native_layer_norm_rejects_float64_and_integer_tensors(vulkan_backend):
     _rejects("float32|dtype", lambda: torch.native_layer_norm(good, (4,), None, double_w, 1e-5))
 
 
-@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
-def test_half_precision_tensors_cannot_reach_layer_norm_on_vulkan(vulkan_backend, dtype):
-    # Vulkan has no half-precision storage, so these never reach the kernel.
+def test_bfloat16_tensors_cannot_reach_layer_norm_on_vulkan(vulkan_backend):
+    # Vulkan has no bfloat16 storage, so these never reach the kernel.
     with pytest.raises(RuntimeError):
-        torch.randn(2, 4, dtype=dtype).to(vulkan_backend)
+        torch.randn(2, 4, dtype=torch.bfloat16).to(vulkan_backend)
 
 
 def test_native_layer_norm_rejects_cpu_operands_and_rank_nine(vulkan_backend):

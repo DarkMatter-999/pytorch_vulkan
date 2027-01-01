@@ -11,6 +11,7 @@
 #include <memory>
 #include <torch/library.h>
 #include <vector>
+#include "half.h"
 
 namespace pytorch_vulkan {
 namespace {
@@ -214,7 +215,7 @@ at::Tensor &argmax_out(const at::Tensor &input, c10::optional<int64_t> dim,
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("nonzero", &pytorch_vulkan::nonzero_tensor);
-    m.impl("argmax", &pytorch_vulkan::argmax_tensor);
-    m.impl("argmax.out", &pytorch_vulkan::argmax_out);
+    m.impl("nonzero", pytorch_vulkan::half::promoting<&pytorch_vulkan::nonzero_tensor>);
+    m.impl("argmax", pytorch_vulkan::half::promoting<&pytorch_vulkan::argmax_tensor>);
+    m.impl("argmax.out", pytorch_vulkan::half::promoting<&pytorch_vulkan::argmax_out>);
 }

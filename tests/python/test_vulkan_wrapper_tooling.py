@@ -1596,7 +1596,7 @@ raise SystemExit(code)
 # substitutes for the canonical integration failures.
 # ---------------------------------------------------------------------------
 from test_vulkan_bootstrap_integrity import (  # noqa: E402,F401  (fixtures registered by name)
-    candidate_fixture, origin_fixture, original_objects,
+    built_candidate, candidate_fixture, origin_fixture, original_objects,
 )
 
 CANONICAL_POINTER = 'docs/vulkan_bootstrap_provenance.json'

@@ -14,7 +14,7 @@ from tools import vulkan_bootstrap_integrity as integrity
 # Reuse production-shaped, git-authenticated test data and external/runtime/CPU
 # leaves. No publisher algorithm is replaced. These fixtures never import Torch.
 from test_vulkan_bootstrap_integrity import (
-    original_objects, origin_fixture, candidate_fixture, strict_boundary,
+    original_objects, origin_fixture, built_candidate, candidate_fixture, strict_boundary,
 )
 
 
