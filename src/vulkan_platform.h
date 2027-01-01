@@ -22,6 +22,9 @@ class VulkanDeviceLost : public std::runtime_error {
 
 class VulkanCompute;
 class VulkanExecutionContext;
+class VulkanShaderRegistry;
+class VulkanPipelineCache;
+struct PipelineCacheSnapshot;
 class VulkanBuffer;
 struct VulkanTimestampSample;
 
@@ -32,6 +35,7 @@ struct VulkanDeviceInfo {
     bool storage_dispatch_limits = false;
     bool host_visible_memory = false;
     bool shader_capabilities = false;
+    bool shader_int64_supported = false;
 };
 
 struct VulkanExecutionCounterSnapshot {
@@ -64,6 +68,14 @@ struct VulkanTimingSnapshot {
 struct VulkanPendingTransferResources {
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
+};
+
+struct VulkanBufferCopy {
+    VkBuffer source = VK_NULL_HANDLE;
+    VkBuffer destination = VK_NULL_HANDLE;
+    VkDeviceSize source_offset = 0;
+    VkDeviceSize destination_offset = 0;
+    VkDeviceSize size = 0;
 };
 
 enum class VulkanTimingCategory { Allocation, Recording, Submit, HostFenceWait };
@@ -113,6 +125,12 @@ class VulkanPlatform {
     // Counts recorded vkCmdCopyBuffer commands, distinct from logical transfers.
     std::size_t copy_command_count() const;
     void record_copy_command() const;
+    std::size_t transfer_operation_count() const;
+    std::size_t transfer_submission_count() const;
+    std::size_t transfer_completion_count() const;
+    std::size_t transfer_wait_count() const;
+    void record_transfer_operation() const;
+    void copy_buffers_sync(const std::vector<VulkanBufferCopy> &copies) const;
     void copy_buffer_sync(VkBuffer source, VkBuffer destination, VkDeviceSize size,
                           VkDeviceSize source_offset = 0,
                           VkDeviceSize destination_offset = 0) const;
@@ -127,6 +145,9 @@ class VulkanPlatform {
     bool supports_bool_pointwise() const;
     bool supports_formatter_double() const;
     VulkanExecutionContext &execution_context() const;
+    VulkanShaderRegistry &shader_registry() const;
+    VulkanPipelineCache &pipeline_cache() const;
+    PipelineCacheSnapshot pipeline_cache_snapshot() const;
     void mark_device_lost(VkResult result) const;
     bool device_lost() const;
     void throw_if_device_lost() const;
@@ -150,6 +171,8 @@ class VulkanPlatform {
     VkInstance instance_ = VK_NULL_HANDLE;
     mutable std::unique_ptr<VulkanCompute> compute_;
     mutable std::unique_ptr<VulkanExecutionContext> execution_;
+    mutable std::unique_ptr<VulkanShaderRegistry> shader_registry_;
+    mutable std::unique_ptr<VulkanPipelineCache> pipeline_cache_;
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue compute_queue_ = VK_NULL_HANDLE;
@@ -168,6 +191,10 @@ class VulkanPlatform {
     mutable std::atomic<std::size_t> fallback_count_{0};
     mutable std::atomic<bool> strict_mode_{false};
     mutable std::atomic<std::size_t> copy_command_count_{0};
+    mutable std::atomic<std::size_t> transfer_operation_count_{0};
+    mutable std::atomic<std::size_t> transfer_submission_count_{0};
+    mutable std::atomic<std::size_t> transfer_completion_count_{0};
+    mutable std::atomic<std::size_t> transfer_wait_count_{0};
     mutable std::atomic<std::size_t> compute_submitted_count_{0};
     mutable std::atomic<std::size_t> compute_completed_count_{0};
     mutable std::atomic<std::size_t> compute_wait_count_{0};

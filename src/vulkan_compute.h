@@ -4,10 +4,13 @@
 
 #include <atomic>
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 class VulkanPlatform;
 class VulkanBuffer;
+class DescriptorArena;
+struct DescriptorArenaSnapshot;
 #include "vulkan_tensor_layout.h"
 
 using pytorch_vulkan::VulkanTensorLayout;
@@ -110,7 +113,36 @@ class VulkanCompute final {
               const VulkanTensorLayout &c_layout, VkBuffer output,
               const VulkanTensorLayout &output_layout, VkBuffer bias,
               const VulkanTensorLayout &bias_layout, uint32_t m, uint32_t n, uint32_t k,
-              float alpha = 1.0F, float beta = 0.0F, bool has_bias = false) const;
+              float alpha = 1.0F, float beta = 0.0F, bool has_bias = false,
+              uint32_t batch_count = 0, uint32_t batch_stride_a = 0,
+              uint32_t batch_stride_b = 0, uint32_t batch_stride_c = 0,
+               uint32_t batch_stride_d = 0) const;
+    void rnn_sequence(VkBuffer input, VkBuffer weight, VkBuffer recurrent_weight,
+                      VkBuffer bias, VkBuffer output, uint32_t batch,
+                      uint32_t sequence, uint32_t input_dimension,
+                      uint32_t hidden_dimension) const;
+    void rnn_sequence_backward(
+        VkBuffer input, VkBuffer weight, VkBuffer recurrent_weight, VkBuffer bias,
+        VkBuffer output, VkBuffer gradient_output, VkBuffer gradient_input,
+        VkBuffer partial_input_weight, VkBuffer partial_recurrent_weight,
+        VkBuffer partial_bias, VkBuffer gradient_weight, VkBuffer gradient_recurrent_weight,
+        VkBuffer gradient_bias, uint32_t batch, uint32_t sequence,
+        uint32_t input_dimension, uint32_t hidden_dimension) const;
+    void validate_rnn_sequence(uint32_t batch, uint32_t sequence,
+                               uint32_t input_dimension,
+                               uint32_t hidden_dimension) const;
+    void validate_rnn_sequence_backward(uint32_t batch, uint32_t sequence,
+                                        uint32_t input_dimension,
+                                        uint32_t hidden_dimension) const;
+    static void validate_rnn_sequence_limits(uint32_t batch, uint32_t sequence,
+                                             uint32_t input_dimension,
+                                             uint32_t hidden_dimension,
+                                             VkDeviceSize max_storage_buffer_range,
+                                             uint32_t max_compute_workgroup_count_x);
+    static void validate_rnn_sequence_backward_limits(
+        uint32_t batch, uint32_t sequence, uint32_t input_dimension,
+        uint32_t hidden_dimension, VkDeviceSize max_storage_buffer_range,
+        uint32_t max_compute_workgroup_count_x);
     void linear_relu_backward_input(VkBuffer, VkBuffer, VkBuffer, VkBuffer,
                                     const VulkanTensorLayout &,
                                     const VulkanTensorLayout &,
@@ -173,6 +205,8 @@ class VulkanCompute final {
     std::size_t descriptor_set_reuse_count() const;
     std::size_t live_descriptor_pool_count() const;
     std::size_t live_descriptor_set_count() const;
+    void invalidate_device_loss() const;
+    DescriptorArenaSnapshot descriptor_arena_snapshot() const;
     std::size_t pipeline_count() const;
     std::size_t shader_module_count() const;
     void reset_descriptor_resource_counters() const;
@@ -197,9 +231,10 @@ class VulkanCompute final {
                         VkDeviceSize output_bytes, VkPipeline pipeline,
                         VkPipelineLayout pipeline_layout,
                         VkDescriptorSetLayout descriptor_layout, const void *params,
-                        uint32_t params_size, uint32_t output_numel,
-                        const void *metadata = nullptr,
-                        VkDeviceSize metadata_size = 0) const;
+                         uint32_t params_size, uint32_t output_numel,
+                         const void *metadata = nullptr,
+                         VkDeviceSize metadata_size = 0,
+                         bool one_workgroup_per_output = false) const;
     void dispatch_formatter(VkBuffer input, VkBuffer rhs, VkBuffer output,
                             VkDeviceSize input_bytes, VkDeviceSize rhs_bytes,
                             VkDeviceSize output_bytes, const void *params,
@@ -210,10 +245,11 @@ class VulkanCompute final {
                         VkDeviceSize bias_bytes, VkDeviceSize output_bytes,
                         const void *params, uint32_t params_size, uint32_t output_numel,
                         VkPipeline pipeline = VK_NULL_HANDLE,
-                        VkPipelineLayout pipeline_layout = VK_NULL_HANDLE,
-                        VkDescriptorSetLayout descriptor_layout = VK_NULL_HANDLE,
-                        const void *metadata = nullptr,
-                        VkDeviceSize metadata_size = 0) const;
+                         VkPipelineLayout pipeline_layout = VK_NULL_HANDLE,
+                         VkDescriptorSetLayout descriptor_layout = VK_NULL_HANDLE,
+                         const void *metadata = nullptr,
+                         VkDeviceSize metadata_size = 0,
+                         bool workgroup_per_output = false) const;
     void dispatch_multi_output(const VulkanBuffer *const *inputs,
                                const VulkanTensorLayout *const *input_layouts,
                                const VulkanBuffer *const *outputs,
@@ -234,22 +270,12 @@ class VulkanCompute final {
     void record_dispatch(const char *scope = "operator") const;
     void finish_dispatch() const;
     void cancel_recording() const;
-    void reset_gemm_descriptor_pool() const;
     VkDescriptorSet acquire_descriptor_set(VkDescriptorSetLayout descriptor_layout,
                                            uint32_t descriptor_count,
                                            uint32_t pool_capacity = 64) const;
-    void reset_descriptor_pools() const;
-
-    struct DescriptorPoolCache {
-        VkDescriptorPool pool = VK_NULL_HANDLE;
-        VkDescriptorSetLayout layout = VK_NULL_HANDLE;
-        uint32_t descriptor_count = 0;
-        uint32_t capacity = 0;
-        std::vector<VkDescriptorSet> sets;
-        std::size_t next_set = 0;
-    };
     const VulkanPlatform &platform_;
     VkDevice device_ = VK_NULL_HANDLE;
+    std::unique_ptr<DescriptorArena> descriptor_arena_;
     VkQueue queue_ = VK_NULL_HANDLE;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout descriptor_set_layouts_[10]{};
@@ -325,16 +351,20 @@ class VulkanCompute final {
     VkPipelineLayout gemm_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule gemm_shader_ = VK_NULL_HANDLE;
     VkPipeline gemm_pipeline_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout rnn_descriptor_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout rnn_pipeline_layout_ = VK_NULL_HANDLE;
+    VkShaderModule rnn_shader_ = VK_NULL_HANDLE;
+    VkPipeline rnn_pipeline_ = VK_NULL_HANDLE;
     VkDeviceSize max_storage_buffer_range_ = 0;
     uint32_t max_push_constants_size_ = 0;
     uint32_t max_compute_workgroup_count_x_ = 0;
     uint32_t max_compute_workgroup_count_y_ = 0;
+    uint32_t max_compute_workgroup_count_z_ = 0;
     uint32_t max_compute_shared_memory_size_ = 0;
     mutable std::atomic<std::size_t> dispatch_count_{0};
     mutable std::atomic<std::size_t> submission_count_{0};
-    mutable std::atomic<std::size_t> descriptor_pool_creation_count_{0};
-    mutable std::atomic<std::size_t> descriptor_set_allocation_count_{0};
-    mutable std::atomic<std::size_t> descriptor_set_reuse_count_{0};
-    mutable std::vector<DescriptorPoolCache> descriptor_pools_;
+    mutable std::size_t descriptor_pool_baseline_ = 0;
+    mutable std::size_t descriptor_allocation_baseline_ = 0;
+    mutable std::size_t descriptor_reuse_baseline_ = 0;
     mutable bool training_step_ = false;
 };

@@ -57,6 +57,54 @@ bool layouts_overlap(const at::Tensor &lhs, const VulkanTensorLayout &lhs_layout
     return static_cast<uint64_t>(lhs_layout.byte_offset) < rhs_end &&
            static_cast<uint64_t>(rhs_layout.byte_offset) < lhs_end;
 }
+
+void validate_bmm_preflight(const at::Tensor &mat1, const at::Tensor &mat2) {
+    TORCH_CHECK(mat1.dim() == 3 && mat2.dim() == 3 && mat1.size(0) == mat2.size(0) &&
+                    mat1.size(2) == mat2.size(1),
+                "Vulkan bmm requires matching 3-D batch matrices");
+    TORCH_CHECK(mat1.scalar_type() == at::kFloat && mat2.scalar_type() == at::kFloat &&
+                    mat1.device() == mat2.device() && mat1.device().index() == 0,
+                "Vulkan bmm requires matching float32 Vulkan matrices");
+    TORCH_CHECK(mat1.size(0) > 0 && mat1.size(1) > 0 && mat1.size(2) > 0 &&
+                    mat2.size(2) > 0,
+                "Vulkan bmm requires non-empty matrices");
+    TORCH_CHECK(mat1.size(0) <= std::numeric_limits<uint32_t>::max() &&
+                    mat1.size(1) <= std::numeric_limits<uint32_t>::max() &&
+                    mat1.size(2) <= std::numeric_limits<uint32_t>::max() &&
+                    mat2.size(2) <= std::numeric_limits<uint32_t>::max(),
+                "Vulkan bmm dimensions exceed dispatch limits");
+    TORCH_CHECK(mat1.layout() == at::kStrided && mat2.layout() == at::kStrided,
+                "Vulkan bmm requires strided matrices");
+    const auto mat1_layout = inspect_vulkan_tensor_layout(mat1, "bmm mat1");
+    const auto mat2_layout = inspect_vulkan_tensor_layout(mat2, "bmm mat2");
+    TORCH_CHECK(mat1_layout.internal_overlap == VulkanOverlap::No &&
+                    mat2_layout.internal_overlap == VulkanOverlap::No,
+                "Vulkan bmm rejects overlapping inputs");
+    validate_allocation(mat1.storage().data_ptr(), mat1_layout.byte_range, "bmm mat1");
+    validate_allocation(mat2.storage().data_ptr(), mat2_layout.byte_range, "bmm mat2");
+    const auto validate_batched_matrix = [](const VulkanTensorLayout &layout, int64_t rows,
+                                            int64_t cols, const char *name) {
+        TORCH_CHECK(layout.rank == 3 && layout.sizes[1] == rows &&
+                        layout.sizes[2] == cols && layout.strides[1] >= 0 &&
+                        layout.strides[2] >= 0 &&
+                        ((layout.strides[1] == cols && layout.strides[2] == 1) ||
+                         (layout.strides[1] == 1 && layout.strides[2] == rows)),
+                    "Vulkan ", name,
+                    " requires a contiguous or transposed-contiguous batched layout");
+        TORCH_CHECK(layout.strides[0] >= 0 &&
+                        static_cast<uint64_t>(layout.strides[0]) <=
+                            std::numeric_limits<uint32_t>::max() &&
+                        static_cast<uint64_t>(layout.strides[1]) <=
+                            std::numeric_limits<uint32_t>::max() &&
+                        static_cast<uint64_t>(layout.strides[2]) <=
+                            std::numeric_limits<uint32_t>::max(),
+                    "Vulkan ", name, " strides exceed dispatch limits");
+        TORCH_CHECK(layout.internal_overlap == VulkanOverlap::No, "Vulkan ", name,
+                    " has unsupported internal overlap");
+    };
+    validate_batched_matrix(mat1_layout, mat1.size(1), mat1.size(2), "bmm lhs");
+    validate_batched_matrix(mat2_layout, mat2.size(1), mat2.size(2), "bmm rhs");
+}
 } // namespace
 
 at::Tensor lower_linear(const at::Tensor &input, const at::Tensor &weight,
@@ -136,6 +184,36 @@ at::Tensor lower_linear(const at::Tensor &input, const at::Tensor &weight,
 
 at::Tensor linear(const at::Tensor &input, const at::Tensor &weight,
                   const c10::optional<at::Tensor> &bias) {
+    if (!is_fake_tensor(input) && input.dim() == 3) {
+        TORCH_CHECK(
+            input.device().type() == c10::DeviceType::PrivateUse1 &&
+                input.device().index() == 0 && weight.device() == input.device() &&
+                input.scalar_type() == at::kFloat &&
+                weight.scalar_type() == at::kFloat && input.layout() == at::kStrided &&
+                weight.layout() == at::kStrided && input.is_contiguous() &&
+                weight.dim() == 2 && weight.is_contiguous() &&
+                input.size(2) == weight.size(1),
+            "Vulkan 3-D linear requires matching contiguous float32 Vulkan tensors");
+        auto input_layout = inspect_vulkan_tensor_layout(input, "3-D linear input");
+        auto weight_layout = inspect_vulkan_tensor_layout(weight, "3-D linear weight");
+        TORCH_CHECK(input_layout.internal_overlap == VulkanOverlap::No &&
+                        weight_layout.internal_overlap == VulkanOverlap::No,
+                    "Vulkan 3-D linear rejects overlapping inputs");
+        validate_allocation(input.storage().data_ptr(), input_layout.byte_range,
+                            "3-D linear input");
+        validate_allocation(weight.storage().data_ptr(), weight_layout.byte_range,
+                            "3-D linear weight");
+        if (bias.has_value()) {
+            TORCH_CHECK(bias->device() == input.device() &&
+                            bias->scalar_type() == at::kFloat &&
+                            bias->layout() == at::kStrided && bias->dim() == 1 &&
+                            bias->is_contiguous() && bias->size(0) == weight.size(0),
+                        "Vulkan 3-D linear requires a matching contiguous bias");
+        }
+        auto flattened = input.reshape({input.size(0) * input.size(1), input.size(2)});
+        return pytorch_vulkan::linear(flattened, weight, bias)
+            .reshape({input.size(0), input.size(1), weight.size(0)});
+    }
     if (!is_fake_tensor(input) && input.layout() == at::kStrided &&
         weight.layout() == at::kStrided && input.scalar_type() == at::kFloat &&
         weight.scalar_type() == at::kFloat && input.dim() == 2 && weight.dim() == 2 &&
@@ -261,6 +339,91 @@ at::Tensor mm(const at::Tensor &mat1, const at::Tensor &mat2) {
     return output;
 }
 
+at::Tensor bmm(const at::Tensor &mat1, const at::Tensor &mat2) {
+    validate_bmm_preflight(mat1, mat2);
+    return bmm_out(mat1, mat2,
+                   at::empty({mat1.size(0), mat1.size(1), mat2.size(2)},
+                             mat1.options()));
+}
+
+at::Tensor bmm_out(const at::Tensor &mat1, const at::Tensor &mat2,
+                   const at::Tensor &output) {
+    TORCH_CHECK(mat1.dim() == 3 && mat2.dim() == 3 && mat1.size(0) == mat2.size(0) &&
+                    mat1.size(2) == mat2.size(1),
+                "Vulkan bmm requires matching 3-D batch matrices");
+    TORCH_CHECK(mat1.scalar_type() == at::kFloat && mat2.scalar_type() == at::kFloat &&
+                    mat1.device() == mat2.device() && mat1.device().index() == 0,
+                "Vulkan bmm requires matching float32 Vulkan matrices");
+    TORCH_CHECK(mat1.size(0) > 0 && mat1.size(1) > 0 && mat1.size(2) > 0 &&
+                    mat2.size(2) > 0,
+                "Vulkan bmm requires non-empty matrices");
+    TORCH_CHECK(mat1.size(0) <= std::numeric_limits<uint32_t>::max() &&
+                    mat1.size(1) <= std::numeric_limits<uint32_t>::max() &&
+                    mat1.size(2) <= std::numeric_limits<uint32_t>::max() &&
+                    mat2.size(2) <= std::numeric_limits<uint32_t>::max(),
+                "Vulkan bmm dimensions exceed dispatch limits");
+    TORCH_CHECK(mat1.layout() == at::kStrided && mat2.layout() == at::kStrided,
+                "Vulkan bmm requires strided matrices");
+    const auto mat1_layout = inspect_vulkan_tensor_layout(mat1, "bmm mat1");
+    const auto mat2_layout = inspect_vulkan_tensor_layout(mat2, "bmm mat2");
+    TORCH_CHECK(mat1_layout.internal_overlap == VulkanOverlap::No &&
+                    mat2_layout.internal_overlap == VulkanOverlap::No,
+                "Vulkan bmm rejects overlapping inputs");
+    validate_allocation(mat1.storage().data_ptr(), mat1_layout.byte_range, "bmm mat1");
+    validate_allocation(mat2.storage().data_ptr(), mat2_layout.byte_range, "bmm mat2");
+    TORCH_CHECK(output.sizes() ==
+                        at::IntArrayRef({mat1.size(0), mat1.size(1), mat2.size(2)}) &&
+                    output.scalar_type() == mat1.scalar_type() &&
+                    output.device() == mat1.device() && output.layout() == at::kStrided,
+                "Vulkan bmm output must match the result shape, dtype, device, and layout");
+    const auto output_layout = inspect_vulkan_tensor_layout(output, "bmm output");
+    validate_allocation(output.storage().data_ptr(), output_layout.byte_range,
+                        "bmm output");
+    auto validate_batched_matrix = [](const VulkanTensorLayout &layout, int64_t rows,
+                                      int64_t cols, const char *name) {
+        TORCH_CHECK(layout.rank == 3 && layout.sizes[1] == rows &&
+                        layout.sizes[2] == cols && layout.strides[1] >= 0 &&
+                        layout.strides[2] >= 0 &&
+                        ((layout.strides[1] == cols && layout.strides[2] == 1) ||
+                         (layout.strides[1] == 1 && layout.strides[2] == rows)),
+                    "Vulkan ", name,
+                    " requires a contiguous or transposed-contiguous batched layout");
+        TORCH_CHECK(layout.strides[0] >= 0 &&
+                        static_cast<uint64_t>(layout.strides[0]) <=
+                            std::numeric_limits<uint32_t>::max() &&
+                        static_cast<uint64_t>(layout.strides[1]) <=
+                            std::numeric_limits<uint32_t>::max() &&
+                        static_cast<uint64_t>(layout.strides[2]) <=
+                            std::numeric_limits<uint32_t>::max(),
+                    "Vulkan ", name, " strides exceed dispatch limits");
+        TORCH_CHECK(layout.internal_overlap == VulkanOverlap::No, "Vulkan ", name,
+                    " has unsupported internal overlap");
+    };
+    validate_batched_matrix(mat1_layout, mat1.size(1), mat1.size(2), "bmm lhs");
+    validate_batched_matrix(mat2_layout, mat2.size(1), mat2.size(2), "bmm rhs");
+    validate_batched_matrix(output_layout, mat1.size(1), mat2.size(2), "bmm output");
+    const auto &platform = allocation_platform(mat1.storage().data_ptr());
+    TORCH_CHECK(&platform == &allocation_platform(mat2.storage().data_ptr()) &&
+                    &platform == &allocation_platform(output.storage().data_ptr()),
+                "Vulkan bmm requires one Vulkan platform");
+    TORCH_CHECK(!layouts_overlap(mat1, mat1_layout, output, output_layout) &&
+                    !layouts_overlap(mat2, mat2_layout, output, output_layout),
+                "Vulkan bmm output may not alias an input");
+    platform.compute().gemm(
+        allocation_buffer(mat1.storage().data_ptr()).buffer(), mat1_layout,
+        allocation_buffer(mat2.storage().data_ptr()).buffer(), mat2_layout,
+        VK_NULL_HANDLE, output_layout,
+        allocation_buffer(output.storage().data_ptr()).buffer(), output_layout,
+        VK_NULL_HANDLE, output_layout, static_cast<uint32_t>(mat1.size(1)),
+        static_cast<uint32_t>(mat2.size(2)), static_cast<uint32_t>(mat1.size(2)), 1.0F,
+        0.0F, false, static_cast<uint32_t>(mat1.size(0)),
+        static_cast<uint32_t>(mat1_layout.strides[0]),
+        static_cast<uint32_t>(mat2_layout.strides[0]),
+        static_cast<uint32_t>(output_layout.strides[0]),
+        static_cast<uint32_t>(output_layout.strides[0]));
+    return output;
+}
+
 at::Tensor transpose_contiguous_2d(const at::Tensor &input) {
     TORCH_CHECK(input.dim() == 2 && input.scalar_type() == at::kFloat &&
                     input.layout() == at::kStrided && input.is_contiguous(),
@@ -324,6 +487,12 @@ at::Tensor linear_gradient(const at::Tensor &input, const at::Tensor &weight,
                         weight.size(0) == features && weight.size(1) == outputs,
                     "Vulkan linear gradient dimensions do not match");
     }
+    constexpr int64_t kMaxDispatchDimension =
+        static_cast<int64_t>(std::numeric_limits<uint32_t>::max());
+    TORCH_CHECK(rows > 0 && features > 0 && outputs > 0 &&
+                    rows <= kMaxDispatchDimension && features <= kMaxDispatchDimension &&
+                    outputs <= kMaxDispatchDimension,
+                "Vulkan linear gradient dimensions exceed uint32 dispatch range");
     at::Tensor output = at::empty({rows, outputs}, input.options());
     at::Tensor dummy_bias = at::empty({1}, input.options());
     const auto bias_layout =
@@ -347,6 +516,41 @@ at::Tensor linear_gradient(const at::Tensor &input, const at::Tensor &weight,
                         "linear gradient bias");
     validate_allocation(output_data, checked_bytes(output, "gradient output"),
                         "linear gradient output");
+    if (operation == 1 && input.is_contiguous() && weight.is_contiguous()) {
+        const auto gemm_input_layout =
+            validate_gemm_2d(input, {rows, features}, "linear input-gradient input");
+        const auto gemm_weight_layout = validate_gemm_2d(
+            weight, {features, outputs}, "linear input-gradient weight");
+        const auto gemm_output_layout =
+            validate_gemm_2d(output, {rows, outputs}, "linear input-gradient output");
+        platform.compute().gemm(
+            allocation_buffer(input_data).buffer(), gemm_input_layout,
+            allocation_buffer(weight_data).buffer(), gemm_weight_layout, VK_NULL_HANDLE,
+            gemm_output_layout, allocation_buffer(output_data).buffer(),
+            gemm_output_layout, VK_NULL_HANDLE, bias_layout,
+            static_cast<uint32_t>(rows), static_cast<uint32_t>(outputs),
+            static_cast<uint32_t>(features));
+        return output;
+    }
+    const at::Tensor transposed_input = operation == 2 ? input.t() : at::Tensor();
+    const auto transposed_input_layout =
+        operation == 2 ? inspect_vulkan_tensor_layout(transposed_input,
+                                                       "linear weight gradient operand")
+                       : input_layout;
+    if (operation == 2 && transposed_input_layout.strides.size() == 2 &&
+        transposed_input_layout.strides[0] == 1 &&
+        transposed_input_layout.strides[1] == rows &&
+        weight_layout.strides.size() == 2 && weight_layout.strides[1] == 1 &&
+        weight_layout.strides[0] == outputs) {
+        platform.compute().gemm(
+            allocation_buffer(input_data).buffer(), transposed_input_layout,
+            allocation_buffer(weight_data).buffer(), weight_layout, VK_NULL_HANDLE,
+            output_layout, allocation_buffer(output_data).buffer(), output_layout,
+            VK_NULL_HANDLE, bias_layout, static_cast<uint32_t>(rows),
+            static_cast<uint32_t>(outputs), static_cast<uint32_t>(features),
+            1.0F, 0.0F, false);
+        return output;
+    }
     platform.compute().linear(
         allocation_buffer(input_data).buffer(), allocation_buffer(weight_data).buffer(),
         allocation_buffer(bias_data).buffer(), allocation_buffer(output_data).buffer(),
@@ -673,6 +877,7 @@ at::Tensor &addmm_out(const at::Tensor &self, const at::Tensor &mat1,
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("mm", &pytorch_vulkan::mm);
+    m.impl("bmm", &pytorch_vulkan::bmm);
     m.impl("linear", &pytorch_vulkan::linear);
     m.impl("addmm", &pytorch_vulkan::addmm);
     m.impl("addmm.out", &pytorch_vulkan::addmm_out);
@@ -681,6 +886,7 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
 TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
     m.impl("linear", &pytorch_vulkan::autograd_linear);
     m.impl("mm", &pytorch_vulkan::autograd_mm);
+    m.impl("bmm", &pytorch_vulkan::autograd_bmm);
     m.impl("addmm", &pytorch_vulkan::autograd_addmm);
 }
 

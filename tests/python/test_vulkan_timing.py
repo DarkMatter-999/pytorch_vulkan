@@ -138,7 +138,7 @@ def test_pending_timing_uses_bounded_context_owned_query_ring(timestamp_queries)
         capacity, in_use, supported, quarantined = (
             pytorch_vulkan._C.timestamp_query_snapshot()
         )
-        assert (capacity, supported, quarantined) == (4, True, False)
+        assert (capacity, supported, quarantined) == (20, True, False)
         assert in_use == 2
     finally:
         pytorch_vulkan._C.cancel_training_step()
@@ -233,9 +233,9 @@ def test_device_loss_quarantines_timing_context_and_rejects_new_work(timestamp_q
         output = torch.empty_like(first)
         pytorch_vulkan._C.begin_training_step()
         torch.add(first, second, out=output)
-        assert pytorch_vulkan._C.timestamp_query_snapshot() == (4, 2, True, False)
+        assert pytorch_vulkan._C.timestamp_query_snapshot() == (20, 2, True, False)
         pytorch_vulkan._C.test_inject_device_loss()
-        assert pytorch_vulkan._C.timestamp_query_snapshot() == (4, 0, True, True)
+        assert pytorch_vulkan._C.timestamp_query_snapshot() == (20, 0, True, True)
         try:
             torch.ones(1).to("vk:0")
         except RuntimeError as error:
@@ -262,3 +262,17 @@ def test_device_loss_quarantines_timing_context_and_rejects_new_work(timestamp_q
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "timing-device-loss-ok" in result.stdout
+
+
+def test_runtime_foundation_benchmark_schema_is_machine_readable():
+    benchmark_path = Path(__file__).resolve().parents[2] / "tools" / "benchmark_vulkan_runtime_foundation.py"
+    spec = importlib.util.spec_from_file_location("runtime_foundation_benchmark", benchmark_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.WORKLOAD_SHAPES == {
+        "small": (16, 32, 8),
+        "medium": (64, 128, 32),
+        "large": (256, 512, 128),
+        "skinny": (8, 1024, 8),
+        "irregular": (37, 59, 13),
+    }

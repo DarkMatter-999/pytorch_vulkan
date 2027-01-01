@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -23,6 +26,21 @@ def _linear_inputs(device):
         torch.randn(16, 8, dtype=torch.float32, device=device),
         torch.randn(16, dtype=torch.float32, device=device),
     )
+
+
+def test_linear_input_gradient_uses_tiled_gemm_path():
+    source_path = Path(__file__).resolve().parents[2] / "src/vulkan/operators/linear.cpp"
+    source = source_path.read_text()
+    linear_gradient = source.split("at::Tensor linear_gradient(", 1)[1].split(
+        "at::Tensor fused_gradient(", 1
+    )[0]
+    input_gradient_branches = re.findall(
+        r"if \(operation == 1[^\{]*\{(.*?)\n    \}",
+        linear_gradient,
+        re.DOTALL,
+    )
+
+    assert any("platform.compute().gemm(" in branch for branch in input_gradient_branches)
 
 
 def test_linear_forward_matches_cpu_and_returns_contiguous_f32(vulkan_backend):
@@ -190,8 +208,10 @@ def test_linear_rejects_invalid_rank_shape_dtype_layout_device_and_offset(
         cpu_bias.to(vulkan_backend),
     )
 
-    with pytest.raises(RuntimeError, match="2-D|rank"):
-        torch.nn.functional.linear(input_vk.unsqueeze(0), weight_vk, bias_vk)
+    pytorch_vulkan._C.reset_execution_counters()
+    with pytest.raises(RuntimeError, match="2-D|rank|dimension"):
+        torch.nn.functional.linear(input_vk.unsqueeze(0).unsqueeze(0), weight_vk, bias_vk)
+    assert pytorch_vulkan._C.compute_dispatch_count() == 0
     with pytest.raises(RuntimeError, match="matching features|size|shape"):
         torch.nn.functional.linear(
             input_vk, torch.empty((16, 7), device=vulkan_backend), bias_vk
@@ -300,6 +320,8 @@ def test_linear_backward_accepts_view_operands(vulkan_backend):
 def test_linear_backward_rejects_unsupported_view_rank(vulkan_backend):
     _, cpu_weight, _ = _linear_inputs("cpu")
     weight = cpu_weight.to(vulkan_backend)
-    value = torch.randn((2, 8)).unsqueeze(0).to(vulkan_backend).requires_grad_()
+    value = torch.randn((2, 8)).unsqueeze(0).unsqueeze(0).to(vulkan_backend).requires_grad_()
+    pytorch_vulkan._C.reset_execution_counters()
     with pytest.raises(RuntimeError, match="2-D|rank|dimension"):
         torch.nn.functional.linear(value, weight)
+    assert pytorch_vulkan._C.compute_dispatch_count() == 0

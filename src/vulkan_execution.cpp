@@ -9,6 +9,7 @@
 #include <string>
 
 namespace {
+constexpr uint32_t kQueriesPerSlot = 10;
 struct QuarantinedExecution {
     bool occupied = false;
     std::array<VkCommandBuffer, 2> command_buffers{};
@@ -28,8 +29,9 @@ void check_result(VkResult result, const char *operation) {
 }
 
 [[noreturn]] void throw_device_lost(VkResult result) {
-    throw VulkanDeviceLost("Vulkan device lost; execution state invalidated (VkResult " +
-                           std::to_string(static_cast<int>(result)) + ")");
+    throw VulkanDeviceLost(
+        "Vulkan device lost; execution state invalidated (VkResult " +
+        std::to_string(static_cast<int>(result)) + ")");
 }
 
 std::exception_ptr
@@ -185,15 +187,18 @@ void VulkanExecutionContext::begin(const char *scope) {
     ring_[active_slot_].timestamp_scope = scope == nullptr ? "operator" : scope;
     ring_[active_slot_].timestamp_recorded = false;
     if (timestamp_queries_supported_) {
-        const uint32_t query_base = static_cast<uint32_t>(active_slot_ * 2);
+        const uint32_t query_base = static_cast<uint32_t>(active_slot_ * kQueriesPerSlot);
         vkCmdResetQueryPool(ring_[active_slot_].command_buffer, timestamp_query_pool_,
-                            query_base, 2);
+                            query_base, kQueriesPerSlot);
         vkCmdWriteTimestamp(ring_[active_slot_].command_buffer,
                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, timestamp_query_pool_,
                             query_base);
         ring_[active_slot_].timestamp_begin = query_base;
         ring_[active_slot_].timestamp_end = query_base + 1;
         ring_[active_slot_].timestamp_recorded = true;
+        ring_[active_slot_].timestamp_regions.clear();
+        next_timestamp_region_ = 0;
+        timestamp_region_active_ = false;
     }
     if (platform_)
         platform_->record_timing(
@@ -202,6 +207,40 @@ void VulkanExecutionContext::begin(const char *scope) {
                                           allocation_start)
                 .count());
     recording_ = true;
+}
+
+void VulkanExecutionContext::begin_timestamp_scope(const char *scope) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!recording_ || timestamp_region_active_)
+        throw std::logic_error("Invalid Vulkan timestamp scope begin");
+    if (!timestamp_queries_supported_) {
+        timestamp_region_active_ = true;
+        return;
+    }
+    if (next_timestamp_region_ >= 4)
+        throw std::logic_error("Vulkan timestamp region capacity exceeded");
+    const uint32_t query_base = static_cast<uint32_t>(active_slot_ * kQueriesPerSlot) +
+                                2 + next_timestamp_region_ * 2;
+    auto &record = ring_[active_slot_];
+    record.timestamp_regions.push_back({query_base, query_base + 1,
+                                        scope == nullptr ? "region" : scope});
+    vkCmdWriteTimestamp(record.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                        timestamp_query_pool_, query_base);
+    timestamp_region_active_ = true;
+}
+
+void VulkanExecutionContext::end_timestamp_scope() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!recording_ || !timestamp_region_active_)
+        throw std::logic_error("Invalid Vulkan timestamp scope end");
+    if (timestamp_queries_supported_) {
+        auto &region = ring_[active_slot_].timestamp_regions.back();
+        vkCmdWriteTimestamp(ring_[active_slot_].command_buffer,
+                            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                            timestamp_query_pool_, region.end);
+        ++next_timestamp_region_;
+    }
+    timestamp_region_active_ = false;
 }
 
 VkCommandBuffer VulkanExecutionContext::command_buffer() const {
@@ -294,9 +333,8 @@ void VulkanExecutionContext::retire_completed() {
     if (recording_)
         throw std::logic_error("Cannot retire while Vulkan execution is recording");
     for (auto &record : ring_) {
-        const VkResult status = record.submitted
-                                    ? vkGetFenceStatus(device_, record.fence)
-                                    : VK_NOT_READY;
+        const VkResult status =
+            record.submitted ? vkGetFenceStatus(device_, record.fence) : VK_NOT_READY;
         if (status == VK_ERROR_DEVICE_LOST) {
             invalidate(status, lock);
             throw_device_lost(status);
@@ -414,7 +452,7 @@ void VulkanExecutionContext::reset_timestamp_samples() {
 
 std::size_t VulkanExecutionContext::timestamp_query_capacity() const {
     std::scoped_lock lock(mutex_);
-    return timestamp_queries_supported_ ? kRingSize * 2 : 0;
+    return timestamp_queries_supported_ ? kRingSize * kQueriesPerSlot : 0;
 }
 
 std::size_t VulkanExecutionContext::timestamp_query_in_use() const {
@@ -423,8 +461,8 @@ std::size_t VulkanExecutionContext::timestamp_query_in_use() const {
         return 0;
     std::size_t in_use = 0;
     for (const auto &record : ring_) {
-        if (record.timestamp_recorded && (record.submitted ||
-                                          (&record == &ring_[active_slot_] && recording_)))
+        if (record.timestamp_recorded &&
+            (record.submitted || (&record == &ring_[active_slot_] && recording_)))
             in_use += 2;
     }
     return in_use;
@@ -499,8 +537,9 @@ void VulkanExecutionContext::initialize_timestamp_queries() {
     }
     VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-    info.queryCount = static_cast<uint32_t>(kRingSize * 2);
-    if (vkCreateQueryPool(device_, &info, nullptr, &timestamp_query_pool_) != VK_SUCCESS) {
+    info.queryCount = static_cast<uint32_t>(kRingSize * kQueriesPerSlot);
+    if (vkCreateQueryPool(device_, &info, nullptr, &timestamp_query_pool_) !=
+        VK_SUCCESS) {
         timestamp_query_support_reason_ = "timestamp query pool creation failed";
         return;
     }
@@ -513,8 +552,9 @@ void VulkanExecutionContext::resolve_timestamp(InFlightRecord &record) {
         return;
     uint64_t values[4]{};
     const VkResult result = vkGetQueryPoolResults(
-        device_, timestamp_query_pool_, record.timestamp_begin, 2, sizeof(values), values,
-        sizeof(uint64_t) * 2, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        device_, timestamp_query_pool_, record.timestamp_begin, 2, sizeof(values),
+        values, sizeof(uint64_t) * 2,
+        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
     if (result != VK_SUCCESS && result != VK_NOT_READY)
         return;
     VulkanTimestampSample sample;
@@ -525,10 +565,27 @@ void VulkanExecutionContext::resolve_timestamp(InFlightRecord &record) {
         sample.gpu_time_ns = static_cast<uint64_t>(
             static_cast<double>(values[2] - values[0]) * timestamp_period_);
     timestamp_samples_.push_back(std::move(sample));
+    for (const auto &region : record.timestamp_regions) {
+        uint64_t region_values[4]{};
+        const VkResult region_result = vkGetQueryPoolResults(
+            device_, timestamp_query_pool_, region.begin, 2, sizeof(region_values),
+            region_values, sizeof(uint64_t) * 2,
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        VulkanTimestampSample region_sample;
+        region_sample.submission_id = record.submission_id;
+        region_sample.scope = region.scope;
+        region_sample.available = region_result == VK_SUCCESS &&
+                                  region_values[1] != 0 && region_values[3] != 0;
+        if (region_sample.available && region_values[2] >= region_values[0])
+            region_sample.gpu_time_ns = static_cast<uint64_t>(
+                static_cast<double>(region_values[2] - region_values[0]) *
+                timestamp_period_);
+        timestamp_samples_.push_back(std::move(region_sample));
+    }
 }
 
 void VulkanExecutionContext::wait_and_retire(InFlightRecord &record,
-                                              std::unique_lock<std::mutex> &lock) {
+                                             std::unique_lock<std::mutex> &lock) {
     const auto wait_start = std::chrono::steady_clock::now();
     const VkResult result =
         vkWaitForFences(device_, 1, &record.fence, VK_TRUE, UINT64_MAX);
@@ -575,8 +632,7 @@ VulkanExecutionContext::abandon_recording(std::exception_ptr original,
     std::rethrow_exception(original);
 }
 
-void VulkanExecutionContext::throw_if_invalidated(
-    std::unique_lock<std::mutex> &lock) {
+void VulkanExecutionContext::throw_if_invalidated(std::unique_lock<std::mutex> &lock) {
     if (invalidated_) {
         throw_device_lost(invalidation_result_);
     }

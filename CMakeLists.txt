@@ -16,8 +16,11 @@ endif()
 
 if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
   if(NOT TARGET vulkan_platform)
-    add_library(vulkan_platform STATIC src/vulkan_platform.cpp src/vulkan_execution.cpp
-                   src/vulkan_compute.cpp src/vulkan/shaders/generated/pointwise_spv.h
+     add_library(vulkan_platform STATIC src/vulkan_platform.cpp src/vulkan_execution.cpp
+                    src/vulkan/descriptor_arena.cpp
+                     src/vulkan/pipeline_cache.cpp
+                    src/vulkan/shader_registry.cpp
+                    src/vulkan_compute.cpp src/vulkan/shaders/generated/pointwise_spv.h
                    src/vulkan/shaders/generated/reduction_indexing_spv.h
                    src/vulkan/shaders/generated/reduction_indexing_spv.sha256
                    src/vulkan/shaders/generated/model_spv.h
@@ -35,8 +38,10 @@ if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
                      src/vulkan/shaders/generated/loss_spv.sha256
                      src/vulkan/shaders/generated/operator_spv.h
                      src/vulkan/shaders/generated/operator_spv.sha256
-                    src/vulkan/shaders/generated/gemm_spv.h
-                    src/vulkan/shaders/generated/gemm_spv.sha256
+                     src/vulkan/shaders/generated/gemm_spv.h
+                     src/vulkan/shaders/generated/gemm_spv.sha256
+                     src/vulkan/shaders/generated/rnn_sequence_spv.h
+                     src/vulkan/shaders/generated/rnn_sequence_spv.sha256
                      src/vulkan/shaders/generated/formatter_double_spv.h
                      src/vulkan/shaders/generated/formatter_double_spv.sha256
                    src/vulkan/shaders/glsl/pointwise.comp
@@ -46,8 +51,9 @@ if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
                     src/vulkan/shaders/glsl/masked_select.comp
                      src/vulkan/shaders/glsl/convolution.comp
                         src/vulkan/shaders/glsl/pooling.comp
-                        src/vulkan/shaders/glsl/loss.comp
-                        src/vulkan/shaders/glsl/normalization.comp
+                         src/vulkan/shaders/glsl/loss.comp
+                         src/vulkan/shaders/glsl/rnn_sequence.comp
+                         src/vulkan/shaders/glsl/normalization.comp
                         src/vulkan/shaders/glsl/classification.comp)
         add_custom_target(vulkan_linear_relu_backward_shader_integrity
                           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_linear_relu_backward_spv.py
@@ -67,6 +73,25 @@ if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
                           ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/linear_relu_backward_spv.h
                           ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/linear_relu_backward_spv.sha256)
          add_dependencies(vulkan_platform vulkan_linear_relu_backward_shader_generate)
+         add_custom_command(
+           OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/rnn_sequence_spv.h
+                  ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/rnn_sequence_spv.sha256
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_rnn_sequence_spv.py
+           DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_rnn_sequence_spv.py
+                   ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/glsl/rnn_sequence.comp
+           VERBATIM)
+         add_custom_target(vulkan_rnn_sequence_shader_generate DEPENDS
+                           ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/rnn_sequence_spv.h
+                           ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/rnn_sequence_spv.sha256)
+         add_custom_target(vulkan_rnn_sequence_shader_integrity
+                           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_rnn_sequence_spv.py
+                           DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_rnn_sequence_spv.py
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_rnn_sequence_spv.py
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/glsl/rnn_sequence.comp
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/rnn_sequence_spv.h
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/rnn_sequence_spv.sha256)
+         add_dependencies(vulkan_platform vulkan_rnn_sequence_shader_generate
+                           vulkan_rnn_sequence_shader_integrity)
          add_custom_command(
            OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/loss_spv.h
                   ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/loss_spv.sha256
@@ -117,10 +142,12 @@ if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
                                    ${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/shaders/generated/gemm_spv.sha256)
           add_dependencies(vulkan_platform vulkan_gemm_shader_generate
                            vulkan_gemm_shader_integrity)
-         if(BUILD_TESTING)
-           add_test(NAME vulkan_gemm_shader_integrity
-                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_gemm_spv.py)
-         endif()
+          if(BUILD_TESTING)
+            add_test(NAME vulkan_gemm_shader_integrity
+                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_gemm_spv.py)
+            add_test(NAME vulkan_rnn_sequence_shader_integrity
+                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_rnn_sequence_spv.py)
+          endif()
     target_compile_features(vulkan_platform PUBLIC cxx_std_17)
     set_target_properties(vulkan_platform PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(vulkan_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -166,7 +193,34 @@ if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
         add_test(NAME vulkan_execution_test COMMAND vulkan_execution_test)
         set_tests_properties(vulkan_execution_test PROPERTIES SKIP_RETURN_CODE 77)
     endif()
-endif()
+
+     add_executable(vulkan_shader_registry_test
+                    tests/cpp/vulkan_shader_registry_test.cpp)
+    target_compile_features(vulkan_shader_registry_test PRIVATE cxx_std_17)
+    target_link_libraries(vulkan_shader_registry_test PRIVATE vulkan_platform vulkan_buffer)
+    if(BUILD_TESTING)
+        add_test(NAME vulkan_shader_registry_test COMMAND vulkan_shader_registry_test)
+        set_tests_properties(vulkan_shader_registry_test PROPERTIES SKIP_RETURN_CODE 77)
+     endif()
+
+      add_executable(vulkan_pipeline_cache_test
+                     tests/vulkan_pipeline_cache_test.cpp)
+     target_compile_features(vulkan_pipeline_cache_test PRIVATE cxx_std_17)
+     target_link_libraries(vulkan_pipeline_cache_test PRIVATE vulkan_platform vulkan_buffer)
+     if(BUILD_TESTING)
+         add_test(NAME vulkan_pipeline_cache_test COMMAND vulkan_pipeline_cache_test)
+          set_tests_properties(vulkan_pipeline_cache_test PROPERTIES SKIP_RETURN_CODE 77)
+      endif()
+
+      add_executable(vulkan_descriptor_arena_test
+                     tests/vulkan_descriptor_arena_test.cpp)
+      target_compile_features(vulkan_descriptor_arena_test PRIVATE cxx_std_17)
+      target_link_libraries(vulkan_descriptor_arena_test PRIVATE vulkan_platform vulkan_buffer)
+      if(BUILD_TESTING)
+          add_test(NAME vulkan_descriptor_arena_test COMMAND vulkan_descriptor_arena_test)
+          set_tests_properties(vulkan_descriptor_arena_test PROPERTIES SKIP_RETURN_CODE 77)
+      endif()
+  endif()
 
 if(BUILD_VULKAN_PROBE OR BUILD_PYTHON_EXTENSION)
     add_executable(vulkan_multi_output_backward_test
@@ -241,6 +295,8 @@ if(BUILD_PYTHON_EXTENSION)
                 src/vulkan/operators/classification.cpp src/vulkan/operators/classification.h
                 src/vulkan/operators/f32_to_double.cpp
               src/vulkan/operators/formatter_double.cpp src/vulkan/operators/formatter_double.h)
+          target_sources(pytorch_vulkan_python PRIVATE src/vulkan/operators/rnn.cpp
+                         src/vulkan/operators/rnn.h)
     target_compile_features(pytorch_vulkan_python PRIVATE cxx_std_17)
     target_include_directories(pytorch_vulkan_python PRIVATE ${TORCH_INCLUDE_DIRS})
     if(TORCH_CXX_FLAGS)
@@ -338,9 +394,9 @@ if(BUILD_PYTHON_EXTENSION)
                       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_pointwise_spv.py)
              add_test(NAME vulkan_operator_shader_integrity
                       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_operator_spv.py)
-            add_test(NAME vulkan_linear_relu_backward_shader_integrity
-                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_linear_relu_backward_spv.py)
-       endif()
+             add_test(NAME vulkan_linear_relu_backward_shader_integrity
+                      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_linear_relu_backward_spv.py)
+        endif()
     configure_file(
          "${CMAKE_CURRENT_SOURCE_DIR}/python/pytorch_vulkan/serialization.py"
          "${CMAKE_BINARY_DIR}/pytorch_vulkan/serialization.py"
@@ -356,12 +412,19 @@ if(BUILD_PYTHON_EXTENSION)
           add_test(NAME vulkan_manifest_validation
                    COMMAND ${Python3_EXECUTABLE}
                            ${CMAKE_CURRENT_SOURCE_DIR}/tools/validate_vulkan_capabilities.py)
-          add_test(NAME vulkan_supported_workload_validation
-                   COMMAND ${Python3_EXECUTABLE} -m pytest -q -rs
-                           ${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_vulkan_conformance.py)
+           add_test(NAME vulkan_supported_workload_validation
+                    COMMAND ${Python3_EXECUTABLE} -m pytest -q -rs
+                            ${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_vulkan_conformance.py)
           set_tests_properties(vulkan_supported_workload_validation PROPERTIES
-                               WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                               ENVIRONMENT "PYTHONPATH=${CMAKE_BINARY_DIR};VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation")
+                                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                                ENVIRONMENT "PYTHONPATH=${CMAKE_BINARY_DIR};VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation")
+           add_test(NAME vulkan_runtime_foundation_validation
+                    COMMAND ${Python3_EXECUTABLE} -m pytest -q
+                            ${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_vulkan_reliability.py::test_mixed_workload_validation_layer_gate)
+           set_tests_properties(vulkan_runtime_foundation_validation PROPERTIES
+                                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                                ENVIRONMENT "PYTHONPATH=${CMAKE_BINARY_DIR};VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation"
+                                SKIP_RETURN_CODE 77)
           add_test(NAME vulkan_python_suite
                   COMMAND ${Python3_EXECUTABLE} -m pytest -q -rs
                           ${CMAKE_CURRENT_SOURCE_DIR}/tests/python)
@@ -393,7 +456,8 @@ if(BUILD_PYTHON_EXTENSION)
                        src/vulkan/operators/linear.cpp src/vulkan/operators/convolution.cpp
                         src/vulkan/operators/f32_to_double.cpp
                         src/vulkan/operators/formatter_double.cpp
-                       src/vulkan/operators/pooling.cpp)
+                        src/vulkan/operators/rnn.cpp
+                        src/vulkan/operators/pooling.cpp)
     target_compile_features(vulkan_transfer_tensor_test PRIVATE cxx_std_17)
     target_include_directories(vulkan_transfer_tensor_test PRIVATE ${TORCH_INCLUDE_DIRS})
     if(TORCH_CXX_FLAGS)

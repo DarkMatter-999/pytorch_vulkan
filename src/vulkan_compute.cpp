@@ -1,5 +1,8 @@
 #include "vulkan_compute.h"
 
+#include "vulkan/descriptor_arena.h"
+#include "vulkan/pipeline_cache.h"
+#include "vulkan/shader_registry.h"
 #include "vulkan/shaders/generated/convolution_spv.h"
 #include "vulkan/shaders/generated/f32_to_double_spv.h"
 #include "vulkan/shaders/generated/formatter_double_spv.h"
@@ -12,6 +15,7 @@
 #include "vulkan/shaders/generated/pointwise_spv.h"
 #include "vulkan/shaders/generated/pooling_spv.h"
 #include "vulkan/shaders/generated/reduction_indexing_spv.h"
+#include "vulkan/shaders/generated/rnn_sequence_spv.h"
 #include "vulkan_buffer.h"
 #include "vulkan_execution.h"
 #include "vulkan_platform.h"
@@ -78,6 +82,7 @@ struct ReductionParams {
     uint32_t storage_offset;
     uint32_t operation;
     uint32_t reduce_dim;
+    uint32_t softmax_workgroup;
 };
 struct ReductionBackwardParams {
     uint32_t rank, input_numel, reduce_numel, reduce_mask, reduce_dim, operation,
@@ -139,30 +144,48 @@ struct PoolingParams {
 };
 struct GemmParams {
     uint32_t m, n, k;
-    uint32_t stride_a, stride_b, stride_c, stride_d, stride_bias;
-    uint32_t matrix_stride;
+    uint32_t a_row_stride, a_col_stride;
+    uint32_t b_row_stride, b_col_stride;
+    uint32_t c_row_stride, c_col_stride;
+    uint32_t d_row_stride, d_col_stride;
+    uint32_t bias_stride;
     float alpha, beta;
-    uint32_t has_bias;
-    uint32_t reserved[4];
+    uint32_t has_bias, batch_count;
+    uint32_t batch_stride_a, batch_stride_b, batch_stride_c, batch_stride_d;
 };
-static_assert(sizeof(GemmParams) == 64, "GEMM push-constant ABI size mismatch");
+struct RnnParams {
+    uint32_t batch, sequence, input_dimension, hidden_dimension;
+    uint32_t mode, output_region_offset, output_region_size;
+    uint32_t gradient_region_offset, gradient_region_size;
+};
+static_assert(sizeof(RnnParams) == 36, "RNN push-constant ABI size mismatch");
+static_assert(sizeof(GemmParams) == 80, "GEMM push-constant ABI size mismatch");
 static_assert(offsetof(GemmParams, m) == 0, "GEMM ABI m offset mismatch");
 static_assert(offsetof(GemmParams, n) == 4, "GEMM ABI n offset mismatch");
 static_assert(offsetof(GemmParams, k) == 8, "GEMM ABI k offset mismatch");
-static_assert(offsetof(GemmParams, stride_a) == 12, "GEMM ABI stride_a offset mismatch");
-static_assert(offsetof(GemmParams, stride_b) == 16, "GEMM ABI stride_b offset mismatch");
-static_assert(offsetof(GemmParams, stride_c) == 20, "GEMM ABI stride_c offset mismatch");
-static_assert(offsetof(GemmParams, stride_d) == 24, "GEMM ABI stride_d offset mismatch");
-static_assert(offsetof(GemmParams, stride_bias) == 28,
-              "GEMM ABI stride_bias offset mismatch");
-static_assert(offsetof(GemmParams, matrix_stride) == 32,
-              "GEMM ABI matrix_stride offset mismatch");
-static_assert(offsetof(GemmParams, alpha) == 36, "GEMM ABI alpha offset mismatch");
-static_assert(offsetof(GemmParams, beta) == 40, "GEMM ABI beta offset mismatch");
-static_assert(offsetof(GemmParams, has_bias) == 44,
+static_assert(offsetof(GemmParams, a_row_stride) == 12,
+              "GEMM ABI A row offset mismatch");
+static_assert(offsetof(GemmParams, a_col_stride) == 16,
+              "GEMM ABI A col offset mismatch");
+static_assert(offsetof(GemmParams, b_row_stride) == 20,
+              "GEMM ABI B row offset mismatch");
+static_assert(offsetof(GemmParams, b_col_stride) == 24,
+              "GEMM ABI B col offset mismatch");
+static_assert(offsetof(GemmParams, c_row_stride) == 28,
+              "GEMM ABI C row offset mismatch");
+static_assert(offsetof(GemmParams, c_col_stride) == 32,
+              "GEMM ABI C col offset mismatch");
+static_assert(offsetof(GemmParams, d_row_stride) == 36,
+              "GEMM ABI D row offset mismatch");
+static_assert(offsetof(GemmParams, d_col_stride) == 40,
+              "GEMM ABI D col offset mismatch");
+static_assert(offsetof(GemmParams, bias_stride) == 44, "GEMM ABI bias offset mismatch");
+static_assert(offsetof(GemmParams, alpha) == 48, "GEMM ABI alpha offset mismatch");
+static_assert(offsetof(GemmParams, beta) == 52, "GEMM ABI beta offset mismatch");
+static_assert(offsetof(GemmParams, has_bias) == 56,
               "GEMM ABI has_bias offset mismatch");
-static_assert(offsetof(GemmParams, reserved) == 48,
-              "GEMM ABI reserved offset mismatch");
+static_assert(offsetof(GemmParams, batch_count) == 60,
+              "GEMM ABI batch offset mismatch");
 struct F32ToDoubleParams {
     uint32_t element_count;
 };
@@ -269,13 +292,16 @@ VkDeviceSize checked_bytes(uint64_t elements, const char *name) {
 
 VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
     : platform_(platform), device_(platform.device()), queue_(platform.compute_queue()),
-      command_pool_(platform.command_pool()) {
+      command_pool_(platform.command_pool()),
+      descriptor_arena_(
+          std::make_unique<DescriptorArena>(device_, platform.execution_context())) {
     try {
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(platform.physical_device(), &properties);
         max_storage_buffer_range_ = properties.limits.maxStorageBufferRange;
         max_compute_workgroup_count_x_ = properties.limits.maxComputeWorkGroupCount[0];
         max_compute_workgroup_count_y_ = properties.limits.maxComputeWorkGroupCount[1];
+        max_compute_workgroup_count_z_ = properties.limits.maxComputeWorkGroupCount[2];
         max_compute_shared_memory_size_ = properties.limits.maxComputeSharedMemorySize;
         max_push_constants_size_ = properties.limits.maxPushConstantsSize;
         if (properties.limits.maxPushConstantsSize < sizeof(Params))
@@ -358,7 +384,7 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vulkan_pointwise_shader::kCompoundDivCodeSize,
             vulkan_pointwise_shader::kCompoundDivCode};
 
-        const auto create_mode = [&](uint32_t mode,
+        const auto create_mode = [&](uint32_t mode, const char *name,
                                      const VkDescriptorSetLayoutBinding *bindings,
                                      uint32_t binding_count,
                                      const VkShaderModuleCreateInfo &shader_info) {
@@ -369,31 +395,41 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             check_result(vkCreateDescriptorSetLayout(device_, &layout, nullptr,
                                                      &descriptor_set_layouts_[mode]),
                          "could not create pointwise descriptor-set layout");
-            check_result(vkCreateShaderModule(device_, &shader_info, nullptr,
-                                              &shader_modules_[mode]),
-                         "could not create pointwise shader module");
+            shader_modules_[mode] = platform_.shader_registry().get_or_create(
+                {name, vulkan_shader_code_hash(
+                           shader_info.pCode, shader_info.codeSize / sizeof(uint32_t))},
+                shader_info.pCode, shader_info.codeSize / sizeof(uint32_t));
         };
-        create_mode(0, tensor_tensor_bindings, 4, tensor_tensor_shader);
-        create_mode(1, tensor_tensor_bindings, 4, tensor_scalar_shader);
-        create_mode(2, tensor_tensor_bindings, 4, scalar_tensor_shader);
-        create_mode(3, tensor_tensor_bindings, 4, unary_shader);
+        create_mode(0, "pointwise_tensor_tensor", tensor_tensor_bindings, 4,
+                    tensor_tensor_shader);
+        create_mode(1, "pointwise_tensor_scalar", tensor_tensor_bindings, 4,
+                    tensor_scalar_shader);
+        create_mode(2, "pointwise_scalar_tensor", tensor_tensor_bindings, 4,
+                    scalar_tensor_shader);
+        create_mode(3, "pointwise_unary", tensor_tensor_bindings, 4, unary_shader);
         if (platform.supports_bool_pointwise()) {
-            create_mode(4, tensor_tensor_bindings, 4, bool_tensor_tensor_shader);
-            create_mode(5, tensor_tensor_bindings, 4, bool_output_tensor_scalar_shader);
-            create_mode(6, tensor_tensor_bindings, 4, bool_output_unary_shader);
-            create_mode(7, tensor_tensor_bindings, 4, bool_output_tensor_tensor_shader);
+            create_mode(4, "pointwise_bool_tensor_tensor", tensor_tensor_bindings, 4,
+                        bool_tensor_tensor_shader);
+            create_mode(5, "pointwise_bool_output_tensor_scalar",
+                        tensor_tensor_bindings, 4, bool_output_tensor_scalar_shader);
+            create_mode(6, "pointwise_bool_output_unary", tensor_tensor_bindings, 4,
+                        bool_output_unary_shader);
+            create_mode(7, "pointwise_bool_output_tensor_tensor",
+                        tensor_tensor_bindings, 4, bool_output_tensor_tensor_shader);
         }
         VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params)};
-        const auto create_pipeline = [&](uint32_t mode) {
+        const auto create_pipeline = [&](uint32_t mode, const char *name,
+                                         const VkShaderModuleCreateInfo &shader_info) {
             VkPipelineLayoutCreateInfo layout{
                 VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
             layout.setLayoutCount = 1;
             layout.pSetLayouts = &descriptor_set_layouts_[mode];
             layout.pushConstantRangeCount = 1;
             layout.pPushConstantRanges = &push;
-            check_result(vkCreatePipelineLayout(device_, &layout, nullptr,
-                                                &pipeline_layouts_[mode]),
-                         "could not create pointwise pipeline layout");
+            pipeline_layouts_[mode] = platform_.pipeline_cache().get_or_create_layout(
+                {reinterpret_cast<uint64_t>(descriptor_set_layouts_[mode]),
+                 VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params)},
+                layout);
             VkPipelineShaderStageCreateInfo stage{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
             stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -403,21 +439,29 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                 VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
             pipeline.stage = stage;
             pipeline.layout = pipeline_layouts_[mode];
-            check_result(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipeline,
-                                                  nullptr, &pipelines_[mode]),
-                         "could not create pointwise compute pipeline");
+            pipelines_[mode] = platform_.pipeline_cache().get_or_create(
+                {name,
+                 reinterpret_cast<uint64_t>(descriptor_set_layouts_[mode]),
+                 vulkan_shader_code_hash(shader_info.pCode,
+                                         shader_info.codeSize / sizeof(uint32_t)),
+                 {},
+                 0},
+                pipeline_layouts_[mode], shader_modules_[mode], pipeline);
         };
-        create_pipeline(0);
-        create_pipeline(1);
-        create_pipeline(2);
-        create_pipeline(3);
+        create_pipeline(0, "pointwise_tensor_tensor", tensor_tensor_shader);
+        create_pipeline(1, "pointwise_tensor_scalar", tensor_scalar_shader);
+        create_pipeline(2, "pointwise_scalar_tensor", scalar_tensor_shader);
+        create_pipeline(3, "pointwise_unary", unary_shader);
         if (platform.supports_bool_pointwise()) {
-            create_pipeline(4);
-            create_pipeline(5);
-            create_pipeline(6);
-            create_pipeline(7);
+            create_pipeline(4, "pointwise_bool_tensor_tensor",
+                            bool_tensor_tensor_shader);
+            create_pipeline(5, "pointwise_bool_output_tensor_scalar",
+                            bool_output_tensor_scalar_shader);
+            create_pipeline(6, "pointwise_bool_output_unary", bool_output_unary_shader);
+            create_pipeline(7, "pointwise_bool_output_tensor_tensor",
+                            bool_output_tensor_tensor_shader);
         }
-        const auto create_compound = [&](uint32_t index,
+        const auto create_compound = [&](uint32_t index, const char *name,
                                          const VkShaderModuleCreateInfo &shader_info) {
             VkDescriptorSetLayoutCreateInfo layout{
                 VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -427,9 +471,10 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                 vkCreateDescriptorSetLayout(device_, &layout, nullptr,
                                             &compound_descriptor_layouts_[index]),
                 "could not create compound descriptor-set layout");
-            check_result(vkCreateShaderModule(device_, &shader_info, nullptr,
-                                              &compound_shader_modules_[index]),
-                         "could not create compound shader module");
+            compound_shader_modules_[index] = platform_.shader_registry().get_or_create(
+                {name, vulkan_shader_code_hash(
+                           shader_info.pCode, shader_info.codeSize / sizeof(uint32_t))},
+                shader_info.pCode, shader_info.codeSize / sizeof(uint32_t));
             VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params)};
             VkPipelineLayoutCreateInfo pipeline_layout{
                 VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -437,9 +482,11 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             pipeline_layout.pSetLayouts = &compound_descriptor_layouts_[index];
             pipeline_layout.pushConstantRangeCount = 1;
             pipeline_layout.pPushConstantRanges = &push;
-            check_result(vkCreatePipelineLayout(device_, &pipeline_layout, nullptr,
-                                                &compound_pipeline_layouts_[index]),
-                         "could not create compound pipeline layout");
+            compound_pipeline_layouts_[index] =
+                platform_.pipeline_cache().get_or_create_layout(
+                    {reinterpret_cast<uint64_t>(compound_descriptor_layouts_[index]),
+                     VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params)},
+                    pipeline_layout);
             VkPipelineShaderStageCreateInfo stage{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
             stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -449,12 +496,18 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                 VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
             pipeline.stage = stage;
             pipeline.layout = compound_pipeline_layouts_[index];
-            check_result(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipeline,
-                                                  nullptr, &compound_pipelines_[index]),
-                         "could not create compound compute pipeline");
+            compound_pipelines_[index] = platform_.pipeline_cache().get_or_create(
+                {name,
+                 reinterpret_cast<uint64_t>(compound_descriptor_layouts_[index]),
+                 vulkan_shader_code_hash(shader_info.pCode,
+                                         shader_info.codeSize / sizeof(uint32_t)),
+                 {},
+                 0},
+                compound_pipeline_layouts_[index], compound_shader_modules_[index],
+                pipeline);
         };
-        create_compound(0, compound_mul_shader);
-        create_compound(1, compound_div_shader);
+        create_compound(0, "pointwise_compound_mul", compound_mul_shader);
+        create_compound(1, "pointwise_compound_div", compound_div_shader);
         const VkDescriptorSetLayoutBinding reduction_bindings[] = {
             lhs_binding,
             {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT,
@@ -475,85 +528,90 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
              nullptr},
             {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT,
              nullptr}};
-        const auto create_extra = [&](VkDescriptorSetLayout &descriptor_layout,
-                                      VkShaderModule &module,
-                                      VkPipelineLayout &pipeline_layout,
-                                      VkPipeline &pipeline, const uint32_t *code,
-                                      std::size_t code_size,
-                                      uint32_t push_size = sizeof(ReductionParams),
-                                      uint32_t descriptor_count = 2) {
-            VkDescriptorSetLayoutCreateInfo layout{
-                VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            layout.bindingCount = descriptor_count;
-            layout.pBindings = reduction_bindings;
-            check_result(vkCreateDescriptorSetLayout(device_, &layout, nullptr,
-                                                     &descriptor_layout),
-                         "could not create reduction descriptor-set layout");
-            VkShaderModuleCreateInfo shader{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-                                            nullptr, 0, code_size, code};
-            check_result(vkCreateShaderModule(device_, &shader, nullptr, &module),
-                         "could not create reduction shader module");
-            VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size};
-            VkPipelineLayoutCreateInfo pipeline_layout_info{
-                VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-            pipeline_layout_info.setLayoutCount = 1;
-            pipeline_layout_info.pSetLayouts = &descriptor_layout;
-            pipeline_layout_info.pushConstantRangeCount = 1;
-            pipeline_layout_info.pPushConstantRanges = &push;
-            check_result(vkCreatePipelineLayout(device_, &pipeline_layout_info, nullptr,
-                                                &pipeline_layout),
-                         "could not create reduction pipeline layout");
-            VkPipelineShaderStageCreateInfo stage{
-                VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-            stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-            stage.module = module;
-            stage.pName = "main";
-            VkComputePipelineCreateInfo pipeline_info{
-                VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-            pipeline_info.stage = stage;
-            pipeline_info.layout = pipeline_layout;
-            check_result(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1,
-                                                  &pipeline_info, nullptr, &pipeline),
-                         "could not create reduction pipeline");
-        };
-        create_extra(reduction_descriptor_layout_, reduction_shader_,
+        const auto create_extra =
+            [&](const char *name, VkDescriptorSetLayout &descriptor_layout,
+                VkShaderModule &module, VkPipelineLayout &pipeline_layout,
+                VkPipeline &pipeline, const uint32_t *code, std::size_t code_size,
+                uint32_t push_size = sizeof(ReductionParams),
+                uint32_t descriptor_count = 2) {
+                VkDescriptorSetLayoutCreateInfo layout{
+                    VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+                layout.bindingCount = descriptor_count;
+                layout.pBindings = reduction_bindings;
+                check_result(vkCreateDescriptorSetLayout(device_, &layout, nullptr,
+                                                         &descriptor_layout),
+                             "could not create reduction descriptor-set layout");
+                module = platform_.shader_registry().get_or_create(
+                    {name, vulkan_shader_code_hash(code, code_size / sizeof(uint32_t))},
+                    code, code_size / sizeof(uint32_t));
+                VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size};
+                VkPipelineLayoutCreateInfo pipeline_layout_info{
+                    VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+                pipeline_layout_info.setLayoutCount = 1;
+                pipeline_layout_info.pSetLayouts = &descriptor_layout;
+                pipeline_layout_info.pushConstantRangeCount = 1;
+                pipeline_layout_info.pPushConstantRanges = &push;
+                pipeline_layout = platform_.pipeline_cache().get_or_create_layout(
+                    {reinterpret_cast<uint64_t>(descriptor_layout),
+                     VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size},
+                    pipeline_layout_info);
+                VkPipelineShaderStageCreateInfo stage{
+                    VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+                stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+                stage.module = module;
+                stage.pName = "main";
+                VkComputePipelineCreateInfo pipeline_info{
+                    VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+                pipeline_info.stage = stage;
+                pipeline_info.layout = pipeline_layout;
+                pipeline = platform_.pipeline_cache().get_or_create(
+                    {name,
+                     reinterpret_cast<uint64_t>(descriptor_layout),
+                     vulkan_shader_code_hash(code, code_size / sizeof(uint32_t)),
+                     {},
+                     0},
+                    pipeline_layout, module, pipeline_info);
+            };
+        create_extra("reduction", reduction_descriptor_layout_, reduction_shader_,
                      reduction_pipeline_layout_, reduction_pipeline_,
                      vulkan_reduction_shader::kReductionCode,
                      vulkan_reduction_shader::kReductionCodeSize);
-        create_extra(reduction_backward_descriptor_layout_, reduction_backward_shader_,
-                     reduction_backward_pipeline_layout_, reduction_backward_pipeline_,
+        create_extra("reduction_backward", reduction_backward_descriptor_layout_,
+                     reduction_backward_shader_, reduction_backward_pipeline_layout_,
+                     reduction_backward_pipeline_,
                      vulkan_reduction_shader::kReductionBackwardCode,
                      vulkan_reduction_shader::kReductionBackwardCodeSize,
                      sizeof(ReductionBackwardParams), 4);
-        create_extra(loss_descriptor_layout_, loss_shader_, loss_pipeline_layout_,
-                     loss_pipeline_, vulkan_loss_shader::kCode,
+        create_extra("loss", loss_descriptor_layout_, loss_shader_,
+                     loss_pipeline_layout_, loss_pipeline_, vulkan_loss_shader::kCode,
                      vulkan_loss_shader::kCodeSize, sizeof(LossParams), 4);
-        create_extra(indexing_descriptor_layout_, indexing_shader_,
+        create_extra("indexing", indexing_descriptor_layout_, indexing_shader_,
                      indexing_pipeline_layout_, indexing_pipeline_,
                      vulkan_reduction_shader::kIndexingCode,
                      vulkan_reduction_shader::kIndexingCodeSize);
-        create_extra(
-            broadcast_descriptor_layout_, broadcast_shader_, broadcast_pipeline_layout_,
-            broadcast_pipeline_, vulkan_reduction_shader::kBroadcastCode,
-            vulkan_reduction_shader::kBroadcastCodeSize, sizeof(BroadcastParams), 3);
-        create_extra(pooling_descriptor_layout_, pooling_shader_,
+        create_extra("broadcast", broadcast_descriptor_layout_, broadcast_shader_,
+                     broadcast_pipeline_layout_, broadcast_pipeline_,
+                     vulkan_reduction_shader::kBroadcastCode,
+                     vulkan_reduction_shader::kBroadcastCodeSize,
+                     sizeof(BroadcastParams), 3);
+        create_extra("pooling", pooling_descriptor_layout_, pooling_shader_,
                      pooling_pipeline_layout_, pooling_pipeline_,
                      vulkan_pooling_shader::kCode, vulkan_pooling_shader::kCodeSize,
                      sizeof(PoolingParams), 3);
-        create_extra(normalization_descriptor_layout_, normalization_shader_,
-                     normalization_pipeline_layout_, normalization_pipeline_,
-                     vulkan_normalization_shader::kCode,
+        create_extra("normalization", normalization_descriptor_layout_,
+                     normalization_shader_, normalization_pipeline_layout_,
+                     normalization_pipeline_, vulkan_normalization_shader::kCode,
                      vulkan_normalization_shader::kCodeSize, sizeof(OperatorParams),
                      10);
-        create_extra(classification_descriptor_layout_, classification_shader_,
-                     classification_pipeline_layout_, classification_pipeline_,
-                     vulkan_classification_shader::kCode,
+        create_extra("classification", classification_descriptor_layout_,
+                     classification_shader_, classification_pipeline_layout_,
+                     classification_pipeline_, vulkan_classification_shader::kCode,
                      vulkan_classification_shader::kCodeSize, sizeof(OperatorParams),
                      6);
         if (platform.supports_formatter_double()) {
-            create_extra(f32_to_double_descriptor_layout_, f32_to_double_shader_,
-                         f32_to_double_pipeline_layout_, f32_to_double_pipeline_,
-                         vulkan_f32_to_double_shader::kCode,
+            create_extra("f32_to_double", f32_to_double_descriptor_layout_,
+                         f32_to_double_shader_, f32_to_double_pipeline_layout_,
+                         f32_to_double_pipeline_, vulkan_f32_to_double_shader::kCode,
                          vulkan_f32_to_double_shader::kCodeSize,
                          sizeof(F32ToDoubleParams));
             const VkDescriptorSetLayoutBinding formatter_bindings[] = {
@@ -802,12 +860,12 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         check_result(vkCreateDescriptorSetLayout(device_, &gemm_layout, nullptr,
                                                  &gemm_descriptor_layout_),
                      "could not create GEMM descriptor-set layout");
-        VkShaderModuleCreateInfo gemm_shader_info{
-            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
-            vulkan_gemm_shader::kCodeSize, vulkan_gemm_shader::kCode};
-        check_result(
-            vkCreateShaderModule(device_, &gemm_shader_info, nullptr, &gemm_shader_),
-            "could not create GEMM shader module");
+        gemm_shader_ = platform_.shader_registry().get_or_create(
+            {"gemm",
+             vulkan_shader_code_hash(vulkan_gemm_shader::kCode,
+                                     vulkan_gemm_shader::kCodeSize / sizeof(uint32_t))},
+            vulkan_gemm_shader::kCode,
+            vulkan_gemm_shader::kCodeSize / sizeof(uint32_t));
         VkPushConstantRange gemm_push{VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                       sizeof(GemmParams)};
         VkPipelineLayoutCreateInfo gemm_pipeline_layout_info{
@@ -816,9 +874,10 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         gemm_pipeline_layout_info.pSetLayouts = &gemm_descriptor_layout_;
         gemm_pipeline_layout_info.pushConstantRangeCount = 1;
         gemm_pipeline_layout_info.pPushConstantRanges = &gemm_push;
-        check_result(vkCreatePipelineLayout(device_, &gemm_pipeline_layout_info,
-                                            nullptr, &gemm_pipeline_layout_),
-                     "could not create GEMM pipeline layout");
+        gemm_pipeline_layout_ = platform_.pipeline_cache().get_or_create_layout(
+            {reinterpret_cast<uint64_t>(gemm_descriptor_layout_),
+             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GemmParams)},
+            gemm_pipeline_layout_info);
         VkPipelineShaderStageCreateInfo gemm_stage{
             VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
         gemm_stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -828,11 +887,105 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         gemm_pipeline_info.stage = gemm_stage;
         gemm_pipeline_info.layout = gemm_pipeline_layout_;
-        check_result(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1,
-                                              &gemm_pipeline_info, nullptr,
-                                              &gemm_pipeline_),
-                     "could not create GEMM compute pipeline");
+        gemm_pipeline_ = platform_.pipeline_cache().get_or_create(
+            {"gemm",
+             reinterpret_cast<uint64_t>(gemm_descriptor_layout_),
+             vulkan_shader_code_hash(vulkan_gemm_shader::kCode,
+                                     vulkan_gemm_shader::kCodeSize / sizeof(uint32_t)),
+             {},
+             0},
+                 gemm_pipeline_layout_, gemm_shader_, gemm_pipeline_info);
+
+        VkDescriptorSetLayoutBinding rnn_bindings[14]{};
+        for (uint32_t binding = 0; binding < 14; ++binding)
+            rnn_bindings[binding] = {binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
+                                     VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo rnn_layout{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        rnn_layout.bindingCount = 14;
+        rnn_layout.pBindings = rnn_bindings;
+        check_result(vkCreateDescriptorSetLayout(device_, &rnn_layout, nullptr,
+                                                  &rnn_descriptor_layout_),
+                     "could not create RNN descriptor-set layout");
+        rnn_shader_ = platform_.shader_registry().get_or_create(
+            {"rnn_sequence",
+             vulkan_shader_code_hash(vulkan_rnn_sequence_shader::kCode,
+                                     vulkan_rnn_sequence_shader::kCodeSize / sizeof(uint32_t))},
+            vulkan_rnn_sequence_shader::kCode,
+            vulkan_rnn_sequence_shader::kCodeSize / sizeof(uint32_t));
+        VkPushConstantRange rnn_push{VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                                     sizeof(RnnParams)};
+        VkPipelineLayoutCreateInfo rnn_pipeline_layout_info{
+            VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        rnn_pipeline_layout_info.setLayoutCount = 1;
+        rnn_pipeline_layout_info.pSetLayouts = &rnn_descriptor_layout_;
+        rnn_pipeline_layout_info.pushConstantRangeCount = 1;
+        rnn_pipeline_layout_info.pPushConstantRanges = &rnn_push;
+        rnn_pipeline_layout_ = platform_.pipeline_cache().get_or_create_layout(
+            {reinterpret_cast<uint64_t>(rnn_descriptor_layout_),
+             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(RnnParams)},
+            rnn_pipeline_layout_info);
+        VkPipelineShaderStageCreateInfo rnn_stage{
+            VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        rnn_stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        rnn_stage.module = rnn_shader_;
+        rnn_stage.pName = "main";
+        VkComputePipelineCreateInfo rnn_pipeline_info{
+            VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        rnn_pipeline_info.stage = rnn_stage;
+        rnn_pipeline_info.layout = rnn_pipeline_layout_;
+        rnn_pipeline_ = platform_.pipeline_cache().get_or_create(
+            {"rnn_sequence", reinterpret_cast<uint64_t>(rnn_descriptor_layout_),
+             vulkan_shader_code_hash(vulkan_rnn_sequence_shader::kCode,
+                                     vulkan_rnn_sequence_shader::kCodeSize / sizeof(uint32_t)),
+             {}, 0},
+            rnn_pipeline_layout_, rnn_shader_, rnn_pipeline_info);
     } catch (const std::exception &error) {
+        for (auto &pipeline : pipelines_)
+            pipeline = VK_NULL_HANDLE;
+        compound_pipelines_[0] = VK_NULL_HANDLE;
+        compound_pipelines_[1] = VK_NULL_HANDLE;
+        reduction_pipeline_ = VK_NULL_HANDLE;
+        reduction_backward_pipeline_ = VK_NULL_HANDLE;
+        loss_pipeline_ = VK_NULL_HANDLE;
+        indexing_pipeline_ = VK_NULL_HANDLE;
+        broadcast_pipeline_ = VK_NULL_HANDLE;
+        pooling_pipeline_ = VK_NULL_HANDLE;
+        normalization_pipeline_ = VK_NULL_HANDLE;
+        classification_pipeline_ = VK_NULL_HANDLE;
+        f32_to_double_pipeline_ = VK_NULL_HANDLE;
+        gemm_pipeline_ = VK_NULL_HANDLE;
+        rnn_pipeline_ = VK_NULL_HANDLE;
+        for (auto &layout : pipeline_layouts_)
+            layout = VK_NULL_HANDLE;
+        for (auto &layout : compound_pipeline_layouts_)
+            layout = VK_NULL_HANDLE;
+        reduction_pipeline_layout_ = VK_NULL_HANDLE;
+        reduction_backward_pipeline_layout_ = VK_NULL_HANDLE;
+        loss_pipeline_layout_ = VK_NULL_HANDLE;
+        indexing_pipeline_layout_ = VK_NULL_HANDLE;
+        broadcast_pipeline_layout_ = VK_NULL_HANDLE;
+        pooling_pipeline_layout_ = VK_NULL_HANDLE;
+        normalization_pipeline_layout_ = VK_NULL_HANDLE;
+        classification_pipeline_layout_ = VK_NULL_HANDLE;
+        f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
+        gemm_pipeline_layout_ = VK_NULL_HANDLE;
+        rnn_pipeline_layout_ = VK_NULL_HANDLE;
+        platform_.pipeline_cache().destroy_all();
+        for (uint32_t mode = 0; mode < 8; ++mode)
+            shader_modules_[mode] = VK_NULL_HANDLE;
+        compound_shader_modules_[0] = VK_NULL_HANDLE;
+        compound_shader_modules_[1] = VK_NULL_HANDLE;
+        reduction_shader_ = VK_NULL_HANDLE;
+        reduction_backward_shader_ = VK_NULL_HANDLE;
+        loss_shader_ = VK_NULL_HANDLE;
+        indexing_shader_ = VK_NULL_HANDLE;
+        broadcast_shader_ = VK_NULL_HANDLE;
+        pooling_shader_ = VK_NULL_HANDLE;
+        normalization_shader_ = VK_NULL_HANDLE;
+        classification_shader_ = VK_NULL_HANDLE;
+        f32_to_double_shader_ = VK_NULL_HANDLE;
+        rnn_shader_ = VK_NULL_HANDLE;
         for (auto pipeline : pipelines_) {
             if (pipeline != VK_NULL_HANDLE) {
                 vkDestroyPipeline(device_, pipeline, nullptr);
@@ -897,8 +1050,6 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyShaderModule(device_, masked_count_shader_, nullptr);
         if (masked_compact_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, masked_compact_shader_, nullptr);
-        if (gemm_shader_ != VK_NULL_HANDLE)
-            vkDestroyShaderModule(device_, gemm_shader_, nullptr);
         if (normalization_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, normalization_shader_, nullptr);
         if (classification_shader_ != VK_NULL_HANDLE)
@@ -986,11 +1137,44 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                                          nullptr);
         if (gemm_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, gemm_descriptor_layout_, nullptr);
+        if (rnn_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, rnn_descriptor_layout_, nullptr);
         throw contextual_error("initialization failed", error);
     }
 }
 
 VulkanCompute::~VulkanCompute() {
+    for (auto &pipeline : pipelines_)
+        pipeline = VK_NULL_HANDLE;
+    compound_pipelines_[0] = VK_NULL_HANDLE;
+    compound_pipelines_[1] = VK_NULL_HANDLE;
+    reduction_pipeline_ = VK_NULL_HANDLE;
+    reduction_backward_pipeline_ = VK_NULL_HANDLE;
+    loss_pipeline_ = VK_NULL_HANDLE;
+    indexing_pipeline_ = VK_NULL_HANDLE;
+    broadcast_pipeline_ = VK_NULL_HANDLE;
+    pooling_pipeline_ = VK_NULL_HANDLE;
+    normalization_pipeline_ = VK_NULL_HANDLE;
+    classification_pipeline_ = VK_NULL_HANDLE;
+    f32_to_double_pipeline_ = VK_NULL_HANDLE;
+    gemm_pipeline_ = VK_NULL_HANDLE;
+    rnn_pipeline_ = VK_NULL_HANDLE;
+    for (auto &layout : pipeline_layouts_)
+        layout = VK_NULL_HANDLE;
+    for (auto &layout : compound_pipeline_layouts_)
+        layout = VK_NULL_HANDLE;
+    reduction_pipeline_layout_ = VK_NULL_HANDLE;
+    reduction_backward_pipeline_layout_ = VK_NULL_HANDLE;
+    loss_pipeline_layout_ = VK_NULL_HANDLE;
+    indexing_pipeline_layout_ = VK_NULL_HANDLE;
+    broadcast_pipeline_layout_ = VK_NULL_HANDLE;
+    pooling_pipeline_layout_ = VK_NULL_HANDLE;
+    normalization_pipeline_layout_ = VK_NULL_HANDLE;
+    classification_pipeline_layout_ = VK_NULL_HANDLE;
+    f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
+    gemm_pipeline_layout_ = VK_NULL_HANDLE;
+    rnn_pipeline_layout_ = VK_NULL_HANDLE;
+    platform_.pipeline_cache().destroy_all();
     for (auto pipeline : pipelines_) {
         if (pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(device_, pipeline, nullptr);
@@ -1032,6 +1216,21 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, formatter_double_pipeline_, nullptr);
     if (gemm_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, gemm_pipeline_, nullptr);
+    if (rnn_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, rnn_pipeline_, nullptr);
+    for (uint32_t mode = 0; mode < 8; ++mode)
+        shader_modules_[mode] = VK_NULL_HANDLE;
+    compound_shader_modules_[0] = VK_NULL_HANDLE;
+    compound_shader_modules_[1] = VK_NULL_HANDLE;
+    reduction_shader_ = VK_NULL_HANDLE;
+    reduction_backward_shader_ = VK_NULL_HANDLE;
+    loss_shader_ = VK_NULL_HANDLE;
+    indexing_shader_ = VK_NULL_HANDLE;
+    broadcast_shader_ = VK_NULL_HANDLE;
+    pooling_shader_ = VK_NULL_HANDLE;
+    normalization_shader_ = VK_NULL_HANDLE;
+    classification_shader_ = VK_NULL_HANDLE;
+    f32_to_double_shader_ = VK_NULL_HANDLE;
     for (auto module : shader_modules_) {
         if (module != VK_NULL_HANDLE) {
             vkDestroyShaderModule(device_, module, nullptr);
@@ -1071,12 +1270,9 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyShaderModule(device_, f32_to_double_shader_, nullptr);
     if (formatter_double_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, formatter_double_shader_, nullptr);
-    if (gemm_shader_ != VK_NULL_HANDLE)
-        vkDestroyShaderModule(device_, gemm_shader_, nullptr);
-    for (auto &cache : descriptor_pools_) {
-        if (cache.pool != VK_NULL_HANDLE)
-            vkDestroyDescriptorPool(device_, cache.pool, nullptr);
-    }
+    gemm_shader_ = VK_NULL_HANDLE;
+    rnn_shader_ = VK_NULL_HANDLE;
+    descriptor_arena_.reset();
     for (auto layout : pipeline_layouts_) {
         if (layout != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device_, layout, nullptr);
@@ -1118,6 +1314,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipelineLayout(device_, formatter_double_pipeline_layout_, nullptr);
     if (gemm_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, gemm_pipeline_layout_, nullptr);
+    if (rnn_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, rnn_pipeline_layout_, nullptr);
     for (auto layout : descriptor_set_layouts_) {
         if (layout != VK_NULL_HANDLE) {
             vkDestroyDescriptorSetLayout(device_, layout, nullptr);
@@ -1165,6 +1363,8 @@ VulkanCompute::~VulkanCompute() {
                                      nullptr);
     if (gemm_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, gemm_descriptor_layout_, nullptr);
+    if (rnn_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, rnn_descriptor_layout_, nullptr);
 }
 
 void VulkanCompute::add(VkBuffer lhs, const VulkanTensorLayout &lhs_layout,
@@ -1309,15 +1509,31 @@ void VulkanCompute::reduction(VkBuffer input, const VulkanTensorLayout &input_la
                               uint32_t reduce_dim) const {
     ReductionParams params{};
     fill_layout_metadata(params, input_layout, "reduction");
-    params.output_numel = output_numel;
     params.reduce_mask = reduce_mask;
     params.reduce_numel = reduce_numel;
     params.operation = operation;
     params.reduce_dim = reduce_dim;
+    const auto is_contiguous = [](const VulkanTensorLayout &layout) {
+        int64_t expected_stride = 1;
+        for (int64_t dim = layout.rank - 1; dim >= 0; --dim) {
+            if (layout.sizes[dim] > 1 && layout.strides[dim] != expected_stride)
+                return false;
+            expected_stride *= layout.sizes[dim];
+        }
+        return true;
+    };
+    const bool grouped_softmax =
+        operation >= 5 && reduce_numel > 0 && input_layout.rank > 0 &&
+        reduce_dim + 1 == static_cast<uint32_t>(input_layout.rank) &&
+        output_numel % reduce_numel == 0 && is_contiguous(input_layout) &&
+        is_contiguous(output_layout);
+    params.softmax_workgroup = grouped_softmax ? 1U : 0U;
+    params.output_numel = grouped_softmax ? output_numel / reduce_numel : output_numel;
     dispatch_extra(input, output, input_layout.allocation_bytes,
                    output_layout.allocation_bytes, reduction_pipeline_,
                    reduction_pipeline_layout_, reduction_descriptor_layout_, &params,
-                   sizeof(params), output_numel);
+                   sizeof(params), params.output_numel, nullptr, 0,
+                   grouped_softmax);
 }
 
 void VulkanCompute::reduction_backward(
@@ -1468,23 +1684,40 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
                          const VulkanTensorLayout &c_layout, VkBuffer output,
                          const VulkanTensorLayout &output_layout, VkBuffer bias,
                          const VulkanTensorLayout &bias_layout, uint32_t m, uint32_t n,
-                         uint32_t k, float alpha, float beta, bool has_bias) const {
+                         uint32_t k, float alpha, float beta, bool has_bias,
+                         uint32_t batch_count, uint32_t batch_stride_a,
+                         uint32_t batch_stride_b, uint32_t batch_stride_c,
+                         uint32_t batch_stride_d) const {
+    const bool batched = batch_count != 0;
+    const uint32_t dispatch_batches = batched ? batch_count : 1U;
+    const uint32_t matrix_rank = batched ? 3U : 2U;
+    const uint32_t matrix_base = batched ? 1U : 0U;
     const auto validate_layout = [&](VkBuffer buffer, const VulkanTensorLayout &layout,
                                      uint32_t rank, uint32_t rows, uint32_t columns,
-                                     const char *name) {
-        if (buffer == VK_NULL_HANDLE || layout.rank != rank ||
+                                     const char *name, bool allow_transposed = false) {
+        const uint32_t expected_rank = rank == 2 ? matrix_rank : rank;
+        if (buffer == VK_NULL_HANDLE || layout.rank != expected_rank ||
             layout.scalar_type != kFloatScalarType ||
-            layout.element_bytes != sizeof(float) || layout.sizes.size() != rank ||
-            layout.strides.size() != rank || layout.storage_offset < 0 ||
+            layout.element_bytes != sizeof(float) ||
+            layout.sizes.size() != expected_rank ||
+            layout.strides.size() != expected_rank || layout.storage_offset < 0 ||
             layout.byte_range == 0 || layout.allocation_bytes == 0 ||
             layout.byte_offset > layout.allocation_bytes ||
             layout.byte_range > layout.allocation_bytes - layout.byte_offset ||
             layout.internal_overlap != pytorch_vulkan::VulkanOverlap::No)
             throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
                                         " has an invalid layout");
-        if (layout.sizes[0] != rows || layout.sizes[1] != columns ||
-            layout.strides[0] < 0 || layout.strides[1] < 0 || layout.strides[1] != 1 ||
-            layout.strides[0] != columns ||
+        if (layout.sizes[matrix_base] != rows ||
+            layout.sizes[matrix_base + 1] != columns ||
+            layout.strides[matrix_base] < 0 || layout.strides[matrix_base + 1] < 0 ||
+            (!batched && !((layout.strides[matrix_base + 1] == 1 &&
+                            layout.strides[matrix_base] == columns) ||
+                           (allow_transposed && layout.strides[matrix_base] == 1 &&
+                            layout.strides[matrix_base + 1] == rows))) ||
+            (batched &&
+             (layout.strides[matrix_base] > std::numeric_limits<uint32_t>::max() ||
+              layout.strides[matrix_base + 1] >
+                  std::numeric_limits<uint32_t>::max())) ||
             static_cast<uint64_t>(layout.storage_offset) >
                 std::numeric_limits<uint32_t>::max() ||
             static_cast<uint64_t>(layout.strides[0]) >
@@ -1493,10 +1726,11 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
                 std::numeric_limits<uint32_t>::max())
             throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
                                         " is not a representable contiguous matrix");
-        const uint64_t row_span =
-            static_cast<uint64_t>(rows - 1) * static_cast<uint64_t>(layout.strides[0]);
-        const uint64_t column_span = static_cast<uint64_t>(columns - 1) *
-                                     static_cast<uint64_t>(layout.strides[1]);
+        const uint64_t row_span = static_cast<uint64_t>(rows - 1) *
+                                  static_cast<uint64_t>(layout.strides[matrix_base]);
+        const uint64_t column_span =
+            static_cast<uint64_t>(columns - 1) *
+            static_cast<uint64_t>(layout.strides[matrix_base + 1]);
         if (row_span > std::numeric_limits<uint64_t>::max() - column_span ||
             row_span + column_span == std::numeric_limits<uint64_t>::max())
             throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
@@ -1545,9 +1779,10 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
     if (m == 0 || n == 0 || k == 0 || sizeof(GemmParams) > max_push_constants_size_ ||
         m_groups > max_compute_workgroup_count_y_ ||
         n_groups > max_compute_workgroup_count_x_ ||
+        (batched && dispatch_batches > max_compute_workgroup_count_z_) ||
         2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_)
         throw std::invalid_argument("Vulkan GEMM exceeds device limits");
-    validate_layout(a, a_layout, 2, m, k, "A");
+    validate_layout(a, a_layout, 2, m, k, "A", !batched);
     validate_layout(b, b_layout, 2, k, n, "B");
     validate_layout(output, output_layout, 2, m, n, "output");
     if (c != VK_NULL_HANDLE)
@@ -1575,9 +1810,8 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
     try {
         record_dispatch("gemm");
         VkCommandBuffer cmd = platform_.execution_context().command_buffer();
-        const VkDescriptorSet set =
-            acquire_descriptor_set(gemm_descriptor_layout_, 5,
-                                   kGemmDescriptorPoolCapacity);
+        const VkDescriptorSet set = acquire_descriptor_set(gemm_descriptor_layout_, 5,
+                                                           kGemmDescriptorPoolCapacity);
         const VkDescriptorBufferInfo buffers[] = {
             {a, a_layout.byte_offset, a_layout.byte_range},
             {b, b_layout.byte_offset, b_layout.byte_range},
@@ -1594,32 +1828,289 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
             writes[binding].pBufferInfo = &buffers[binding];
         }
         vkUpdateDescriptorSets(device_, 5, writes, 0, nullptr);
-        const GemmParams params{m,
-                                n,
-                                k,
-                                static_cast<uint32_t>(a_layout.strides[0]),
-                                static_cast<uint32_t>(b_layout.strides[0]),
-                                static_cast<uint32_t>(effective_c.strides[0]),
-                                static_cast<uint32_t>(output_layout.strides[0]),
-                                1,
-                                1,
-                                alpha,
-                                beta,
-                                has_bias ? 1U : 0U,
-                                {0, 0, 0, 0}};
+        const GemmParams params{
+            m,
+            n,
+            k,
+            static_cast<uint32_t>(a_layout.strides[matrix_base]),
+            static_cast<uint32_t>(a_layout.strides[matrix_base + 1]),
+            static_cast<uint32_t>(b_layout.strides[matrix_base]),
+            static_cast<uint32_t>(b_layout.strides[matrix_base + 1]),
+            static_cast<uint32_t>(effective_c.strides[matrix_base]),
+            static_cast<uint32_t>(effective_c.strides[matrix_base + 1]),
+            static_cast<uint32_t>(output_layout.strides[matrix_base]),
+            static_cast<uint32_t>(output_layout.strides[matrix_base + 1]),
+            1,
+            alpha,
+            beta,
+            has_bias ? 1U : 0U,
+            batch_count,
+            batch_stride_a,
+            batch_stride_b,
+            batch_stride_c,
+            batch_stride_d};
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, gemm_pipeline_);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                                 gemm_pipeline_layout_, 0, 1, &set, 0, nullptr);
         vkCmdPushConstants(cmd, gemm_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                            sizeof(params), &params);
         vkCmdDispatch(cmd, static_cast<uint32_t>(n_groups),
-                      static_cast<uint32_t>(m_groups), 1);
+                      static_cast<uint32_t>(m_groups), dispatch_batches);
         finish_dispatch();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
         cancel_recording();
         throw contextual_error("GEMM dispatch failed", error);
     }
+}
+
+void VulkanCompute::rnn_sequence(
+    VkBuffer input, VkBuffer weight, VkBuffer recurrent_weight, VkBuffer bias,
+    VkBuffer output, uint32_t batch, uint32_t sequence, uint32_t input_dimension,
+    uint32_t hidden_dimension) const {
+    if (input == VK_NULL_HANDLE || weight == VK_NULL_HANDLE ||
+        recurrent_weight == VK_NULL_HANDLE || bias == VK_NULL_HANDLE ||
+        output == VK_NULL_HANDLE || batch == 0 || sequence == 0 ||
+        input_dimension == 0 || hidden_dimension == 0)
+        throw std::invalid_argument("Vulkan RNN sequence has an invalid range");
+    validate_rnn_sequence(batch, sequence, input_dimension, hidden_dimension);
+    std::scoped_lock lock(platform_.queue_mutex());
+    try {
+        const uint64_t output_region_elements =
+            static_cast<uint64_t>(batch) * hidden_dimension;
+        if (output_region_elements > std::numeric_limits<uint32_t>::max())
+            throw std::invalid_argument("Vulkan RNN output region exceeds uint32 range");
+        record_dispatch("operator");
+        VkCommandBuffer cmd = platform_.execution_context().command_buffer();
+        const VkDescriptorSet set = acquire_descriptor_set(rnn_descriptor_layout_, 14);
+        const VkDeviceSize input_bytes = static_cast<VkDeviceSize>(batch) * sequence *
+                                         input_dimension * sizeof(float);
+        const VkDeviceSize weight_bytes = static_cast<VkDeviceSize>(input_dimension) *
+                                          hidden_dimension * sizeof(float);
+        const VkDeviceSize recurrent_bytes = static_cast<VkDeviceSize>(hidden_dimension) *
+                                             hidden_dimension * sizeof(float);
+        const VkDeviceSize bias_bytes = static_cast<VkDeviceSize>(hidden_dimension) * sizeof(float);
+        const VkDeviceSize output_bytes = static_cast<VkDeviceSize>(batch) * sequence *
+                                          hidden_dimension * sizeof(float);
+        VkDescriptorBufferInfo buffers[14] = {
+            {input, 0, input_bytes}, {weight, 0, weight_bytes},
+            {recurrent_weight, 0, recurrent_bytes}, {bias, 0, bias_bytes},
+            {output, 0, output_bytes}, {output, 0, output_bytes},
+            {input, 0, input_bytes}, {output, 0, output_bytes},
+            {weight, 0, weight_bytes}, {recurrent_weight, 0, recurrent_bytes},
+            {bias, 0, bias_bytes}, {weight, 0, weight_bytes},
+            {recurrent_weight, 0, recurrent_bytes}, {bias, 0, bias_bytes}};
+        VkWriteDescriptorSet writes[14]{};
+        for (uint32_t i = 0; i < 14; ++i) {
+            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[i].dstSet = set;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[i].pBufferInfo = &buffers[i];
+        }
+        vkUpdateDescriptorSets(device_, 14, writes, 0, nullptr);
+        const RnnParams params{batch, sequence, input_dimension, hidden_dimension,
+                               0, 0, static_cast<uint32_t>(output_region_elements), 0, 0};
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, rnn_pipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, rnn_pipeline_layout_,
+                                0, 1, &set, 0, nullptr);
+        vkCmdPushConstants(cmd, rnn_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                           sizeof(params), &params);
+        vkCmdDispatch(cmd, batch, 1, 1);
+        finish_dispatch();
+        dispatch_count_.fetch_add(1, std::memory_order_relaxed);
+    } catch (const std::exception &error) {
+        cancel_recording();
+        throw contextual_error("RNN sequence dispatch failed", error);
+    }
+}
+
+void VulkanCompute::rnn_sequence_backward(
+    VkBuffer input, VkBuffer weight, VkBuffer recurrent_weight, VkBuffer bias,
+    VkBuffer output, VkBuffer gradient_output, VkBuffer gradient_input,
+    VkBuffer partial_input_weight, VkBuffer partial_recurrent_weight,
+    VkBuffer partial_bias, VkBuffer gradient_weight, VkBuffer gradient_recurrent_weight,
+    VkBuffer gradient_bias, uint32_t batch, uint32_t sequence,
+    uint32_t input_dimension, uint32_t hidden_dimension) const {
+    const VkBuffer buffers[] = {
+        input, weight, recurrent_weight, bias, output, output, gradient_output,
+        gradient_input, partial_input_weight, partial_recurrent_weight, partial_bias,
+        gradient_weight, gradient_recurrent_weight, gradient_bias};
+    for (const VkBuffer buffer : buffers)
+        if (buffer == VK_NULL_HANDLE)
+            throw std::invalid_argument("Vulkan RNN backward has an invalid buffer");
+    validate_rnn_sequence_backward(batch, sequence, input_dimension, hidden_dimension);
+    std::scoped_lock lock(platform_.queue_mutex());
+    try {
+        const auto checked_region_size = [](uint64_t elements) {
+            if (elements > std::numeric_limits<uint32_t>::max())
+                throw std::invalid_argument("Vulkan RNN gradient region exceeds uint32 range");
+            return static_cast<uint32_t>(elements);
+        };
+        const auto checked_workgroups = [&](uint64_t elements) {
+            const uint64_t groups = elements / 256u + (elements % 256u != 0);
+            if (groups == 0 || groups > std::numeric_limits<uint32_t>::max() ||
+                groups > max_compute_workgroup_count_x_)
+                throw std::invalid_argument(
+                    "Vulkan RNN reduction dispatch exceeds maxComputeWorkGroupCount[0]");
+            return static_cast<uint32_t>(groups);
+        };
+        const uint64_t input_weight_elements =
+            static_cast<uint64_t>(input_dimension) * hidden_dimension;
+        const uint64_t recurrent_weight_elements =
+            static_cast<uint64_t>(hidden_dimension) * hidden_dimension;
+        const VkDeviceSize input_bytes = static_cast<VkDeviceSize>(batch) * sequence *
+                                         input_dimension * sizeof(float);
+        const VkDeviceSize weight_bytes = static_cast<VkDeviceSize>(input_dimension) *
+                                          hidden_dimension * sizeof(float);
+        const VkDeviceSize recurrent_bytes = static_cast<VkDeviceSize>(hidden_dimension) *
+                                             hidden_dimension * sizeof(float);
+        const VkDeviceSize bias_bytes = static_cast<VkDeviceSize>(hidden_dimension) * sizeof(float);
+        const VkDeviceSize output_bytes = static_cast<VkDeviceSize>(batch) * sequence *
+                                          hidden_dimension * sizeof(float);
+        const VkDeviceSize partial_weight_bytes = static_cast<VkDeviceSize>(batch) * weight_bytes;
+        const VkDeviceSize partial_recurrent_bytes =
+            static_cast<VkDeviceSize>(batch) * recurrent_bytes;
+        const VkDeviceSize partial_bias_bytes = static_cast<VkDeviceSize>(batch) * bias_bytes;
+        const VkDescriptorSet set = acquire_descriptor_set(rnn_descriptor_layout_, 14);
+        VkDescriptorBufferInfo infos[14] = {
+            {input, 0, input_bytes}, {weight, 0, weight_bytes},
+            {recurrent_weight, 0, recurrent_bytes}, {bias, 0, bias_bytes},
+            {output, 0, output_bytes}, {output, 0, output_bytes},
+            {gradient_output, 0, output_bytes}, {gradient_input, 0, input_bytes},
+            {partial_input_weight, 0, partial_weight_bytes},
+            {partial_recurrent_weight, 0, partial_recurrent_bytes},
+            {partial_bias, 0, partial_bias_bytes}, {gradient_weight, 0, weight_bytes},
+            {gradient_recurrent_weight, 0, recurrent_bytes}, {gradient_bias, 0, bias_bytes}};
+        VkWriteDescriptorSet writes[14]{};
+        for (uint32_t index = 0; index < 14; ++index) {
+            writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[index].dstSet = set;
+            writes[index].dstBinding = index;
+            writes[index].descriptorCount = 1;
+            writes[index].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[index].pBufferInfo = &infos[index];
+        }
+        vkUpdateDescriptorSets(device_, 14, writes, 0, nullptr);
+
+        const auto dispatch = [&](uint32_t mode, uint32_t output_size,
+                                  uint32_t workgroups) {
+            const std::string scope = "rnn_backward_mode_" + std::to_string(mode);
+            record_dispatch("operator");
+            platform_.execution_context().begin_timestamp_scope(scope.c_str());
+            const RnnParams params{batch, sequence, input_dimension, hidden_dimension,
+                                   mode, 0, output_size, 0, 0};
+            VkCommandBuffer cmd = platform_.execution_context().command_buffer();
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, rnn_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                    rnn_pipeline_layout_, 0, 1, &set, 0, nullptr);
+            vkCmdPushConstants(cmd, rnn_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                               sizeof(params), &params);
+            vkCmdDispatch(cmd, workgroups, 1, 1);
+            dispatch_count_.fetch_add(1, std::memory_order_relaxed);
+            platform_.execution_context().end_timestamp_scope();
+        };
+        dispatch(1, 0, batch);
+        dispatch(2, checked_region_size(input_weight_elements),
+                 checked_workgroups(input_weight_elements));
+        dispatch(3, checked_region_size(recurrent_weight_elements),
+                 checked_workgroups(recurrent_weight_elements));
+        dispatch(4, hidden_dimension, checked_workgroups(hidden_dimension));
+        finish_dispatch();
+    } catch (const std::exception &error) {
+        cancel_recording();
+        throw contextual_error("RNN backward dispatch failed", error);
+    }
+}
+
+void VulkanCompute::validate_rnn_sequence(uint32_t batch, uint32_t sequence,
+                                          uint32_t input_dimension,
+                                          uint32_t hidden_dimension) const {
+    validate_rnn_sequence_limits(batch, sequence, input_dimension, hidden_dimension,
+                                 max_storage_buffer_range_, max_compute_workgroup_count_x_);
+}
+
+void VulkanCompute::validate_rnn_sequence_limits(
+    uint32_t batch, uint32_t sequence, uint32_t input_dimension, uint32_t hidden_dimension,
+    VkDeviceSize max_storage_buffer_range, uint32_t max_compute_workgroup_count_x) {
+    const auto checked_product = [](uint64_t lhs, uint64_t rhs) {
+        if (rhs != 0 && lhs > std::numeric_limits<uint64_t>::max() / rhs)
+            throw std::invalid_argument("Vulkan RNN descriptor range overflows");
+        return lhs * rhs;
+    };
+    const auto checked_bytes = [](uint64_t elements) {
+        if (elements > std::numeric_limits<uint64_t>::max() / sizeof(float))
+            throw std::invalid_argument("Vulkan RNN descriptor range overflows");
+        return static_cast<VkDeviceSize>(elements * sizeof(float));
+    };
+    const uint64_t input_elements = checked_product(
+        checked_product(batch, sequence), input_dimension);
+    const uint64_t weight_elements = checked_product(input_dimension, hidden_dimension);
+    const uint64_t recurrent_elements = checked_product(hidden_dimension, hidden_dimension);
+    const uint64_t bias_elements = hidden_dimension;
+    const uint64_t output_elements = checked_product(
+        checked_product(batch, sequence), hidden_dimension);
+    const VkDeviceSize ranges[] = {
+        checked_bytes(input_elements), checked_bytes(weight_elements),
+        checked_bytes(recurrent_elements), checked_bytes(bias_elements),
+        checked_bytes(output_elements), checked_bytes(output_elements),
+        checked_bytes(output_elements), checked_bytes(input_elements),
+        checked_bytes(weight_elements), checked_bytes(recurrent_elements),
+        checked_bytes(bias_elements), checked_bytes(weight_elements),
+        checked_bytes(recurrent_elements), checked_bytes(bias_elements)};
+    for (const VkDeviceSize range : ranges) {
+        if (range == 0 || range > max_storage_buffer_range)
+            throw std::invalid_argument("Vulkan RNN descriptor range exceeds maxStorageBufferRange");
+    }
+    if (batch == 0 || batch > 16 || batch > max_compute_workgroup_count_x)
+        throw std::invalid_argument("Vulkan RNN batch must be between 1 and 16");
+    if (sequence == 0 || sequence > 64)
+        throw std::invalid_argument("Vulkan RNN sequence must be between 1 and 64");
+}
+
+void VulkanCompute::validate_rnn_sequence_backward(
+    uint32_t batch, uint32_t sequence, uint32_t input_dimension,
+    uint32_t hidden_dimension) const {
+    validate_rnn_sequence(batch, sequence, input_dimension, hidden_dimension);
+    validate_rnn_sequence_backward_limits(batch, sequence, input_dimension,
+                                          hidden_dimension, max_storage_buffer_range_,
+                                          max_compute_workgroup_count_x_);
+}
+
+void VulkanCompute::validate_rnn_sequence_backward_limits(
+    uint32_t batch, uint32_t sequence, uint32_t input_dimension,
+    uint32_t hidden_dimension, VkDeviceSize max_storage_buffer_range,
+    uint32_t max_compute_workgroup_count_x) {
+    validate_rnn_sequence_limits(batch, sequence, input_dimension, hidden_dimension,
+                                 max_storage_buffer_range, max_compute_workgroup_count_x);
+    const uint64_t weight_elements = static_cast<uint64_t>(input_dimension) * hidden_dimension;
+    const uint64_t recurrent_elements = static_cast<uint64_t>(hidden_dimension) * hidden_dimension;
+    const uint64_t bias_elements = hidden_dimension;
+    const auto checked_partial_bytes = [&](uint64_t elements) {
+        if (batch != 0 && elements > std::numeric_limits<uint64_t>::max() / batch)
+            throw std::invalid_argument("Vulkan RNN backward partial range overflows");
+        const uint64_t total = elements * batch;
+        if (total > std::numeric_limits<uint64_t>::max() / sizeof(float) ||
+            total * sizeof(float) > max_storage_buffer_range)
+            throw std::invalid_argument(
+                "Vulkan RNN backward partial range exceeds maxStorageBufferRange");
+    };
+    checked_partial_bytes(weight_elements);
+    checked_partial_bytes(recurrent_elements);
+    checked_partial_bytes(bias_elements);
+    const auto reduction_groups = [](uint64_t elements) {
+        return elements / 256u + (elements % 256u != 0);
+    };
+    const uint64_t weight_groups = reduction_groups(weight_elements);
+    const uint64_t recurrent_groups = reduction_groups(recurrent_elements);
+    const uint64_t bias_groups = reduction_groups(bias_elements);
+    if (weight_groups == 0 || recurrent_groups == 0 || bias_groups == 0 ||
+        weight_groups > max_compute_workgroup_count_x ||
+        recurrent_groups > max_compute_workgroup_count_x ||
+        bias_groups > max_compute_workgroup_count_x)
+        throw std::invalid_argument(
+            "Vulkan RNN reduction dispatch exceeds maxComputeWorkGroupCount[0]");
 }
 
 void VulkanCompute::linear_relu_backward_input(
@@ -1739,16 +2230,35 @@ void VulkanCompute::convolution(VkBuffer input, VkBuffer weight, VkBuffer bias,
     fill_layout_metadata(metadata.tensors[1], weight_layout, "convolution weight");
     fill_layout_metadata(metadata.tensors[2], bias_layout, "convolution bias");
     fill_layout_metadata(metadata.tensors[3], output_layout, "convolution output");
-    ConvolutionParams params{2, 1, 8, 8, 4, 8, 8, 3, 3, operation};
-    const uint32_t output_numel = operation == 0   ? 512
-                                  : operation == 1 ? 128
-                                  : operation == 2 ? 36
-                                                   : 4;
+    auto dimension = [](const VulkanTensorLayout &layout, size_t index) {
+        return static_cast<uint32_t>(layout.sizes.at(index));
+    };
+    uint32_t batch = dimension(input_layout, 0);
+    uint32_t input_channels = operation == 0 || operation == 3
+                                  ? dimension(input_layout, 1)
+                                  : dimension(weight_layout, 1);
+    uint32_t input_height =
+        operation == 2 ? dimension(weight_layout, 2) : dimension(input_layout, 2);
+    uint32_t input_width =
+        operation == 2 ? dimension(weight_layout, 3) : dimension(input_layout, 3);
+    uint32_t output_channels =
+        operation == 0 ? dimension(output_layout, 1) : dimension(input_layout, 1);
+    uint32_t output_height =
+        operation == 0 ? dimension(output_layout, 2) : dimension(input_layout, 2);
+    uint32_t output_width =
+        operation == 0 ? dimension(output_layout, 3) : dimension(input_layout, 3);
+    uint32_t kernel_height = operation == 2 ? dimension(output_layout, 2) : 3;
+    uint32_t kernel_width = operation == 2 ? dimension(output_layout, 3) : 3;
+    ConvolutionParams params{
+        batch,         input_channels, input_height,  input_width,  output_channels,
+        output_height, output_width,   kernel_height, kernel_width, operation};
+    const uint32_t output_numel = static_cast<uint32_t>(output_layout.numel);
     dispatch_model(input, weight, bias, output, input_layout.allocation_bytes,
-                   weight_layout.allocation_bytes, bias_layout.allocation_bytes,
-                   output_layout.allocation_bytes, &params, sizeof(params),
-                   output_numel, convolution_pipeline_, convolution_pipeline_layout_,
-                   convolution_descriptor_layout_, &metadata, sizeof(metadata));
+                    weight_layout.allocation_bytes, bias_layout.allocation_bytes,
+                    output_layout.allocation_bytes, &params, sizeof(params),
+                    output_numel, convolution_pipeline_, convolution_pipeline_layout_,
+                    convolution_descriptor_layout_, &metadata, sizeof(metadata),
+                    operation == 2 || operation == 3);
 }
 
 void VulkanCompute::pooling(VkBuffer input, VkBuffer output,
@@ -1804,14 +2314,15 @@ void VulkanCompute::dispatch_model(
     VkDeviceSize output_bytes, const void *params, uint32_t params_size,
     uint32_t output_numel, VkPipeline pipeline, VkPipelineLayout pipeline_layout,
     VkDescriptorSetLayout descriptor_layout, const void *metadata,
-    VkDeviceSize metadata_size) const {
+    VkDeviceSize metadata_size, bool workgroup_per_output) const {
     if (pipeline == VK_NULL_HANDLE) {
         pipeline = model_pipeline_;
         pipeline_layout = model_pipeline_layout_;
         descriptor_layout = model_descriptor_layout_;
     }
-    const uint64_t dispatch_groups =
-        (static_cast<uint64_t>(output_numel) + kWorkgroupSize - 1) / kWorkgroupSize;
+    const uint64_t dispatch_groups = workgroup_per_output
+        ? output_numel
+        : (static_cast<uint64_t>(output_numel) + kWorkgroupSize - 1) / kWorkgroupSize;
     if (input == VK_NULL_HANDLE || weight == VK_NULL_HANDLE || bias == VK_NULL_HANDLE ||
         output == VK_NULL_HANDLE || !input_bytes || !weight_bytes || !bias_bytes ||
         !output_bytes || !output_numel || input_bytes > max_storage_buffer_range_ ||
@@ -1998,11 +2509,13 @@ void VulkanCompute::dispatch_extra(
     VkBuffer input, VkBuffer output, VkDeviceSize input_bytes,
     VkDeviceSize output_bytes, VkPipeline pipeline, VkPipelineLayout pipeline_layout,
     VkDescriptorSetLayout descriptor_layout, const void *params, uint32_t params_size,
-    uint32_t output_numel, const void *metadata, VkDeviceSize metadata_size) const {
+    uint32_t output_numel, const void *metadata, VkDeviceSize metadata_size,
+    bool one_workgroup_per_output) const {
     const uint64_t max_elements =
         checked_product(static_cast<uint64_t>(max_compute_workgroup_count_x_),
                         kWorkgroupSize, "dispatch workgroup limit");
-    const uint64_t dispatch_groups = checked_dispatch_groups(output_numel);
+    const uint64_t dispatch_groups =
+        one_workgroup_per_output ? output_numel : checked_dispatch_groups(output_numel);
     if (input == VK_NULL_HANDLE || output == VK_NULL_HANDLE || output_numel == 0 ||
         input_bytes == 0 || input_bytes > max_storage_buffer_range_ ||
         output_bytes > max_storage_buffer_range_ ||
@@ -2297,9 +2810,8 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
                                            ? (mode == 0 ? 7U : (mode == 1 ? 5U : 6U))
                                            : mode + (bool_dtype ? 4 : 0);
         const uint32_t descriptor_count = 4;
-        const VkDescriptorSet set =
-            acquire_descriptor_set(descriptor_set_layouts_[pipeline_mode],
-                                   descriptor_count);
+        const VkDescriptorSet set = acquire_descriptor_set(
+            descriptor_set_layouts_[pipeline_mode], descriptor_count);
         VkDescriptorBufferInfo buffers[] = {
             {lhs, 0, lhs_layout ? lhs_layout->allocation_bytes : 0},
             {rhs, 0, rhs_layout ? rhs_layout->allocation_bytes : 0},
@@ -2461,7 +2973,6 @@ void VulkanCompute::end_training_step() const {
                              nullptr, 0, nullptr);
         platform_.execution_context().submit();
         platform_.execution_context().wait();
-        reset_gemm_descriptor_pool();
         submission_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (...) {
         training_step_ = false;
@@ -2500,8 +3011,6 @@ void VulkanCompute::cancel_recording() const {
     VulkanExecutionContext &context = platform_.execution_context();
     if (context.recording())
         context.cancel();
-    if (context.pending_count() == 0)
-        reset_gemm_descriptor_pool();
 }
 
 void VulkanCompute::finish_dispatch() const {
@@ -2510,91 +3019,18 @@ void VulkanCompute::finish_dispatch() const {
     VulkanExecutionContext &context = platform_.execution_context();
     context.submit();
     context.wait();
-    reset_gemm_descriptor_pool();
     submission_count_.fetch_add(1, std::memory_order_relaxed);
 }
 
-void VulkanCompute::reset_gemm_descriptor_pool() const { reset_descriptor_pools(); }
-
-VkDescriptorSet VulkanCompute::acquire_descriptor_set(
-    VkDescriptorSetLayout descriptor_layout, uint32_t descriptor_count,
-    uint32_t pool_capacity) const {
-    if (descriptor_layout == VK_NULL_HANDLE || descriptor_count == 0)
-        throw std::invalid_argument("Vulkan compute descriptor cache has invalid layout");
-    if (pool_capacity == 0 ||
-        static_cast<uint64_t>(descriptor_count) * pool_capacity >
-            std::numeric_limits<uint32_t>::max())
-        throw std::invalid_argument("Vulkan compute descriptor cache has invalid capacity");
-
-    for (auto &cache : descriptor_pools_) {
-        if (cache.layout != descriptor_layout || cache.descriptor_count < descriptor_count ||
-            cache.capacity != pool_capacity)
-            continue;
-        if (cache.next_set < cache.sets.size()) {
-            descriptor_set_reuse_count_.fetch_add(1, std::memory_order_relaxed);
-            return cache.sets[cache.next_set++];
-        }
-        if (cache.sets.size() < cache.capacity) {
-            VkDescriptorSet set = VK_NULL_HANDLE;
-            VkDescriptorSetAllocateInfo set_info{
-                VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-            set_info.descriptorPool = cache.pool;
-            set_info.descriptorSetCount = 1;
-            set_info.pSetLayouts = &cache.layout;
-            check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
-                         "could not allocate reusable descriptor set");
-            cache.sets.push_back(set);
-            ++cache.next_set;
-            descriptor_set_allocation_count_.fetch_add(1, std::memory_order_relaxed);
-            return set;
-        }
-    }
-
-    DescriptorPoolCache cache;
-    cache.layout = descriptor_layout;
-    cache.descriptor_count = descriptor_count;
-    cache.capacity = pool_capacity;
-    const VkDescriptorPoolSize pool_size{
-        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptor_count * pool_capacity};
-    VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool_info.maxSets = pool_capacity;
-    pool_info.poolSizeCount = 1;
-    pool_info.pPoolSizes = &pool_size;
-    check_result(vkCreateDescriptorPool(device_, &pool_info, nullptr, &cache.pool),
-                 "could not create reusable descriptor pool");
-    descriptor_pool_creation_count_.fetch_add(1, std::memory_order_relaxed);
-    bool inserted = false;
-    try {
-        descriptor_pools_.push_back(std::move(cache));
-        inserted = true;
-        auto &stored = descriptor_pools_.back();
-        VkDescriptorSet set = VK_NULL_HANDLE;
-        VkDescriptorSetAllocateInfo set_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        set_info.descriptorPool = stored.pool;
-        set_info.descriptorSetCount = 1;
-        set_info.pSetLayouts = &stored.layout;
-        check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
-                     "could not allocate reusable descriptor set");
-        stored.sets.push_back(set);
-        stored.next_set = 1;
-        descriptor_set_allocation_count_.fetch_add(1, std::memory_order_relaxed);
-        return set;
-    } catch (...) {
-        if (inserted) {
-            vkDestroyDescriptorPool(device_, descriptor_pools_.back().pool, nullptr);
-            descriptor_pools_.pop_back();
-        } else
-            vkDestroyDescriptorPool(device_, cache.pool, nullptr);
-        throw;
-    }
-}
-
-void VulkanCompute::reset_descriptor_pools() const {
-    if (platform_.device_lost())
-        return;
-    for (auto &cache : descriptor_pools_)
-        cache.next_set = 0;
+VkDescriptorSet
+VulkanCompute::acquire_descriptor_set(VkDescriptorSetLayout descriptor_layout,
+                                      uint32_t descriptor_count,
+                                      uint32_t pool_capacity) const {
+    const VkDescriptorSet set = descriptor_arena_->acquire(
+        descriptor_layout, submission_count_.load(std::memory_order_relaxed),
+        descriptor_count, pool_capacity);
+    descriptor_arena_->release_after_completion(set);
+    return set;
 }
 
 std::size_t VulkanCompute::dispatch_count() const {
@@ -2614,80 +3050,72 @@ void VulkanCompute::reset_submission_count() const {
 }
 
 std::size_t VulkanCompute::descriptor_pool_creation_count() const {
-    return descriptor_pool_creation_count_.load(std::memory_order_relaxed);
+    const auto snapshot = descriptor_arena_->snapshot();
+    return snapshot.pool_creations >= descriptor_pool_baseline_
+               ? snapshot.pool_creations - descriptor_pool_baseline_
+               : 0;
 }
 
 std::size_t VulkanCompute::descriptor_set_allocation_count() const {
-    return descriptor_set_allocation_count_.load(std::memory_order_relaxed);
+    const auto snapshot = descriptor_arena_->snapshot();
+    return snapshot.allocations >= descriptor_allocation_baseline_
+               ? snapshot.allocations - descriptor_allocation_baseline_
+               : 0;
 }
 
 std::size_t VulkanCompute::descriptor_set_reuse_count() const {
-    return descriptor_set_reuse_count_.load(std::memory_order_relaxed);
+    const auto snapshot = descriptor_arena_->snapshot();
+    return snapshot.reuses >= descriptor_reuse_baseline_
+               ? snapshot.reuses - descriptor_reuse_baseline_
+               : 0;
 }
 
 std::size_t VulkanCompute::live_descriptor_pool_count() const {
-    return descriptor_pools_.size();
+    return descriptor_arena_->snapshot().pool_count;
 }
 
 std::size_t VulkanCompute::live_descriptor_set_count() const {
-    std::size_t count = 0;
-    for (const auto &cache : descriptor_pools_)
-        count += cache.sets.size();
-    return count;
+    return descriptor_arena_->snapshot().live_sets;
+}
+
+void VulkanCompute::invalidate_device_loss() const {
+    descriptor_arena_->invalidate_device_loss();
+}
+
+DescriptorArenaSnapshot VulkanCompute::descriptor_arena_snapshot() const {
+    return descriptor_arena_->snapshot();
 }
 
 std::size_t VulkanCompute::pipeline_count() const {
-    std::size_t count = 0;
-    for (const auto pipeline : pipelines_)
-        count += pipeline != VK_NULL_HANDLE;
-    for (const auto pipeline : compound_pipelines_)
-        count += pipeline != VK_NULL_HANDLE;
-    count += reduction_pipeline_ != VK_NULL_HANDLE;
-    count += reduction_backward_pipeline_ != VK_NULL_HANDLE;
-    count += loss_pipeline_ != VK_NULL_HANDLE;
-    count += indexing_pipeline_ != VK_NULL_HANDLE;
-    count += broadcast_pipeline_ != VK_NULL_HANDLE;
+    std::size_t count = platform_.pipeline_cache().snapshot().pipeline_count;
+    // Cached migrated handles and pending deferred destructions are represented
+    // by the cache snapshot above.
+    // Only facade-owned pipelines are added here.
     count += model_pipeline_ != VK_NULL_HANDLE;
     count += backward_pipeline_ != VK_NULL_HANDLE;
     count += convolution_pipeline_ != VK_NULL_HANDLE;
-    count += pooling_pipeline_ != VK_NULL_HANDLE;
-    count += normalization_pipeline_ != VK_NULL_HANDLE;
-    count += classification_pipeline_ != VK_NULL_HANDLE;
     count += masked_count_pipeline_ != VK_NULL_HANDLE;
     count += masked_compact_pipeline_ != VK_NULL_HANDLE;
-    count += f32_to_double_pipeline_ != VK_NULL_HANDLE;
     count += formatter_double_pipeline_ != VK_NULL_HANDLE;
-    count += gemm_pipeline_ != VK_NULL_HANDLE;
     return count;
 }
 
 std::size_t VulkanCompute::shader_module_count() const {
-    std::size_t count = 0;
-    for (const auto module : shader_modules_)
-        count += module != VK_NULL_HANDLE;
-    for (const auto module : compound_shader_modules_)
-        count += module != VK_NULL_HANDLE;
-    count += reduction_shader_ != VK_NULL_HANDLE;
-    count += reduction_backward_shader_ != VK_NULL_HANDLE;
-    count += loss_shader_ != VK_NULL_HANDLE;
-    count += indexing_shader_ != VK_NULL_HANDLE;
-    count += broadcast_shader_ != VK_NULL_HANDLE;
+    std::size_t count = platform_.shader_registry().snapshot().module_count;
+    // Cached migrated handles are represented by the registry count above.
+    // Only facade-owned shader modules are added here.
     count += model_shader_ != VK_NULL_HANDLE;
     count += backward_shader_ != VK_NULL_HANDLE;
     count += convolution_shader_ != VK_NULL_HANDLE;
-    count += pooling_shader_ != VK_NULL_HANDLE;
-    count += normalization_shader_ != VK_NULL_HANDLE;
-    count += classification_shader_ != VK_NULL_HANDLE;
     count += masked_count_shader_ != VK_NULL_HANDLE;
     count += masked_compact_shader_ != VK_NULL_HANDLE;
-    count += f32_to_double_shader_ != VK_NULL_HANDLE;
     count += formatter_double_shader_ != VK_NULL_HANDLE;
-    count += gemm_shader_ != VK_NULL_HANDLE;
     return count;
 }
 
 void VulkanCompute::reset_descriptor_resource_counters() const {
-    descriptor_pool_creation_count_.store(0, std::memory_order_relaxed);
-    descriptor_set_allocation_count_.store(0, std::memory_order_relaxed);
-    descriptor_set_reuse_count_.store(0, std::memory_order_relaxed);
+    const auto snapshot = descriptor_arena_->snapshot();
+    descriptor_pool_baseline_ = snapshot.pool_creations;
+    descriptor_allocation_baseline_ = snapshot.allocations;
+    descriptor_reuse_baseline_ = snapshot.reuses;
 }

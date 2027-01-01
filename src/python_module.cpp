@@ -1,3 +1,6 @@
+#include "vulkan/descriptor_arena.h"
+#include "vulkan/pipeline_cache.h"
+#include "vulkan/shader_registry.h"
 #include "vulkan_allocator.h"
 #include "vulkan_compute.h"
 #include "vulkan_device_guard.h"
@@ -46,7 +49,7 @@ PYBIND11_MODULE(_C, module) {
     module.def("execution_counter_snapshot", [] {
         const auto snapshot = pytorch_vulkan::platform()->execution_counter_snapshot();
         return py::make_tuple(snapshot.dispatches, snapshot.vulkan_copies,
-                               snapshot.explicit_transfers, snapshot.fallbacks);
+                              snapshot.explicit_transfers, snapshot.fallbacks);
     });
     module.def("live_resource_snapshot", [] {
         const auto snapshot = pytorch_vulkan::platform()->live_resource_snapshot();
@@ -54,6 +57,36 @@ PYBIND11_MODULE(_C, module) {
                               snapshot.pipelines, snapshot.shader_modules,
                               snapshot.pending_transfers, snapshot.pending_compute,
                               snapshot.allocations);
+    });
+    // Narrow diagnostic seam for migration tests; this does not expose runtime
+    // ownership or control outside the existing test module.
+    module.def("shared_service_snapshot", [] {
+        const auto pipeline = pytorch_vulkan::platform()->pipeline_cache_snapshot();
+        const auto shader = pytorch_vulkan::platform()->shader_registry().snapshot();
+        const auto descriptor =
+            pytorch_vulkan::platform()->compute().descriptor_arena_snapshot();
+        py::dict result;
+        result["pipeline_entries"] = pipeline.entry_count;
+        result["pipeline_count"] = pipeline.pipeline_count;
+        result["pipeline_hits"] = pipeline.hits;
+        result["pipeline_misses"] = pipeline.misses;
+        result["pipeline_evictions"] = pipeline.evictions;
+        result["pipeline_pending_destructions"] = pipeline.pending_destructions;
+        result["pipeline_invalidated"] = pipeline.invalidated;
+        result["shader_modules"] = shader.module_count;
+        result["shader_hits"] = shader.cache_hits;
+        result["shader_misses"] = shader.cache_misses;
+        result["descriptor_pools"] = descriptor.pool_count;
+        result["descriptor_pool_limit"] = descriptor.pool_limit;
+        result["descriptor_pool_creations"] = descriptor.pool_creations;
+        result["descriptor_sets"] = descriptor.live_sets;
+        result["descriptor_allocations"] = descriptor.allocations;
+        result["descriptor_reuses"] = descriptor.reuses;
+        result["descriptor_rollovers"] = descriptor.rollovers;
+        result["descriptor_pending"] = descriptor.pending;
+        result["descriptor_quarantined"] = descriptor.quarantined;
+        result["descriptor_invalidated"] = descriptor.invalidated;
+        return result;
     });
     module.def("begin_training_step",
                [] { pytorch_vulkan::platform()->compute().begin_training_step(); });
@@ -84,14 +117,23 @@ PYBIND11_MODULE(_C, module) {
                [] { return pytorch_vulkan::platform()->vulkan_copy_count(); });
     module.def("copy_command_count",
                [] { return pytorch_vulkan::platform()->copy_command_count(); });
+    module.def("transfer_operation_count",
+               [] { return pytorch_vulkan::platform()->transfer_operation_count(); });
+    module.def("transfer_submission_count",
+               [] { return pytorch_vulkan::platform()->transfer_submission_count(); });
+    module.def("transfer_completion_count",
+               [] { return pytorch_vulkan::platform()->transfer_completion_count(); });
+    module.def("transfer_wait_count",
+               [] { return pytorch_vulkan::platform()->transfer_wait_count(); });
     module.def("reset_timing", [] { pytorch_vulkan::platform()->reset_timing(); });
     module.def("timing_snapshot", [] {
         const auto timing = pytorch_vulkan::platform()->timing_snapshot();
         return py::make_tuple(timing.allocation, timing.recording, timing.submit,
                               timing.host_fence_wait, timing.total);
     });
-    module.def("timestamp_queries_supported",
-               [] { return pytorch_vulkan::platform()->timestamp_queries_supported(); });
+    module.def("timestamp_queries_supported", [] {
+        return pytorch_vulkan::platform()->timestamp_queries_supported();
+    });
     module.def("timestamp_query_support_reason", [] {
         return pytorch_vulkan::platform()->timestamp_query_support_reason();
     });
@@ -111,10 +153,9 @@ PYBIND11_MODULE(_C, module) {
     });
     module.def("timestamp_query_snapshot", [] {
         const auto owner = pytorch_vulkan::platform();
-        return py::make_tuple(owner->timestamp_query_capacity(),
-                              owner->timestamp_query_in_use(),
-                              owner->timestamp_queries_supported(),
-                              owner->timestamp_query_quarantined());
+        return py::make_tuple(
+            owner->timestamp_query_capacity(), owner->timestamp_query_in_use(),
+            owner->timestamp_queries_supported(), owner->timestamp_query_quarantined());
     });
     module.def("test_inject_device_loss", [] {
         auto owner = pytorch_vulkan::platform();

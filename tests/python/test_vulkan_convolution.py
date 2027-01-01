@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -21,6 +23,25 @@ def _conv_inputs(device, requires_grad=False):
         weight.requires_grad_()
         bias.requires_grad_()
     return input, weight, bias
+
+
+def test_conv_bias_gradient_uses_parallel_workgroup_reduction():
+    root = Path(__file__).resolve().parents[2]
+    shader = (root / "src/vulkan/shaders/glsl/convolution.comp").read_text()
+    assert "} else if (params.operation == 3u) {" in shader
+    bias_branch = shader.split("} else if (params.operation == 3u) {", 1)[1].split(
+        "\n  }", 1
+    )[0]
+    assert "gl_WorkGroupID.x" in bias_branch
+    assert "gl_LocalInvocationID.x" in bias_branch
+    assert "reduction_values[lane]" in bias_branch
+    assert "barrier();" in bias_branch
+
+    compute = (root / "src/vulkan_compute.cpp").read_text()
+    convolution_dispatch = compute.split("void VulkanCompute::convolution(", 1)[1].split(
+        "void VulkanCompute::pooling(", 1
+    )[0]
+    assert "operation == 2 || operation == 3" in convolution_dispatch
 
 
 def test_conv2d_fixed_contract_forward_matches_cpu(vulkan_backend):
@@ -71,6 +92,30 @@ def test_conv2d_fixed_contract_backward_matches_cpu(vulkan_backend):
         assert actual.dtype is torch.float32
         assert actual.is_contiguous()
         torch.testing.assert_close(actual.cpu(), expected)
+
+
+def test_conv2d_cnn_batch_weight_gradient_matches_cpu(vulkan_backend):
+    torch.manual_seed(1729)
+    cpu_input = torch.randn((1024, 3, 32, 32), dtype=torch.float32, requires_grad=True)
+    cpu_weight = torch.randn((8, 3, 3, 3), dtype=torch.float32, requires_grad=True)
+    cpu_bias = torch.randn((8,), dtype=torch.float32, requires_grad=True)
+    grad_output = torch.randn((1024, 8, 32, 32), dtype=torch.float32)
+
+    vk_input = cpu_input.detach().to(vulkan_backend).requires_grad_()
+    vk_weight = cpu_weight.detach().to(vulkan_backend).requires_grad_()
+    vk_bias = cpu_bias.detach().to(vulkan_backend).requires_grad_()
+
+    cpu_output = torch.nn.functional.conv2d(cpu_input, cpu_weight, cpu_bias, padding=1)
+    vk_output = torch.nn.functional.conv2d(vk_input, vk_weight, vk_bias, padding=1)
+    cpu_output.backward(grad_output)
+    vk_output.backward(grad_output.to(vulkan_backend))
+
+    for actual, expected in (
+        (vk_input.grad, cpu_input.grad),
+        (vk_weight.grad, cpu_weight.grad),
+        (vk_bias.grad, cpu_bias.grad),
+    ):
+        torch.testing.assert_close(actual.cpu(), expected, rtol=3e-3, atol=3e-3)
 
 
 def test_conv2d_backward_is_first_order_only(vulkan_backend):
