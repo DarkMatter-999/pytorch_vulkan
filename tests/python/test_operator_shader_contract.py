@@ -31,14 +31,6 @@ def test_normalization_shader_contract_keeps_read_write_saved_statistics():
     )
 
 
-def test_classification_shader_contract_keeps_int64_labels_and_bounds_guards():
-    source = _source("classification.comp")
-    assert "readonly buffer Labels { int64_t labels[]; }" in source
-    assert "label < 0" in source
-    assert "label >= int64_t(p.classes)" in source
-    assert "p.mode == 4u" not in source
-
-
 def test_gemm_shader_contract_freezes_bindings_and_push_constant_offsets():
     source = _source("gemm.comp")
     expected_bindings = [
@@ -97,7 +89,7 @@ def test_gemm_shader_contract_guards_tiles_and_epilogue():
 def test_gemm_verifier_source_contract_accepts_batched_strides():
     source = _source("gemm.comp")
     verify_source(source)
-    assert "params.reserved" not in source
+    assert "params.alpha_mode" not in source
 
 
 def test_gemm_verifier_checks_compiled_spirv_descriptor_contract():

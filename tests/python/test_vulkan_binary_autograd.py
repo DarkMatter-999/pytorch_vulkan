@@ -1,7 +1,6 @@
 import pytest
-import torch
-
 import pytorch_vulkan
+import torch
 
 
 @pytest.fixture
@@ -53,15 +52,18 @@ def test_binary_tensor_gradients_match_cpu(vulkan_backend, operation):
     descriptor_reuses = service_after["descriptor_reuses"] - service_before["descriptor_reuses"]
     assert descriptor_allocations + descriptor_reuses >= 1
     assert service_after["descriptor_pools"] <= service_after["descriptor_pool_limit"]
-    assert counters[0] == 3
-    assert counters[1] == 0
+    expected_dispatches = 1 if operation is torch.add else 3
+    assert counters[0] == expected_dispatches
+    assert counters[1] == (2 if operation is torch.add else 0)
     assert counters[2] == 0
     assert counters[3] == 0
     if api.execution_mode() == "sync":
-        assert api.compute_submitted_count() == 3
-        assert api.compute_completed_count() == 3
-        assert api.compute_wait_count() == 3
+        assert api.compute_submitted_count() == expected_dispatches
+        assert api.compute_completed_count() == expected_dispatches
+        assert api.compute_wait_count() == expected_dispatches
     else:
+        # Async dispatches stay recorded until an explicit wait/flush or batch
+        # threshold; a single add dispatch is not submitted eagerly.
         assert api.compute_submitted_count() == 0
         assert api.compute_completed_count() == 0
         assert api.compute_wait_count() == 0
@@ -163,10 +165,11 @@ def test_autograd_sub_scalar_rejects_invalid_alpha_without_work(vulkan_backend):
 
 
 def test_binary_rejections_remain_explicit(vulkan_backend):
-    lhs = torch.empty((2, 1), device=vulkan_backend)
-    rhs = torch.empty((2, 3), device=vulkan_backend)
-    with pytest.raises(RuntimeError, match="broadcast"):
-        torch.mul(lhs, rhs)
+    cpu_lhs = torch.tensor([[1.0], [2.0]])
+    cpu_rhs = torch.tensor([[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]])
+    lhs = cpu_lhs.to(vulkan_backend)
+    rhs = cpu_rhs.to(vulkan_backend)
+    torch.testing.assert_close(torch.mul(lhs, rhs).cpu(), torch.mul(cpu_lhs, cpu_rhs))
 
     equal_lhs = torch.empty((2,), device=vulkan_backend)
     equal_rhs = torch.empty((2,), device=vulkan_backend)

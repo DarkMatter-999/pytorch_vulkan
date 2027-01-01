@@ -3,14 +3,19 @@
 #include "vulkan/pipeline_cache.h"
 #include "vulkan/shader_registry.h"
 #include "vulkan_buffer.h"
+#include "vulkan_async_transfer.h"
 #include "vulkan_compute.h"
+#include "vulkan/descriptor_arena.h"
 #include "vulkan_execution.h"
+#include "vulkan_synchronization.h"
 
 #include <algorithm>
 #include <atomic>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <new>
 #if defined(__unix__) || defined(__APPLE__)
 #include <pthread.h>
 #endif
@@ -379,10 +384,16 @@ std::atomic<std::size_t> availability_probes{0};
 
 } // namespace pytorch_vulkan
 
-VulkanPlatform::VulkanPlatform(bool enable_validation)
-    : validation_enabled_(enable_validation), async_execution_enabled_([] {
+VulkanPlatform::VulkanPlatform(bool enable_validation,
+                               unsigned injected_staging_allocation_failures)
+    : validation_enabled_(enable_validation),
+      staging_allocation_failures_(injected_staging_allocation_failures),
+      async_execution_enabled_([] {
+          // Async is the default. PYTORCH_VULKAN_ASYNC_EXECUTION=0 selects the
+          // legacy synchronous execution mode; any other value, including
+          // unset, leaves async enabled.
           const char *value = std::getenv("PYTORCH_VULKAN_ASYNC_EXECUTION");
-          return value != nullptr && std::string(value) == "1";
+          return value == nullptr || std::string(value) != "0";
       }()) {
     pytorch_vulkan::platform_constructions.fetch_add(1, std::memory_order_relaxed);
     try {
@@ -643,6 +654,7 @@ VulkanPlatform::VulkanPlatform(bool enable_validation)
 VulkanPlatform::~VulkanPlatform() noexcept { cleanup(); }
 
 void VulkanPlatform::cleanup() noexcept {
+    if (native_services_destroyed_) return;
     if (pytorch_vulkan::inherited_fork_state()) {
         // Do not invoke Vulkan teardown on handles inherited across fork.
         compute_.release();
@@ -651,7 +663,8 @@ void VulkanPlatform::cleanup() noexcept {
         pipeline_cache_.release();
         return;
     }
-    std::scoped_lock lock(queue_mutex_);
+    pytorch_vulkan::VulkanCleanupScope cleanup(runtime_lifecycle_);
+    std::unique_lock lock(queue_mutex_);
     if (device_ != VK_NULL_HANDLE) {
         if (device_lost() || vkDeviceWaitIdle(device_) != VK_SUCCESS) {
             std::scoped_lock quarantine_lock(quarantine_mutex);
@@ -689,10 +702,36 @@ void VulkanPlatform::cleanup() noexcept {
         }
     }
     // Compute owns device objects; wait for all queue work before destroying them.
-    compute_.reset();
-    pipeline_cache_.reset();
-    shader_registry_.reset();
+    const auto destroy_services = [&] {
+        compute_.reset();
+        pipeline_cache_.reset();
+        shader_registry_.reset();
+    };
+    if (execution_) {
+        lock.unlock();
+        const bool safe = execution_->teardown_with_services(destroy_services);
+        lock.lock();
+        if (!safe) {
+            // The platform device/pool must outlive quarantined execution resources.
+            compute_.release();
+            pipeline_cache_.release();
+            shader_registry_.release();
+            execution_.release();
+            staging_buffer_.release();
+            device_ = VK_NULL_HANDLE;
+            instance_ = VK_NULL_HANDLE;
+            command_pool_ = VK_NULL_HANDLE;
+            compute_queue_ = VK_NULL_HANDLE;
+            return;
+        }
+    } else {
+        destroy_services();
+    }
+    // Execution teardown drains legacy captures, which may reenter public
+    // completion APIs. It must not inherit the platform queue lock.
+    lock.unlock();
     execution_.reset();
+    lock.lock();
     staging_buffer_.reset();
     for (const PendingTransferResources &resources : pending_transfer_resources_) {
         if (resources.fence != VK_NULL_HANDLE) {
@@ -724,6 +763,10 @@ void VulkanPlatform::cleanup() noexcept {
         vkDestroyInstance(instance_, nullptr);
         instance_ = VK_NULL_HANDLE;
     }
+}
+
+pytorch_vulkan::VulkanRuntimeLifecycle& VulkanPlatform::runtime_lifecycle() const noexcept {
+    return runtime_lifecycle_;
 }
 
 bool VulkanPlatform::is_available() noexcept {
@@ -787,6 +830,205 @@ VulkanExecutionContext &VulkanPlatform::execution_context() const {
     return *execution_;
 }
 
+VulkanExecutionOps VulkanPlatform::counting_execution_ops(VulkanExecutionOps ops) const {
+    // The remaining real ops ignore cookie. Wrap only execution-context waits,
+    // not unrelated synchronous transfer paths or logical-operation counters.
+    ops.cookie = const_cast<VulkanPlatform *>(this);
+    ops.get_fence_status = [](void *cookie, VkDevice device, VkFence fence) {
+        const auto &self = *static_cast<VulkanPlatform *>(cookie);
+        if (self.completion_held()) return VK_NOT_READY;
+        return vkGetFenceStatus(device, fence);
+    };
+    ops.wait_for_fences = [](void *cookie, VkDevice device, uint32_t count,
+                             const VkFence *fences, VkBool32 all, uint64_t timeout) {
+        const auto &self = *static_cast<VulkanPlatform *>(cookie);
+        self.execution_fence_wait_count_.fetch_add(1, std::memory_order_relaxed);
+        self.wait_completion_hold();
+        return vkWaitForFences(device, count, fences, all, timeout);
+    };
+    ops.queue_wait_idle = [](void *cookie, VkQueue queue) {
+        const auto &self = *static_cast<VulkanPlatform *>(cookie);
+        self.execution_fence_wait_count_.fetch_add(1, std::memory_order_relaxed);
+        self.wait_completion_hold();
+        return vkQueueWaitIdle(queue);
+    };
+    ops.reservation_wait_begin = [](void *cookie) noexcept {
+        static_cast<VulkanPlatform *>(cookie)->transfer_reservation_wait_count_.fetch_add(
+            1, std::memory_order_relaxed);
+    };
+    return ops;
+}
+
+void VulkanPlatform::set_completion_hold_for_testing(bool hold) const {
+    // This independent mutex must never require queue/execution locks: another
+    // thread may own both while blocked in the counting wait wrapper.
+    std::lock_guard<std::mutex> lock(completion_hold_mutex_);
+    expire_completion_hold_locked();
+    if (hold && !completion_hold_.load(std::memory_order_relaxed))
+        completion_hold_deadline_ = std::chrono::steady_clock::now() +
+                                    std::chrono::milliseconds(kCompletionHoldMaxMs);
+    completion_hold_.store(hold, std::memory_order_release);
+    if (!hold) completion_hold_cv_.notify_all();
+}
+
+bool VulkanPlatform::expire_completion_hold_locked() const {
+    if (completion_hold_.load(std::memory_order_relaxed) &&
+        std::chrono::steady_clock::now() >= completion_hold_deadline_) {
+        completion_hold_.store(false, std::memory_order_release);
+        ++completion_hold_expiry_count_;
+        completion_hold_cv_.notify_all();
+    }
+    return completion_hold_.load(std::memory_order_relaxed);
+}
+
+bool VulkanPlatform::completion_held() const {
+    // The disabled production path adds only this atomic load to fence polling.
+    if (!completion_hold_.load(std::memory_order_acquire)) return false;
+    std::lock_guard<std::mutex> lock(completion_hold_mutex_);
+    return expire_completion_hold_locked();
+}
+
+void VulkanPlatform::wait_completion_hold() const {
+    if (!completion_hold_.load(std::memory_order_acquire)) return;
+    std::unique_lock<std::mutex> lock(completion_hold_mutex_);
+    while (expire_completion_hold_locked())
+        completion_hold_cv_.wait_until(lock, completion_hold_deadline_);
+}
+
+std::size_t VulkanPlatform::completion_hold_expiry_count_for_testing() const {
+    std::lock_guard<std::mutex> lock(completion_hold_mutex_);
+    expire_completion_hold_locked();
+    return completion_hold_expiry_count_;
+}
+
+std::size_t VulkanPlatform::execution_fence_wait_count() const {
+    return execution_fence_wait_count_.load(std::memory_order_relaxed);
+}
+
+std::size_t VulkanPlatform::transfer_reservation_wait_count() const {
+    return transfer_reservation_wait_count_.load(std::memory_order_relaxed);
+}
+
+bool VulkanPlatform::query_execution() const {
+    throw_if_device_lost();
+    if (execution_->callback_active_on_this_thread())
+        return execution_->query_with_flush([&] { compute_->flush_recording_locked(); });
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&] {
+        return execution_->query_with_flush([&] { compute_->flush_recording_locked(); });
+    });
+}
+
+void VulkanPlatform::synchronize_execution() const {
+    throw_if_device_lost();
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&] {
+        execution_->synchronize_with_flush([&] { compute_->flush_recording_locked(); });
+    });
+}
+
+pytorch_vulkan::VulkanQuiescence VulkanPlatform::lifecycle_snapshot() const {
+    pytorch_vulkan::ensure_process_local_vulkan();
+    auto snapshot = execution_ ? execution_->lifecycle_snapshot() : pytorch_vulkan::VulkanQuiescence{};
+    // Terminal callers have closed admission and joined all host epilogues. The
+    // execution value above took queue -> execution -> reservation together; no
+    // lifecycle mutex is taken while reading these additional native services.
+    std::lock_guard<std::mutex> queue(queue_mutex_);
+    snapshot.standalone_resources = pending_transfer_resources_.size();
+    snapshot.private_scope_active = compute_ && compute_->training_step_active();
+    snapshot.service_invalidated = device_lost();
+    if (compute_) {
+        const auto descriptors = compute_->descriptor_arena_snapshot();
+        snapshot.service_invalidated |= descriptors.invalidated || descriptors.quarantined != 0;
+        snapshot.standalone_resources += descriptors.pending;
+    }
+    if (pipeline_cache_) {
+        const auto pipelines = pipeline_cache_->snapshot();
+        snapshot.service_invalidated |= pipelines.invalidated;
+        snapshot.standalone_resources += pipelines.pending_destructions + pipelines.pending_layout_destructions;
+    }
+    if (shader_registry_) snapshot.service_invalidated |= shader_registry_->snapshot().invalidated;
+    // timestamp_query_quarantined is diagnostic timestamp availability, NOT
+    // execution quarantine; invalidated/poison above are authoritative.
+    return snapshot;
+}
+
+void VulkanPlatform::synchronize_execution_until(pytorch_vulkan::VulkanHostTime deadline,
+    const pytorch_vulkan::VulkanHostClock &clock) const {
+    // Internal healthy completion borrows the coordinator-retained root. Cover
+    // publication/native host maintenance without admitting new callback work.
+    // PythonNative close never invokes this general completion route.
+    pytorch_vulkan::VulkanCleanupScope cleanup(runtime_lifecycle_);
+    throw_if_device_lost();
+    if (native_services_destroyed_) throw std::logic_error("Vulkan native services already closed");
+    execution_->synchronize_with_flush_until([&] { compute_->flush_recording_locked(); }, deadline, clock);
+}
+
+void VulkanPlatform::destroy_empty_native_services() {
+    pytorch_vulkan::ensure_process_local_vulkan();
+    if (native_services_destroyed_) return;
+    const auto empty = lifecycle_snapshot();
+    if (!empty.healthy_empty())
+        throw std::logic_error("native-only platform teardown requires empty healthy services");
+    // VulkanBuffer is General cleanup, not an audited-native service scope.
+    // Release staging before taking the queue lock: its destructor must never
+    // acquire runtime accounting inside queue -> execution -> reservation.
+    staging_buffer_.reset();
+    pytorch_vulkan::VulkanCleanupScope cleanup(runtime_lifecycle_,
+        pytorch_vulkan::VulkanCleanupKind::AuditedNativeOnly);
+    execution_->teardown_empty_native_services([&] {
+        // Audited native services only. These paths clear native handle tables
+        // in place, without allocating destructor vectors/function captures.
+        // Ordinary dedicated-platform destructors keep their existing paths.
+        pipeline_cache_->destroy_empty_native(empty);
+        compute_->destroy_empty_native_descriptor_services(empty);
+        compute_.reset();
+        pipeline_cache_.reset();
+        shader_registry_->destroy_empty_native(empty);
+        shader_registry_.reset();
+    });
+    execution_.reset(); // device_ already null: no destructor cancellation/pump.
+    std::lock_guard<std::mutex> queue(queue_mutex_);
+    if (command_pool_ != VK_NULL_HANDLE) vkDestroyCommandPool(device_, command_pool_, nullptr);
+    command_pool_ = VK_NULL_HANDLE;
+    if (device_ != VK_NULL_HANDLE) vkDestroyDevice(device_, nullptr);
+    device_ = VK_NULL_HANDLE;
+    if (debug_messenger_ != VK_NULL_HANDLE) {
+        const auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+            vkGetInstanceProcAddr(instance_, "vkDestroyDebugUtilsMessengerEXT"));
+        if (destroy) destroy(instance_, debug_messenger_, nullptr);
+        debug_messenger_ = VK_NULL_HANDLE;
+    }
+    if (instance_ != VK_NULL_HANDLE) vkDestroyInstance(instance_, nullptr);
+    instance_ = VK_NULL_HANDLE;
+    compute_queue_ = VK_NULL_HANDLE;
+    physical_device_ = VK_NULL_HANDLE;
+    native_services_destroyed_ = true;
+}
+
+namespace pytorch_vulkan {
+VulkanLifecycleRoot make_vulkan_lifecycle_root(std::shared_ptr<VulkanPlatform> platform) {
+    auto *p = platform.get();
+    return {std::move(platform), &p->runtime_lifecycle(),
+        [](void *p, VulkanHostTime deadline) {
+            static_cast<VulkanPlatform *>(p)->synchronize_execution_until(deadline, vulkan_host_clock());
+        },
+        [](void *p) { return static_cast<VulkanPlatform *>(p)->lifecycle_snapshot(); },
+        [](void *p, bool closed) {
+            static_cast<VulkanPlatform *>(p)->execution_context().set_lifecycle_reservations_closed(closed);
+        },
+        [](void *p, VulkanHostTime deadline) {
+            static_cast<VulkanPlatform *>(p)->execution_context().wait_foreign_epilogues_until(deadline, vulkan_host_clock());
+        },
+        [](void *p) noexcept {
+            return static_cast<VulkanPlatform *>(p)->execution_context().callback_active_on_this_thread();
+        },
+        [](void *p) noexcept {
+            try { return static_cast<VulkanPlatform *>(p)->lifecycle_snapshot().private_scope_active; }
+            catch (...) { return true; } // Conservative: never terminate through noexcept observation.
+        },
+        [](void *p) { static_cast<VulkanPlatform *>(p)->destroy_empty_native_services(); }};
+}
+} // namespace pytorch_vulkan
+
 VulkanShaderRegistry &VulkanPlatform::shader_registry() const {
     return *shader_registry_;
 }
@@ -829,9 +1071,11 @@ VulkanLiveResourceSnapshot VulkanPlatform::live_resource_snapshot() const {
             compute_ == nullptr ? 0 : compute_->live_descriptor_set_count(),
             compute_ == nullptr ? 0 : compute_->pipeline_count(),
             compute_ == nullptr ? 0 : compute_->shader_module_count(),
-            pending_transfer_resources_.size(),
+            pending_transfer_resources_.size() +
+                (execution_ == nullptr ? 0 : execution_->pending_transfer_count()),
             execution_ == nullptr ? 0 : execution_->pending_count(),
-            live_allocation_count_.load(std::memory_order_relaxed)};
+            live_allocation_count_.load(std::memory_order_relaxed),
+            live_pinned_host_allocation_count_.load(std::memory_order_relaxed)};
 }
 
 void VulkanPlatform::record_allocation_created() const {
@@ -840,6 +1084,14 @@ void VulkanPlatform::record_allocation_created() const {
 
 void VulkanPlatform::record_allocation_destroyed() const {
     live_allocation_count_.fetch_sub(1, std::memory_order_relaxed);
+}
+
+void VulkanPlatform::record_pinned_host_allocation_created() const {
+    live_pinned_host_allocation_count_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void VulkanPlatform::record_pinned_host_allocation_destroyed() const {
+    live_pinned_host_allocation_count_.fetch_sub(1, std::memory_order_relaxed);
 }
 
 bool VulkanPlatform::timestamp_queries_supported() const {
@@ -874,7 +1126,7 @@ bool VulkanPlatform::timestamp_query_quarantined() const {
 }
 
 bool VulkanPlatform::async_execution_enabled() const {
-    return async_execution_enabled_;
+    return async_execution_enabled_ && !runtime_lifecycle_.finalizing_sync();
 }
 
 VulkanCompute &VulkanPlatform::compute() const { return *compute_; }
@@ -884,7 +1136,9 @@ std::mutex &VulkanPlatform::queue_mutex() const { return queue_mutex_; }
 std::mutex &VulkanPlatform::transfer_mutex() const { return transfer_mutex_; }
 
 std::size_t VulkanPlatform::pending_transfer_count() const {
-    return pending_transfer_resources_.size();
+    std::scoped_lock lock(queue_mutex_);
+    return pending_transfer_resources_.size() +
+           (execution_ == nullptr ? 0 : execution_->pending_transfer_count());
 }
 
 std::size_t VulkanPlatform::pending_compute_count() const {
@@ -1019,18 +1273,11 @@ bool VulkanPlatform::record_copy_in_training_step(
         return false;
     VulkanExecutionContext &context = execution_context();
     if (!context.recording())
-        context.begin("training");
+        context.begin_locked("training");
 
     const auto recording_start = std::chrono::steady_clock::now();
-    const VkMemoryBarrier before_copy{
-        VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr,
-        VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT};
-    const VkPipelineStageFlags source_stages =
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-    vkCmdPipelineBarrier(context.command_buffer(), source_stages,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before_copy, 0, nullptr,
-                         0, nullptr);
+    vulkan_record_memory_barrier(context.command_buffer(),
+                                 vulkan_transfer_ready_spec());
 
     for (std::size_t index = 0; index < copies.size();) {
         const auto source = copies[index].source;
@@ -1046,12 +1293,8 @@ bool VulkanPlatform::record_copy_in_training_step(
         copy_command_count_.fetch_add(1, std::memory_order_relaxed);
     }
 
-    const VkMemoryBarrier after_copy{
-        VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
-    vkCmdPipelineBarrier(context.command_buffer(), VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &after_copy, 0,
-                         nullptr, 0, nullptr);
+    vulkan_record_memory_barrier(context.command_buffer(),
+                                 vulkan_compute_ready_spec());
     timing_.recording.fetch_add(std::chrono::duration<double>(
                                     std::chrono::steady_clock::now() - recording_start)
                                     .count(),
@@ -1069,12 +1312,13 @@ void VulkanPlatform::copy_buffers_sync(
             throw std::invalid_argument("Invalid Vulkan bulk buffer copy arguments");
     }
 
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&] {
     throw_if_device_lost();
     std::scoped_lock lock(queue_mutex_);
     throw_if_device_lost();
     if (record_copy_in_training_step(copies))
         return;
-    compute_->flush_recording();
+    compute_->flush_recording_locked();
     const auto total_start = std::chrono::steady_clock::now();
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
@@ -1124,9 +1368,15 @@ void VulkanPlatform::copy_buffers_sync(
                 regions.push_back(
                     {copy.source_offset, copy.destination_offset, copy.size});
             }
+            // Standalone submissions bypass the execution semaphore chain, so the
+            // queue order and fence success alone are not the memory dependency;
+            // the shared transfer/consumer barriers are recorded here explicitly.
+            vulkan_record_memory_barrier(command_buffer, vulkan_transfer_ready_spec());
             vkCmdCopyBuffer(command_buffer, source, destination,
                             static_cast<uint32_t>(regions.size()), regions.data());
             copy_command_count_.fetch_add(1, std::memory_order_relaxed);
+            vulkan_record_memory_barrier(command_buffer, vulkan_compute_ready_spec());
+            vulkan_record_memory_barrier(command_buffer, vulkan_host_read_spec());
         }
         check_result(vkEndCommandBuffer(command_buffer),
                      "Could not end Vulkan bulk-copy command buffer");
@@ -1172,7 +1422,8 @@ void VulkanPlatform::copy_buffers_sync(
                                     .count(),
                                 std::memory_order_relaxed);
         release_resources();
-    } catch (...) {
+    } catch (const __cxxabiv1::__forced_unwind&) { throw; }
+    catch (...) {
         if (device_lost()) {
             defer_resources();
             throw;
@@ -1209,6 +1460,7 @@ void VulkanPlatform::copy_buffers_sync(
         }
         throw;
     }
+    });
 }
 
 bool VulkanPlatform::validation_enabled() const { return validation_enabled_; }
@@ -1228,13 +1480,14 @@ void VulkanPlatform::copy_buffer_sync(VkBuffer source, VkBuffer destination,
         throw std::invalid_argument("Invalid Vulkan buffer copy arguments");
     }
 
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&] {
     throw_if_device_lost();
     std::scoped_lock lock(queue_mutex_);
     throw_if_device_lost();
     if (record_copy_in_training_step(
             {{source, destination, source_offset, destination_offset, size}}))
         return;
-    compute_->flush_recording();
+    compute_->flush_recording_locked();
 
     const auto total_start = std::chrono::steady_clock::now();
     VkCommandBufferAllocateInfo allocation_info{};
@@ -1287,8 +1540,13 @@ void VulkanPlatform::copy_buffer_sync(VkBuffer source, VkBuffer destination,
         copy_region.srcOffset = source_offset;
         copy_region.dstOffset = destination_offset;
         copy_region.size = size;
+        // Standalone submission bypasses the execution semaphore chain: record the
+        // shared transfer barrier before the copy and consumer visibility after.
+        vulkan_record_memory_barrier(command_buffer, vulkan_transfer_ready_spec());
         vkCmdCopyBuffer(command_buffer, source, destination, 1, &copy_region);
         copy_command_count_.fetch_add(1, std::memory_order_relaxed);
+        vulkan_record_memory_barrier(command_buffer, vulkan_compute_ready_spec());
+        vulkan_record_memory_barrier(command_buffer, vulkan_host_read_spec());
         check_result(vkEndCommandBuffer(command_buffer),
                      "Could not end Vulkan command buffer");
         timing_.recording.fetch_add(
@@ -1361,7 +1619,8 @@ void VulkanPlatform::copy_buffer_sync(VkBuffer source, VkBuffer destination,
                 .count(),
             std::memory_order_relaxed);
         transfer_completion_count_.fetch_add(1, std::memory_order_relaxed);
-    } catch (...) {
+    } catch (const __cxxabiv1::__forced_unwind&) { throw; }
+    catch (...) {
         if (command_buffer == VK_NULL_HANDLE && fence == VK_NULL_HANDLE) {
             throw;
         }
@@ -1405,6 +1664,7 @@ void VulkanPlatform::copy_buffer_sync(VkBuffer source, VkBuffer destination,
         std::chrono::duration<double>(std::chrono::steady_clock::now() - total_start)
             .count(),
         std::memory_order_relaxed);
+    });
 }
 
 void VulkanPlatform::fill_buffer_sync(VkBuffer buffer, VkDeviceSize offset,
@@ -1412,10 +1672,11 @@ void VulkanPlatform::fill_buffer_sync(VkBuffer buffer, VkDeviceSize offset,
     if (buffer == VK_NULL_HANDLE || size == 0 || (offset % 4) != 0 || (size % 4) != 0) {
         throw std::invalid_argument("Invalid Vulkan buffer fill arguments");
     }
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&] {
     throw_if_device_lost();
     std::scoped_lock lock(queue_mutex_);
     throw_if_device_lost();
-    compute_->flush_recording();
+    compute_->flush_recording_locked();
     VkCommandBufferAllocateInfo allocation_info{};
     allocation_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocation_info.commandPool = command_pool_;
@@ -1438,7 +1699,12 @@ void VulkanPlatform::fill_buffer_sync(VkBuffer buffer, VkDeviceSize offset,
         begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check_result(vkBeginCommandBuffer(command_buffer, &begin_info),
                      "Could not begin Vulkan fill command buffer");
+        // Standalone submission bypasses the execution semaphore chain: record the
+        // shared transfer barrier before the fill and consumer visibility after.
+        vulkan_record_memory_barrier(command_buffer, vulkan_transfer_ready_spec());
         vkCmdFillBuffer(command_buffer, buffer, offset, size, data);
+        vulkan_record_memory_barrier(command_buffer, vulkan_compute_ready_spec());
+        vulkan_record_memory_barrier(command_buffer, vulkan_host_read_spec());
         check_result(vkEndCommandBuffer(command_buffer),
                      "Could not end Vulkan fill command buffer");
         VkSubmitInfo submit_info{};
@@ -1467,7 +1733,8 @@ void VulkanPlatform::fill_buffer_sync(VkBuffer buffer, VkDeviceSize offset,
                 "Vulkan device lost; execution state invalidated (VkResult -4)");
         }
         check_result(wait_result, "Could not wait for Vulkan fill fence");
-    } catch (...) {
+    } catch (const __cxxabiv1::__forced_unwind&) { throw; }
+    catch (...) {
         if (device_lost()) {
             defer_resources();
             throw;
@@ -1492,30 +1759,42 @@ void VulkanPlatform::fill_buffer_sync(VkBuffer buffer, VkDeviceSize offset,
     }
     vkDestroyFence(device_, fence, nullptr);
     vkFreeCommandBuffers(device_, command_pool_, 1, &command_buffer);
+    });
 }
 
 void VulkanPlatform::wait_for_transfer() const {
-    auto lock = acquire_host_transfer_lock();
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&] {
+        auto lock = acquire_host_transfer_lock();
+    });
 }
 
 std::unique_lock<std::mutex> VulkanPlatform::acquire_host_transfer_lock() const {
     throw_if_device_lost();
+    const auto flush_locked = [&] {
+        throw_if_device_lost();
+        if (compute_ != nullptr)
+            compute_->flush_recording_locked();
+    };
+    const auto wait_idle_locked = [&] {
+        const VkResult result = vkQueueWaitIdle(compute_queue_);
+        transfer_wait_count_.fetch_add(1, std::memory_order_relaxed);
+        if (result == VK_ERROR_DEVICE_LOST) {
+            mark_device_lost(result);
+            throw VulkanDeviceLost(
+                "Vulkan device lost; execution state invalidated (VkResult -4)");
+        }
+        if (result != VK_SUCCESS) {
+            throw std::runtime_error(
+                "Could not wait for Vulkan transfer queue with VkResult " +
+                std::to_string(static_cast<int>(result)));
+        }
+    };
+    if (execution_ != nullptr)
+        return execution_->acquire_host_access(flush_locked, wait_idle_locked);
+
     std::unique_lock<std::mutex> lock(queue_mutex_);
-    throw_if_device_lost();
-    if (compute_ != nullptr)
-        compute_->flush_recording();
-    const VkResult result = vkQueueWaitIdle(compute_queue_);
-    transfer_wait_count_.fetch_add(1, std::memory_order_relaxed);
-    if (result == VK_ERROR_DEVICE_LOST) {
-        mark_device_lost(result);
-        throw VulkanDeviceLost(
-            "Vulkan device lost; execution state invalidated (VkResult -4)");
-    }
-    if (result != VK_SUCCESS) {
-        throw std::runtime_error(
-            "Could not wait for Vulkan transfer queue with VkResult " +
-            std::to_string(static_cast<int>(result)));
-    }
+    flush_locked();
+    wait_idle_locked();
     return lock;
 }
 
@@ -1528,6 +1807,7 @@ VulkanBuffer &VulkanPlatform::staging_buffer(VkDeviceSize size) const {
     if (size == 0)
         throw std::invalid_argument(
             "Vulkan staging buffer size must be greater than zero");
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&]() -> VulkanBuffer& {
     std::scoped_lock lock(queue_mutex_);
     const auto start = std::chrono::steady_clock::now();
     if (staging_buffer_ == nullptr || staging_buffer_->size() < size) {
@@ -1539,6 +1819,163 @@ VulkanBuffer &VulkanPlatform::staging_buffer(VkDeviceSize size) const {
     timing_.allocation.fetch_add(std::chrono::duration<double>(end - start).count(),
                                  std::memory_order_relaxed);
     return *staging_buffer_;
+    });
+}
+
+VulkanStagingTransfer VulkanPlatform::reserve_transfer(VkDeviceSize bytes) const {
+    if (bytes == 0)
+        throw std::invalid_argument(
+            "Vulkan exclusive staging size must be greater than zero");
+    if (runtime_lifecycle_.finalizing_sync() && !runtime_lifecycle_.operation_active_on_this_thread() &&
+        !runtime_lifecycle_.can_defer_operation_on_this_thread())
+        throw pytorch_vulkan::VulkanAdmissionClosed("reservation transaction requires an enclosing finalizing operation");
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&]() -> VulkanStagingTransfer {
+    throw_if_device_lost();
+    VulkanStagingTransfer transfer;
+    // The callback runs inside the context's single queue phase; it keeps compute
+    // submission counters correct, unlike the context's raw default submit.
+    transfer.reservation = reserve_transfer_slot();
+    // Optional per-instance fixture seam (zero in production): the allocator
+    // dependency throws after a slot was granted and before any Vulkan
+    // allocation. Unwinding destroys the local transaction, whose reservation
+    // lease releases only its slot state (no driver call, no context access).
+    unsigned remaining = staging_allocation_failures_.load(std::memory_order_relaxed);
+    while (remaining != 0 && !staging_allocation_failures_.compare_exchange_weak(
+                                 remaining, remaining - 1,
+                                 std::memory_order_relaxed,
+                                 std::memory_order_relaxed)) {}
+    if (remaining != 0)
+        throw std::bad_alloc();
+    const auto start = std::chrono::steady_clock::now();
+    // On throw, `transfer.reservation` releases its slot with no driver call.
+    transfer.staging = std::make_shared<VulkanBuffer>(
+        *this, bytes,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    timing_.allocation.fetch_add(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(),
+        std::memory_order_relaxed);
+    return transfer;
+    });
+}
+
+VulkanTransferReservation VulkanPlatform::reserve_transfer_slot() const {
+    if (runtime_lifecycle_.finalizing_sync() && !runtime_lifecycle_.operation_active_on_this_thread() &&
+        !runtime_lifecycle_.can_defer_operation_on_this_thread())
+        throw pytorch_vulkan::VulkanAdmissionClosed("reservation transaction requires an enclosing finalizing operation");
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&]() -> VulkanTransferReservation {
+    throw_if_device_lost();
+    return execution_->reserve_transfer([this] { compute_->flush_recording_locked(); });
+    });
+}
+
+VulkanCompletionId VulkanPlatform::enqueue_async_copy(VulkanAsyncCopyRequest &&request) const {
+    return enqueue_async_copy_impl(std::move(request), {});
+}
+
+VulkanCompletionId VulkanPlatform::enqueue_async_copy_impl(
+    VulkanAsyncCopyRequest &&request,
+    const std::function<void(VkCommandBuffer)> &record_override) const {
+    const auto reject = [](const char *reason) {
+        throw std::invalid_argument(std::string("Invalid async copy: ") + reason);
+    };
+    const bool device_to_device = request.kind == VulkanAsyncCopyKind::DeviceToDevice;
+    if (request.kind != VulkanAsyncCopyKind::HostToDevice &&
+        request.kind != VulkanAsyncCopyKind::DeviceToHost && !device_to_device)
+        reject("unknown kind");
+    if (request.source == VK_NULL_HANDLE || request.destination == VK_NULL_HANDLE)
+        reject("null buffer handle");
+    if (request.regions.empty() ||
+        request.regions.size() > std::numeric_limits<uint32_t>::max())
+        reject("region count out of range");
+    if (request.owners.empty())
+        reject("no owners");
+    for (const auto &owner : request.owners) {
+        if (!owner)
+            reject("null owner");
+    }
+    if (device_to_device) {
+        if (request.reservation)
+            reject("device copy cannot hold a transfer reservation");
+        if (request.before_submit || request.publish_success)
+            reject("device copy cannot carry host callbacks");
+    } else if (!request.reservation) {
+        reject("host copy requires a transfer reservation");
+    }
+    constexpr VkDeviceSize kMaxOffset = std::numeric_limits<VkDeviceSize>::max();
+    constexpr VkDeviceSize kElementBytes = sizeof(float);
+    for (const auto &region : request.regions) {
+        if (region.size == 0 || region.size % kElementBytes != 0)
+            reject("region size must be a nonzero multiple of 4 bytes");
+        if (region.srcOffset % kElementBytes != 0 || region.dstOffset % kElementBytes != 0)
+            reject("region offset must be a multiple of 4 bytes");
+        if (region.srcOffset > kMaxOffset - region.size ||
+            region.dstOffset > kMaxOffset - region.size)
+            reject("region range overflows");
+    }
+    if (request.source == request.destination) {
+        for (const auto &source_region : request.regions) {
+            for (const auto &destination_region : request.regions) {
+                if (source_region.srcOffset < destination_region.dstOffset + destination_region.size &&
+                    destination_region.dstOffset < source_region.srcOffset + source_region.size)
+                    reject("source and destination regions overlap");
+            }
+        }
+    }
+    throw_if_device_lost();
+
+    // Declared before every queue guard so callbacks drain only after the guard is gone.
+    return pytorch_vulkan::with_vulkan_operation(runtime_lifecycle_, [&]() -> VulkanCompletionId {
+    VulkanCallbackDrainOnExit drain(*execution_);
+    const std::function<void(VkCommandBuffer)> record = [&](VkCommandBuffer command_buffer) {
+        if (record_override)
+            record_override(command_buffer);
+        else
+            record_async_copy(command_buffer, request);
+        record_copy_command();
+    };
+
+    if (device_to_device) {
+        // Made before locking: attachment failure can never drop the last lease under the lock.
+        const auto lease_copy =
+            std::make_shared<std::vector<std::shared_ptr<void>>>(request.owners);
+        {
+            std::scoped_lock lock(queue_mutex_);
+            throw_if_device_lost();
+            try {
+                compute_->record_dispatch("async-copy");
+                execution_->defer_destruction([lease_copy] {});
+                record(execution_->command_buffer());
+                compute_->current_dispatch_recorded_ = true;
+                compute_->finish_dispatch();
+            } catch (const std::exception &error) {
+                compute_->fail_recording("async-copy", error);
+            }
+        }
+        // Success only: finish_dispatch already waited in sync mode; training stays recorded.
+        request.owners.clear();
+        return 0;
+    }
+
+    if (request.before_submit)
+        request.before_submit();
+    VulkanCompletionId id = 0;
+    bool complete_before_return = false;
+    {
+        std::scoped_lock lock(queue_mutex_);
+        throw_if_device_lost();
+        compute_->throw_if_pending_batch_failure();
+        complete_before_return =
+            !async_execution_enabled() || compute_->training_step_active();
+        id = execution_->enqueue_transfer_locked(
+            std::move(request.reservation), std::move(request.owners),
+            std::move(request.publish_success), record, true, "async-copy");
+    }
+    if (complete_before_return)
+        synchronize_execution();
+    // Success only, unlocked: a throwing wait above skips this and leaves captures to execution.
+    request.before_submit = nullptr;
+    return id;
+    });
 }
 
 VulkanTimingSnapshot VulkanPlatform::timing_snapshot() const {

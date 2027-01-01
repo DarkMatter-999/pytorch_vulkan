@@ -4,6 +4,7 @@
 #include "vulkan/pipeline_cache.h"
 #include "vulkan/shader_registry.h"
 #include "vulkan/shaders/generated/convolution_spv.h"
+#include "vulkan/shaders/generated/cat_gather_spv.h"
 #include "vulkan/shaders/generated/f32_to_double_spv.h"
 #include "vulkan/shaders/generated/formatter_double_spv.h"
 #include "vulkan/shaders/generated/gemm_spv.h"
@@ -14,11 +15,14 @@
 #include "vulkan/shaders/generated/operator_spv.h"
 #include "vulkan/shaders/generated/pointwise_spv.h"
 #include "vulkan/shaders/generated/pooling_spv.h"
+#include "vulkan/shaders/generated/interpolation_spv.h"
+#include "vulkan/shaders/generated/nll_loss_spv.h"
 #include "vulkan/shaders/generated/reduction_indexing_spv.h"
 #include "vulkan/shaders/generated/rnn_sequence_spv.h"
 #include "vulkan_buffer.h"
 #include "vulkan_execution.h"
 #include "vulkan_platform.h"
+#include "vulkan_synchronization.h"
 
 #include <algorithm>
 #include <chrono>
@@ -30,8 +34,11 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace {
+
+using CallbackDrainOnExit = VulkanCallbackDrainOnExit;
 
 struct OperatorParams {
     uint32_t mode;
@@ -82,7 +89,7 @@ struct Params {
     float scalar;
     uint32_t element_count;
     uint32_t operation;
-    uint32_t padding;
+    float alpha;
 };
 struct PointwiseMetadata {
     uint32_t data[80];
@@ -105,8 +112,9 @@ struct ReductionBackwardParams {
     uint32_t storage_offset;
 };
 struct LossParams {
-    uint32_t element_count, reduction, backward, padding;
+    uint32_t element_count, reduction, backward, auxiliary_scalar_offset;
 };
+static_assert(sizeof(LossParams) == 16, "loss push constants must occupy 16 bytes");
 
 struct IndexingParams {
     uint32_t rank, output_numel, reduce_dim, reduce_size;
@@ -143,18 +151,64 @@ struct MultiOutputMetadata {
     TensorMetadata tensors[7];
 };
 struct PoolingMetadata {
-    TensorMetadata tensors[2];
+    TensorMetadata tensors[3];
 };
 struct ConvolutionParams {
     uint32_t batch, input_channels, input_height, input_width, output_channels,
         output_height, output_width, kernel_height, kernel_width, operation;
+    uint32_t stride_height, stride_width, padding_height, padding_width,
+        dilation_height, dilation_width;
+    uint32_t groups;
+    uint32_t has_bias;
 };
+static_assert(sizeof(uint32_t) == 4, "convolution ABI requires 32-bit uint32_t");
+#define ASSERT_CONVOLUTION_PARAM(field, offset)                                      \
+    static_assert(std::is_same_v<decltype(ConvolutionParams::field), uint32_t>,       \
+                  "convolution ABI field type mismatch: " #field);                  \
+    static_assert(sizeof(ConvolutionParams::field) == 4,                              \
+                  "convolution ABI field width mismatch: " #field);                 \
+    static_assert(offsetof(ConvolutionParams, field) == offset,                       \
+                  "convolution ABI field offset mismatch: " #field)
+ASSERT_CONVOLUTION_PARAM(batch, 0);
+ASSERT_CONVOLUTION_PARAM(input_channels, 4);
+ASSERT_CONVOLUTION_PARAM(input_height, 8);
+ASSERT_CONVOLUTION_PARAM(input_width, 12);
+ASSERT_CONVOLUTION_PARAM(output_channels, 16);
+ASSERT_CONVOLUTION_PARAM(output_height, 20);
+ASSERT_CONVOLUTION_PARAM(output_width, 24);
+ASSERT_CONVOLUTION_PARAM(kernel_height, 28);
+ASSERT_CONVOLUTION_PARAM(kernel_width, 32);
+ASSERT_CONVOLUTION_PARAM(operation, 36);
+ASSERT_CONVOLUTION_PARAM(stride_height, 40);
+ASSERT_CONVOLUTION_PARAM(stride_width, 44);
+ASSERT_CONVOLUTION_PARAM(padding_height, 48);
+ASSERT_CONVOLUTION_PARAM(padding_width, 52);
+ASSERT_CONVOLUTION_PARAM(dilation_height, 56);
+ASSERT_CONVOLUTION_PARAM(dilation_width, 60);
+ASSERT_CONVOLUTION_PARAM(groups, 64);
+ASSERT_CONVOLUTION_PARAM(has_bias, 68);
+#undef ASSERT_CONVOLUTION_PARAM
+static_assert(sizeof(ConvolutionParams) == 72,
+              "convolution push-constant ABI size mismatch");
 struct MaskedParams {
     uint32_t element_count;
 };
 struct PoolingParams {
     uint32_t batch, channels, height, width, operation;
+    uint32_t out_height, out_width, kernel_h, kernel_w, stride_h, stride_w;
+    uint32_t pad_h, pad_w, dilation_h, dilation_w, pool_flags, divisor;
 };
+static_assert(sizeof(PoolingParams) == 68, "pooling push-constant ABI size mismatch");
+struct InterpolationMetadata {
+    TensorMetadata tensors[2];
+};
+struct InterpolationParams {
+    uint32_t operation, batch, channels, in_h, in_w, out_h, out_w;
+    float scale_h, scale_w;
+    uint32_t flags, count;
+};
+static_assert(sizeof(InterpolationParams) == 44,
+              "interpolation push-constant ABI size mismatch");
 struct GemmParams {
     uint32_t m, n, k;
     uint32_t a_row_stride, a_col_stride;
@@ -326,6 +380,9 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         if (properties.limits.maxPushConstantsSize < sizeof(MultiOutputParams))
             throw std::runtime_error(
                 "device maxPushConstantsSize is smaller than backward ABI");
+        if (properties.limits.maxPushConstantsSize < sizeof(ConvolutionParams))
+            throw std::invalid_argument(
+                "device maxPushConstantsSize is smaller than convolution ABI");
 
         const VkDescriptorSetLayoutBinding lhs_binding = {
             0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT,
@@ -364,6 +421,18 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
             vulkan_pointwise_shader::kUnaryCodeSize,
             vulkan_pointwise_shader::kUnaryCode};
+        const VkShaderModuleCreateInfo masked_fill_shader{
+            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
+            vulkan_pointwise_shader::kMaskedFillCodeSize,
+            vulkan_pointwise_shader::kMaskedFillCode};
+        const VkShaderModuleCreateInfo bool_count_shader{
+            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
+            vulkan_pointwise_shader::kBoolCountCodeSize,
+            vulkan_pointwise_shader::kBoolCountCode};
+        const VkShaderModuleCreateInfo div_long_shader{
+            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
+            vulkan_pointwise_shader::kDivLongCodeSize,
+            vulkan_pointwise_shader::kDivLongCode};
         const VkShaderModuleCreateInfo bool_tensor_tensor_shader{
             VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
             vulkan_pointwise_shader::kBoolTensorTensorCodeSize,
@@ -420,7 +489,11 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         create_mode(2, "pointwise_scalar_tensor", tensor_tensor_bindings, 4,
                     scalar_tensor_shader);
         create_mode(3, "pointwise_unary", tensor_tensor_bindings, 4, unary_shader);
+        create_mode(10, "pointwise_div_long", tensor_tensor_bindings, 4, div_long_shader);
         if (platform.supports_bool_pointwise()) {
+            create_mode(9, "pointwise_bool_count", tensor_tensor_bindings, 4, bool_count_shader);
+            create_mode(8, "pointwise_masked_fill", tensor_tensor_bindings, 4,
+                        masked_fill_shader);
             create_mode(4, "pointwise_bool_tensor_tensor", tensor_tensor_bindings, 4,
                         bool_tensor_tensor_shader);
             create_mode(5, "pointwise_bool_output_tensor_scalar",
@@ -465,7 +538,10 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         create_pipeline(1, "pointwise_tensor_scalar", tensor_scalar_shader);
         create_pipeline(2, "pointwise_scalar_tensor", scalar_tensor_shader);
         create_pipeline(3, "pointwise_unary", unary_shader);
+        create_pipeline(10, "pointwise_div_long", div_long_shader);
         if (platform.supports_bool_pointwise()) {
+            create_pipeline(9, "pointwise_bool_count", bool_count_shader);
+            create_pipeline(8, "pointwise_masked_fill", masked_fill_shader);
             create_pipeline(4, "pointwise_bool_tensor_tensor",
                             bool_tensor_tensor_shader);
             create_pipeline(5, "pointwise_bool_output_tensor_scalar",
@@ -610,17 +686,22 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         create_extra("pooling", pooling_descriptor_layout_, pooling_shader_,
                      pooling_pipeline_layout_, pooling_pipeline_,
                      vulkan_pooling_shader::kCode, vulkan_pooling_shader::kCodeSize,
-                     sizeof(PoolingParams), 3);
+                     sizeof(PoolingParams), 5);
+        create_extra("interpolation", interpolation_descriptor_layout_,
+                     interpolation_shader_, interpolation_pipeline_layout_,
+                     interpolation_pipeline_, vulkan_interpolation_shader::kCode,
+                     vulkan_interpolation_shader::kCodeSize,
+                     sizeof(InterpolationParams), 3);
         create_extra("normalization", normalization_descriptor_layout_,
                      normalization_shader_, normalization_pipeline_layout_,
                      normalization_pipeline_, vulkan_normalization_shader::kCode,
                      vulkan_normalization_shader::kCodeSize, sizeof(OperatorParams),
                      10);
-        create_extra("classification", classification_descriptor_layout_,
-                     classification_shader_, classification_pipeline_layout_,
-                     classification_pipeline_, vulkan_classification_shader::kCode,
-                     vulkan_classification_shader::kCodeSize, sizeof(OperatorParams),
-                     6);
+        create_extra("nll_loss", nll_loss_descriptor_layout_,
+                     nll_loss_shader_, nll_loss_pipeline_layout_,
+                     nll_loss_pipeline_, vulkan_nll_loss_shader::kCode,
+                     vulkan_nll_loss_shader::kCodeSize, kNllLossPushConstantBytes,
+                     8);
         if (platform.supports_formatter_double()) {
             create_extra("f32_to_double", f32_to_double_descriptor_layout_,
                          f32_to_double_shader_, f32_to_double_pipeline_layout_,
@@ -953,6 +1034,40 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                                      vulkan_rnn_sequence_shader::kCodeSize / sizeof(uint32_t)),
              {}, 0},
             rnn_pipeline_layout_, rnn_shader_, rnn_pipeline_info);
+
+        const VkDescriptorSetLayoutBinding cat_bindings[] = {
+            {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+        VkDescriptorSetLayoutCreateInfo cat_layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        cat_layout.bindingCount = 3;
+        cat_layout.pBindings = cat_bindings;
+        check_result(vkCreateDescriptorSetLayout(device_, &cat_layout, nullptr,
+                                                   &cat_descriptor_layout_),
+                     "could not create cat descriptor-set layout");
+        cat_shader_ = platform_.shader_registry().get_or_create(
+            {"cat_gather", vulkan_shader_code_hash(vulkan_cat_gather_shader::kCode,
+                   vulkan_cat_gather_shader::kCodeSize / sizeof(uint32_t))},
+            vulkan_cat_gather_shader::kCode,
+            vulkan_cat_gather_shader::kCodeSize / sizeof(uint32_t));
+        VkPipelineLayoutCreateInfo cat_pipeline_layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        cat_pipeline_layout.setLayoutCount = 1;
+        cat_pipeline_layout.pSetLayouts = &cat_descriptor_layout_;
+        cat_pipeline_layout_ = platform_.pipeline_cache().get_or_create_layout(
+            {reinterpret_cast<uint64_t>(cat_descriptor_layout_), 0, 0, 0},
+            cat_pipeline_layout);
+        VkPipelineShaderStageCreateInfo cat_stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        cat_stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        cat_stage.module = cat_shader_;
+        cat_stage.pName = "main";
+        VkComputePipelineCreateInfo cat_pipeline_info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        cat_pipeline_info.stage = cat_stage;
+        cat_pipeline_info.layout = cat_pipeline_layout_;
+        cat_pipeline_ = platform_.pipeline_cache().get_or_create(
+            {"cat_gather", reinterpret_cast<uint64_t>(cat_descriptor_layout_),
+             vulkan_shader_code_hash(vulkan_cat_gather_shader::kCode,
+                   vulkan_cat_gather_shader::kCodeSize / sizeof(uint32_t)), {}, 0},
+            cat_pipeline_layout_, cat_shader_, cat_pipeline_info);
     } catch (const std::exception &error) {
         for (auto &pipeline : pipelines_)
             pipeline = VK_NULL_HANDLE;
@@ -964,11 +1079,13 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         indexing_pipeline_ = VK_NULL_HANDLE;
         broadcast_pipeline_ = VK_NULL_HANDLE;
         pooling_pipeline_ = VK_NULL_HANDLE;
+        interpolation_pipeline_ = VK_NULL_HANDLE;
         normalization_pipeline_ = VK_NULL_HANDLE;
-        classification_pipeline_ = VK_NULL_HANDLE;
+        nll_loss_pipeline_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_ = VK_NULL_HANDLE;
         gemm_pipeline_ = VK_NULL_HANDLE;
         rnn_pipeline_ = VK_NULL_HANDLE;
+        cat_pipeline_ = VK_NULL_HANDLE;
         for (auto &layout : pipeline_layouts_)
             layout = VK_NULL_HANDLE;
         for (auto &layout : compound_pipeline_layouts_)
@@ -979,14 +1096,15 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         indexing_pipeline_layout_ = VK_NULL_HANDLE;
         broadcast_pipeline_layout_ = VK_NULL_HANDLE;
         pooling_pipeline_layout_ = VK_NULL_HANDLE;
+        interpolation_pipeline_layout_ = VK_NULL_HANDLE;
         normalization_pipeline_layout_ = VK_NULL_HANDLE;
-        classification_pipeline_layout_ = VK_NULL_HANDLE;
+        nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
         f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
         gemm_pipeline_layout_ = VK_NULL_HANDLE;
         rnn_pipeline_layout_ = VK_NULL_HANDLE;
         platform_.pipeline_cache().destroy_all();
-        for (uint32_t mode = 0; mode < 8; ++mode)
-            shader_modules_[mode] = VK_NULL_HANDLE;
+        for (auto &module : shader_modules_)
+            module = VK_NULL_HANDLE;
         compound_shader_modules_[0] = VK_NULL_HANDLE;
         compound_shader_modules_[1] = VK_NULL_HANDLE;
         reduction_shader_ = VK_NULL_HANDLE;
@@ -995,8 +1113,9 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         indexing_shader_ = VK_NULL_HANDLE;
         broadcast_shader_ = VK_NULL_HANDLE;
         pooling_shader_ = VK_NULL_HANDLE;
+        interpolation_shader_ = VK_NULL_HANDLE;
         normalization_shader_ = VK_NULL_HANDLE;
-        classification_shader_ = VK_NULL_HANDLE;
+        nll_loss_shader_ = VK_NULL_HANDLE;
         f32_to_double_shader_ = VK_NULL_HANDLE;
         rnn_shader_ = VK_NULL_HANDLE;
         for (auto pipeline : pipelines_) {
@@ -1026,6 +1145,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyPipeline(device_, convolution_pipeline_, nullptr);
         if (pooling_pipeline_ != VK_NULL_HANDLE)
             vkDestroyPipeline(device_, pooling_pipeline_, nullptr);
+        if (interpolation_pipeline_ != VK_NULL_HANDLE)
+            vkDestroyPipeline(device_, interpolation_pipeline_, nullptr);
         if (masked_count_pipeline_ != VK_NULL_HANDLE)
             vkDestroyPipeline(device_, masked_count_pipeline_, nullptr);
         if (masked_compact_pipeline_ != VK_NULL_HANDLE)
@@ -1059,14 +1180,16 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyShaderModule(device_, convolution_shader_, nullptr);
         if (pooling_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, pooling_shader_, nullptr);
+        if (interpolation_shader_ != VK_NULL_HANDLE)
+            vkDestroyShaderModule(device_, interpolation_shader_, nullptr);
         if (masked_count_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, masked_count_shader_, nullptr);
         if (masked_compact_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, masked_compact_shader_, nullptr);
         if (normalization_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, normalization_shader_, nullptr);
-        if (classification_shader_ != VK_NULL_HANDLE)
-            vkDestroyShaderModule(device_, classification_shader_, nullptr);
+        if (nll_loss_shader_ != VK_NULL_HANDLE)
+            vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
         for (auto layout : pipeline_layouts_) {
             if (layout != VK_NULL_HANDLE) {
                 vkDestroyPipelineLayout(device_, layout, nullptr);
@@ -1095,14 +1218,16 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyPipelineLayout(device_, convolution_pipeline_layout_, nullptr);
         if (pooling_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, pooling_pipeline_layout_, nullptr);
+        if (interpolation_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(device_, interpolation_pipeline_layout_, nullptr);
         if (masked_count_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, masked_count_pipeline_layout_, nullptr);
         if (masked_compact_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, masked_compact_pipeline_layout_, nullptr);
         if (normalization_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, normalization_pipeline_layout_, nullptr);
-        if (classification_pipeline_layout_ != VK_NULL_HANDLE)
-            vkDestroyPipelineLayout(device_, classification_pipeline_layout_, nullptr);
+        if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
         if (gemm_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, gemm_pipeline_layout_, nullptr);
         for (auto layout : descriptor_set_layouts_) {
@@ -1136,6 +1261,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                                          nullptr);
         if (pooling_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, pooling_descriptor_layout_, nullptr);
+        if (interpolation_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, interpolation_descriptor_layout_, nullptr);
         if (masked_count_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, masked_count_descriptor_layout_,
                                          nullptr);
@@ -1145,13 +1272,15 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         if (normalization_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, normalization_descriptor_layout_,
                                          nullptr);
-        if (classification_descriptor_layout_ != VK_NULL_HANDLE)
-            vkDestroyDescriptorSetLayout(device_, classification_descriptor_layout_,
+        if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
                                          nullptr);
         if (gemm_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, gemm_descriptor_layout_, nullptr);
         if (rnn_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, rnn_descriptor_layout_, nullptr);
+        if (cat_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, cat_descriptor_layout_, nullptr);
         throw contextual_error("initialization failed", error);
     }
 }
@@ -1167,11 +1296,15 @@ VulkanCompute::~VulkanCompute() {
     indexing_pipeline_ = VK_NULL_HANDLE;
     broadcast_pipeline_ = VK_NULL_HANDLE;
     pooling_pipeline_ = VK_NULL_HANDLE;
+    interpolation_pipeline_ = VK_NULL_HANDLE;
     normalization_pipeline_ = VK_NULL_HANDLE;
-    classification_pipeline_ = VK_NULL_HANDLE;
+    nll_loss_pipeline_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_ = VK_NULL_HANDLE;
     gemm_pipeline_ = VK_NULL_HANDLE;
     rnn_pipeline_ = VK_NULL_HANDLE;
+    cat_pipeline_ = VK_NULL_HANDLE;
+    cat_pipeline_layout_ = VK_NULL_HANDLE;
+    cat_shader_ = VK_NULL_HANDLE;
     for (auto &layout : pipeline_layouts_)
         layout = VK_NULL_HANDLE;
     for (auto &layout : compound_pipeline_layouts_)
@@ -1182,8 +1315,9 @@ VulkanCompute::~VulkanCompute() {
     indexing_pipeline_layout_ = VK_NULL_HANDLE;
     broadcast_pipeline_layout_ = VK_NULL_HANDLE;
     pooling_pipeline_layout_ = VK_NULL_HANDLE;
+    interpolation_pipeline_layout_ = VK_NULL_HANDLE;
     normalization_pipeline_layout_ = VK_NULL_HANDLE;
-    classification_pipeline_layout_ = VK_NULL_HANDLE;
+    nll_loss_pipeline_layout_ = VK_NULL_HANDLE;
     f32_to_double_pipeline_layout_ = VK_NULL_HANDLE;
     gemm_pipeline_layout_ = VK_NULL_HANDLE;
     rnn_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1215,14 +1349,16 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, convolution_pipeline_, nullptr);
     if (pooling_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, pooling_pipeline_, nullptr);
+    if (interpolation_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, interpolation_pipeline_, nullptr);
     if (masked_count_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, masked_count_pipeline_, nullptr);
     if (masked_compact_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, masked_compact_pipeline_, nullptr);
     if (normalization_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, normalization_pipeline_, nullptr);
-    if (classification_pipeline_ != VK_NULL_HANDLE)
-        vkDestroyPipeline(device_, classification_pipeline_, nullptr);
+    if (nll_loss_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, nll_loss_pipeline_, nullptr);
     if (f32_to_double_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, f32_to_double_pipeline_, nullptr);
     if (formatter_double_pipeline_ != VK_NULL_HANDLE)
@@ -1231,8 +1367,10 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, gemm_pipeline_, nullptr);
     if (rnn_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, rnn_pipeline_, nullptr);
-    for (uint32_t mode = 0; mode < 8; ++mode)
-        shader_modules_[mode] = VK_NULL_HANDLE;
+    if (cat_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, cat_pipeline_, nullptr);
+    for (auto &module : shader_modules_)
+        module = VK_NULL_HANDLE;
     compound_shader_modules_[0] = VK_NULL_HANDLE;
     compound_shader_modules_[1] = VK_NULL_HANDLE;
     reduction_shader_ = VK_NULL_HANDLE;
@@ -1241,8 +1379,9 @@ VulkanCompute::~VulkanCompute() {
     indexing_shader_ = VK_NULL_HANDLE;
     broadcast_shader_ = VK_NULL_HANDLE;
     pooling_shader_ = VK_NULL_HANDLE;
+    interpolation_shader_ = VK_NULL_HANDLE;
     normalization_shader_ = VK_NULL_HANDLE;
-    classification_shader_ = VK_NULL_HANDLE;
+    nll_loss_shader_ = VK_NULL_HANDLE;
     f32_to_double_shader_ = VK_NULL_HANDLE;
     for (auto module : shader_modules_) {
         if (module != VK_NULL_HANDLE) {
@@ -1271,14 +1410,16 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyShaderModule(device_, convolution_shader_, nullptr);
     if (pooling_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, pooling_shader_, nullptr);
+    if (interpolation_shader_ != VK_NULL_HANDLE)
+        vkDestroyShaderModule(device_, interpolation_shader_, nullptr);
     if (masked_count_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, masked_count_shader_, nullptr);
     if (masked_compact_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, masked_compact_shader_, nullptr);
     if (normalization_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, normalization_shader_, nullptr);
-    if (classification_shader_ != VK_NULL_HANDLE)
-        vkDestroyShaderModule(device_, classification_shader_, nullptr);
+    if (nll_loss_shader_ != VK_NULL_HANDLE)
+        vkDestroyShaderModule(device_, nll_loss_shader_, nullptr);
     if (f32_to_double_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, f32_to_double_shader_, nullptr);
     if (formatter_double_shader_ != VK_NULL_HANDLE)
@@ -1313,14 +1454,16 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipelineLayout(device_, convolution_pipeline_layout_, nullptr);
     if (pooling_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, pooling_pipeline_layout_, nullptr);
+    if (interpolation_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, interpolation_pipeline_layout_, nullptr);
     if (masked_count_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, masked_count_pipeline_layout_, nullptr);
     if (masked_compact_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, masked_compact_pipeline_layout_, nullptr);
     if (normalization_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, normalization_pipeline_layout_, nullptr);
-    if (classification_pipeline_layout_ != VK_NULL_HANDLE)
-        vkDestroyPipelineLayout(device_, classification_pipeline_layout_, nullptr);
+    if (nll_loss_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, nll_loss_pipeline_layout_, nullptr);
     if (f32_to_double_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, f32_to_double_pipeline_layout_, nullptr);
     if (formatter_double_pipeline_layout_ != VK_NULL_HANDLE)
@@ -1329,6 +1472,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipelineLayout(device_, gemm_pipeline_layout_, nullptr);
     if (rnn_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, rnn_pipeline_layout_, nullptr);
+    if (cat_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, cat_pipeline_layout_, nullptr);
     for (auto layout : descriptor_set_layouts_) {
         if (layout != VK_NULL_HANDLE) {
             vkDestroyDescriptorSetLayout(device_, layout, nullptr);
@@ -1357,6 +1502,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyDescriptorSetLayout(device_, convolution_descriptor_layout_, nullptr);
     if (pooling_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, pooling_descriptor_layout_, nullptr);
+    if (interpolation_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, interpolation_descriptor_layout_, nullptr);
     if (masked_count_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, masked_count_descriptor_layout_, nullptr);
     if (masked_compact_descriptor_layout_ != VK_NULL_HANDLE)
@@ -1365,8 +1512,8 @@ VulkanCompute::~VulkanCompute() {
     if (normalization_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, normalization_descriptor_layout_,
                                      nullptr);
-    if (classification_descriptor_layout_ != VK_NULL_HANDLE)
-        vkDestroyDescriptorSetLayout(device_, classification_descriptor_layout_,
+    if (nll_loss_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, nll_loss_descriptor_layout_,
                                      nullptr);
     if (f32_to_double_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, f32_to_double_descriptor_layout_,
@@ -1378,6 +1525,13 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyDescriptorSetLayout(device_, gemm_descriptor_layout_, nullptr);
     if (rnn_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, rnn_descriptor_layout_, nullptr);
+    if (cat_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, cat_descriptor_layout_, nullptr);
+}
+
+void VulkanCompute::destroy_empty_native_descriptor_services(
+    const pytorch_vulkan::VulkanQuiescence &empty) const {
+    descriptor_arena_->destroy_empty_native(empty);
 }
 
 void VulkanCompute::add(VkBuffer lhs, const VulkanTensorLayout &lhs_layout,
@@ -1410,9 +1564,10 @@ void VulkanCompute::tensor_scalar(VkBuffer tensor,
                                   const VulkanTensorLayout &tensor_layout,
                                   VkBuffer output,
                                   const VulkanTensorLayout &output_layout, float scalar,
-                                  uint32_t operation, bool bool_dtype) const {
+                                  uint32_t operation, bool bool_dtype,
+                                  float alpha) const {
     dispatch(1, tensor, &tensor_layout, VK_NULL_HANDLE, nullptr, output, output_layout,
-             scalar, operation, false, bool_dtype);
+             scalar, operation, false, bool_dtype, false, 0, 0, alpha);
 }
 
 void VulkanCompute::tensor_scalar_alias(VkBuffer tensor,
@@ -1438,9 +1593,10 @@ void VulkanCompute::scalar_tensor(float scalar, VkBuffer tensor,
                                   const VulkanTensorLayout &tensor_layout,
                                   VkBuffer output,
                                   const VulkanTensorLayout &output_layout,
-                                  uint32_t operation, bool bool_dtype) const {
+                                  uint32_t operation, bool bool_dtype,
+                                  float alpha) const {
     dispatch(2, VK_NULL_HANDLE, nullptr, tensor, &tensor_layout, output, output_layout,
-             scalar, operation, false, bool_dtype);
+             scalar, operation, false, bool_dtype, false, 0, 0, alpha);
 }
 
 void VulkanCompute::scalar_tensor_alias(float scalar, VkBuffer tensor,
@@ -1474,13 +1630,54 @@ void VulkanCompute::fill_alias(VkBuffer input, const VulkanTensorLayout &input_l
              scalar, 11, true, false);
 }
 
+void VulkanCompute::reduction_masked_fill(
+    VkBuffer mask, const VulkanTensorLayout &mask_layout, VkBuffer value,
+    const VulkanTensorLayout &value_layout, VkBuffer output,
+    const VulkanTensorLayout &output_layout) const {
+    // Operation 30 uses the mixed Bool/F32/F32 storage shader, not arithmetic.
+    dispatch(0, mask, &mask_layout, value, &value_layout, output, output_layout,
+             0.0F, 30, false, false);
+}
+
+void VulkanCompute::reduction_bool_count(
+    VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer output,
+    const VulkanTensorLayout &output_layout) const {
+    dispatch(0, input, &input_layout, input, &input_layout, output, output_layout,
+             0.0F, 31, false, false);
+}
+
+void VulkanCompute::reduction_div_long(
+    VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer divisor,
+    const VulkanTensorLayout &divisor_layout, VkBuffer output,
+    const VulkanTensorLayout &output_layout) const {
+    dispatch(0, input, &input_layout, divisor, &divisor_layout, output, output_layout,
+             0.0F, 32, false, false);
+}
+
+void VulkanCompute::scan_copy(VkBuffer input, const VulkanTensorLayout &input_layout,
+                              VkBuffer output, const VulkanTensorLayout &output_layout,
+                              uint32_t parameter, bool reverse) const {
+    // Reuse F32 metadata/descriptors and their lifecycle/barriers. Parameter is
+    // an axis <=7 or an eight-bit flip mask, exactly representable as float.
+    dispatch(0, input, &input_layout, input, &input_layout, output, output_layout,
+             static_cast<float>(parameter), reverse ? 36 : 35, false, false);
+}
+
+void VulkanCompute::nonzero(VkBuffer input, const VulkanTensorLayout &input_layout,
+                             VkBuffer output, const VulkanTensorLayout &output_layout,
+                             bool coordinates) const {
+    dispatch(0, input, &input_layout, input, &input_layout, output, output_layout,
+             static_cast<float>(input_layout.element_bytes), coordinates ? 34 : 33,
+             false, false);
+}
+
 void VulkanCompute::comparison_scalar(VkBuffer input,
                                       const VulkanTensorLayout &input_layout,
                                       VkBuffer output,
                                       const VulkanTensorLayout &output_layout,
-                                      float scalar) const {
+                                      float scalar, bool equal) const {
     dispatch(1, input, &input_layout, VK_NULL_HANDLE, nullptr, output, output_layout,
-             scalar, 8, false, false, true);
+             scalar, equal ? 37 : 8, false, false, true);
 }
 
 void VulkanCompute::comparison_tensor(
@@ -1581,7 +1778,20 @@ void VulkanCompute::mse_loss(
     const VulkanBuffer *aux, const VulkanTensorLayout &aux_layout,
     const VulkanBuffer *output, const VulkanTensorLayout &output_layout,
     uint32_t element_count, uint32_t reduction, bool backward) const {
-    LossParams params{element_count, reduction, backward ? 1U : 0U, 0U};
+    uint32_t scalar_offset = 0;
+    if (backward && aux_layout.numel == 1) {
+        if (aux_layout.storage_offset < 0 ||
+            static_cast<uint64_t>(aux_layout.storage_offset) >=
+                std::numeric_limits<uint32_t>::max() ||
+            aux_layout.element_bytes != sizeof(float) ||
+            aux_layout.byte_offset !=
+                static_cast<uint64_t>(aux_layout.storage_offset) * sizeof(float) ||
+            aux_layout.byte_offset > aux_layout.allocation_bytes ||
+            sizeof(float) > aux_layout.allocation_bytes - aux_layout.byte_offset)
+            throw std::invalid_argument("Vulkan mse_loss scalar auxiliary exceeds addressing bounds");
+        scalar_offset = static_cast<uint32_t>(aux_layout.storage_offset) + 1U;
+    }
+    LossParams params{element_count, reduction, backward ? 1U : 0U, scalar_offset};
     const VulkanBuffer *inputs[] = {input, target, aux};
     const VulkanTensorLayout *layouts[] = {&input_layout, &target_layout, &aux_layout};
     const VulkanBuffer *outputs[] = {output};
@@ -1610,6 +1820,7 @@ void VulkanCompute::argmax(VkBuffer input, const VulkanTensorLayout &input_layou
 void VulkanCompute::broadcast(VkBuffer input, const VulkanTensorLayout &input_layout,
                               VkBuffer output, const VulkanTensorLayout &output_layout,
                               uint32_t output_numel, float scale) const {
+    validate_broadcast_preflight(input_layout, output_layout, output_numel);
     BroadcastParams params{};
     BroadcastMetadata metadata{};
     ReductionParams input_metadata{};
@@ -1620,13 +1831,6 @@ void VulkanCompute::broadcast(VkBuffer input, const VulkanTensorLayout &input_la
         metadata.sizes[i] = input_metadata.sizes[i];
         metadata.strides[i] = input_metadata.strides[i];
     }
-    if (output_layout.rank != input_layout.rank ||
-        output_layout.sizes.size() != static_cast<size_t>(output_layout.rank) ||
-        output_layout.strides.size() != static_cast<size_t>(output_layout.rank))
-        throw std::invalid_argument(
-            "Vulkan compute broadcast output metadata lengths do not match rank");
-    if (output_layout.rank > 8)
-        throw std::invalid_argument("Vulkan compute broadcast supports ranks up to 8");
     params.output_numel = output_numel;
     params.scale = scale;
     for (uint32_t i = 0; i < params.rank; ++i) {
@@ -1637,6 +1841,28 @@ void VulkanCompute::broadcast(VkBuffer input, const VulkanTensorLayout &input_la
                    output_layout.allocation_bytes, broadcast_pipeline_,
                    broadcast_pipeline_layout_, broadcast_descriptor_layout_, &params,
                    sizeof(params), output_numel, &metadata, sizeof(metadata));
+}
+
+void VulkanCompute::validate_broadcast_preflight(
+    const VulkanTensorLayout &input_layout,
+    const VulkanTensorLayout &output_layout, uint32_t output_numel) const {
+    ReductionParams input_metadata{};
+    ReductionParams output_metadata{};
+    fill_layout_metadata(input_metadata, input_layout, "broadcast");
+    fill_layout_metadata(output_metadata, output_layout, "broadcast output");
+    if (input_layout.rank != output_layout.rank ||
+        output_layout.numel != static_cast<int64_t>(output_numel) ||
+        input_layout.byte_range == 0 || output_layout.byte_range == 0 ||
+        input_layout.allocation_bytes == 0 || output_layout.allocation_bytes == 0 ||
+        input_layout.byte_offset > input_layout.allocation_bytes ||
+        input_layout.byte_range > input_layout.allocation_bytes - input_layout.byte_offset ||
+        output_layout.byte_offset > output_layout.allocation_bytes ||
+        output_layout.byte_range >
+            output_layout.allocation_bytes - output_layout.byte_offset)
+        throw std::invalid_argument("Vulkan compute broadcast has an invalid layout range");
+    validate_dispatch_extra_limits(
+        input_layout.allocation_bytes, output_layout.allocation_bytes,
+        sizeof(BroadcastParams), output_numel, sizeof(BroadcastMetadata));
 }
 
 void VulkanCompute::linear(VkBuffer input, VkBuffer weight, VkBuffer bias,
@@ -1692,19 +1918,173 @@ void VulkanCompute::linear(VkBuffer input, VkBuffer weight, VkBuffer bias,
                    VK_NULL_HANDLE, VK_NULL_HANDLE, &metadata, sizeof(metadata));
 }
 
+void VulkanCompute::validate_gemm_preflight(
+    const VulkanTensorLayout &a_layout, const VulkanTensorLayout &b_layout,
+    const VulkanTensorLayout &output_layout, uint32_t m, uint32_t n, uint32_t k,
+    bool allow_transposed_a, uint32_t batch_count, uint32_t batch_stride_a,
+    uint32_t batch_stride_b, uint32_t batch_stride_output,
+    const VulkanTensorLayout *c_layout) const {
+    if (batch_count != 0) {
+        if (a_layout.rank != 3 || b_layout.rank != 3 || output_layout.rank != 3 ||
+            a_layout.sizes.size() != 3 || b_layout.sizes.size() != 3 ||
+            output_layout.sizes.size() != 3 || a_layout.strides.size() != 3 ||
+            b_layout.strides.size() != 3 || output_layout.strides.size() != 3 ||
+            a_layout.sizes[0] != batch_count || b_layout.sizes[0] != batch_count ||
+            output_layout.sizes[0] != batch_count || a_layout.strides[0] < 0 ||
+            b_layout.strides[0] < 0 || output_layout.strides[0] < 0 ||
+            static_cast<uint64_t>(a_layout.strides[0]) != batch_stride_a ||
+            static_cast<uint64_t>(b_layout.strides[0]) != batch_stride_b ||
+            static_cast<uint64_t>(output_layout.strides[0]) != batch_stride_output ||
+            batch_stride_a > std::numeric_limits<uint32_t>::max() ||
+            batch_stride_b > std::numeric_limits<uint32_t>::max() ||
+            batch_stride_output > std::numeric_limits<uint32_t>::max() ||
+            batch_count > max_compute_workgroup_count_z_)
+            throw std::invalid_argument("Vulkan batched GEMM has invalid batch metadata");
+        VulkanTensorLayout a_matrix = a_layout;
+        VulkanTensorLayout b_matrix = b_layout;
+        VulkanTensorLayout output_matrix = output_layout;
+        VulkanTensorLayout c_matrix;
+        if (c_layout != nullptr) {
+            if (c_layout->rank != 3 || c_layout->sizes.size() != 3 ||
+                c_layout->strides.size() != 3 || c_layout->sizes[0] != batch_count ||
+                c_layout->strides[0] < 0 ||
+                static_cast<uint64_t>(c_layout->strides[0]) >
+                    std::numeric_limits<uint32_t>::max())
+                throw std::invalid_argument("Vulkan batched GEMM has invalid C metadata");
+            c_matrix = *c_layout;
+        }
+        for (auto *layout : {&a_matrix, &b_matrix, &output_matrix}) {
+            layout->rank = 2;
+            layout->sizes = {layout->sizes[1], layout->sizes[2]};
+            layout->strides = {layout->strides[1], layout->strides[2]};
+        }
+        if (c_layout != nullptr) {
+            c_matrix.rank = 2;
+            c_matrix.sizes = {c_matrix.sizes[1], c_matrix.sizes[2]};
+            c_matrix.strides = {c_matrix.strides[1], c_matrix.strides[2]};
+        }
+        validate_gemm_preflight(a_matrix, b_matrix, output_matrix, m, n, k,
+                                allow_transposed_a, 0, 0, 0, 0,
+                                c_layout == nullptr ? nullptr : &c_matrix);
+        const auto validate_batch_footprint = [&](const VulkanTensorLayout &layout,
+                                                  uint32_t batch_stride,
+                                                  uint32_t rows, uint32_t columns,
+                                                  const char *name) {
+            const uint64_t matrix_end =
+                static_cast<uint64_t>(rows - 1) *
+                    static_cast<uint64_t>(layout.strides[1]) +
+                static_cast<uint64_t>(columns - 1) *
+                    static_cast<uint64_t>(layout.strides[2]) + 1;
+            const uint64_t batch_offset =
+                static_cast<uint64_t>(batch_count - 1) * batch_stride;
+            if (batch_offset > std::numeric_limits<uint64_t>::max() - matrix_end ||
+                batch_offset + matrix_end >
+                    static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()) + 1 ||
+                batch_offset + matrix_end > layout.byte_range / sizeof(float) ||
+                batch_offset + matrix_end >
+                    (max_storage_buffer_range_ - layout.byte_offset) / sizeof(float))
+                throw std::invalid_argument(std::string("Vulkan batched GEMM ") + name +
+                                            " exceeds its checked storage range");
+        };
+        validate_batch_footprint(a_layout, batch_stride_a, m, k, "A");
+        validate_batch_footprint(b_layout, batch_stride_b, k, n, "B");
+        validate_batch_footprint(output_layout, batch_stride_output, m, n, "output");
+        if (c_layout != nullptr)
+            validate_batch_footprint(*c_layout,
+                                     static_cast<uint32_t>(c_layout->strides[0]),
+                                     m, n, "C");
+        if (sizeof(GemmParams) > max_push_constants_size_ ||
+            2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_)
+            throw std::invalid_argument("Vulkan batched GEMM exceeds device limits");
+        return;
+    }
+    const uint64_t m_groups = (static_cast<uint64_t>(m) + 15) / 16;
+    const uint64_t n_groups = (static_cast<uint64_t>(n) + 15) / 16;
+    if (m == 0 || n == 0 || k == 0 || sizeof(GemmParams) > max_push_constants_size_ ||
+        m_groups > max_compute_workgroup_count_y_ ||
+        n_groups > max_compute_workgroup_count_x_ ||
+        2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_)
+        throw std::invalid_argument("Vulkan GEMM exceeds device limits");
+
+    const auto validate_matrix = [&](const VulkanTensorLayout &layout, uint32_t rows,
+                                     uint32_t columns, const char *name,
+                                     bool allow_transpose) {
+        if (layout.rank != 2 || layout.scalar_type != kFloatScalarType ||
+            layout.element_bytes != sizeof(float) || layout.sizes.size() != 2 ||
+            layout.strides.size() != 2 || layout.storage_offset < 0 ||
+            layout.byte_range == 0 || layout.allocation_bytes == 0 ||
+            layout.byte_offset > layout.allocation_bytes ||
+            layout.byte_range > layout.allocation_bytes - layout.byte_offset ||
+            layout.internal_overlap != pytorch_vulkan::VulkanOverlap::No)
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " has an invalid layout");
+        if (layout.sizes[0] != rows || layout.sizes[1] != columns ||
+            layout.strides[0] < 0 || layout.strides[1] < 0 ||
+            !((layout.strides[1] == 1 && layout.strides[0] == columns) ||
+              (allow_transpose && layout.strides[0] == 1 &&
+               layout.strides[1] == rows)) ||
+            static_cast<uint64_t>(layout.storage_offset) >
+                std::numeric_limits<uint32_t>::max() ||
+            static_cast<uint64_t>(layout.strides[0]) >
+                std::numeric_limits<uint32_t>::max() ||
+            static_cast<uint64_t>(layout.strides[1]) >
+                std::numeric_limits<uint32_t>::max())
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " is not a representable matrix");
+        const uint64_t row_extent = static_cast<uint64_t>(rows - 1);
+        const uint64_t column_extent = static_cast<uint64_t>(columns - 1);
+        const uint64_t row_stride = static_cast<uint64_t>(layout.strides[0]);
+        const uint64_t column_stride = static_cast<uint64_t>(layout.strides[1]);
+        if ((row_extent != 0 && row_stride >
+                                    std::numeric_limits<uint64_t>::max() / row_extent) ||
+            (column_extent != 0 && column_stride >
+                                       std::numeric_limits<uint64_t>::max() /
+                                           column_extent))
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " footprint overflows");
+        const uint64_t row_span = row_extent * row_stride;
+        const uint64_t column_span = column_extent * column_stride;
+        if (row_span > std::numeric_limits<uint64_t>::max() - column_span ||
+            row_span + column_span == std::numeric_limits<uint64_t>::max())
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " footprint overflows");
+        const uint64_t required_elements = row_span + column_span + 1;
+        if (required_elements >
+                std::numeric_limits<uint64_t>::max() / layout.element_bytes ||
+            layout.byte_range < required_elements * layout.element_bytes)
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " byte range is smaller than its footprint");
+        if (layout.byte_offset % sizeof(float) != 0 ||
+            layout.byte_range > max_storage_buffer_range_ ||
+            layout.byte_offset > max_storage_buffer_range_ - layout.byte_range)
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " exceeds the storage-buffer limit");
+    };
+    validate_matrix(a_layout, m, k, "A", allow_transposed_a);
+    validate_matrix(b_layout, k, n, "B", false);
+    validate_matrix(output_layout, m, n, "output", false);
+    if (c_layout != nullptr)
+        validate_matrix(*c_layout, m, n, "C", false);
+}
+
 void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffer b,
                          const VulkanTensorLayout &b_layout, VkBuffer c,
                          const VulkanTensorLayout &c_layout, VkBuffer output,
                          const VulkanTensorLayout &output_layout, VkBuffer bias,
                          const VulkanTensorLayout &bias_layout, uint32_t m, uint32_t n,
                          uint32_t k, float alpha, float beta, bool has_bias,
-                         uint32_t batch_count, uint32_t batch_stride_a,
-                         uint32_t batch_stride_b, uint32_t batch_stride_c,
-                         uint32_t batch_stride_d) const {
+                          uint32_t batch_count, uint32_t batch_stride_a,
+                          uint32_t batch_stride_b, uint32_t batch_stride_c,
+                          uint32_t batch_stride_d) const {
     const bool batched = batch_count != 0;
     const uint32_t dispatch_batches = batched ? batch_count : 1U;
     const uint32_t matrix_rank = batched ? 3U : 2U;
     const uint32_t matrix_base = batched ? 1U : 0U;
+    validate_gemm_preflight(a_layout, b_layout, output_layout, m, n, k, true,
+                            batch_count, batch_stride_a, batch_stride_b,
+                            batch_stride_d);
+    if (a == VK_NULL_HANDLE || b == VK_NULL_HANDLE || output == VK_NULL_HANDLE)
+        throw std::invalid_argument("Vulkan GEMM has an invalid matrix buffer");
     const auto validate_layout = [&](VkBuffer buffer, const VulkanTensorLayout &layout,
                                      uint32_t rank, uint32_t rows, uint32_t columns,
                                      const char *name, bool allow_transposed = false) {
@@ -1789,15 +2169,19 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
     };
     const uint64_t m_groups = (static_cast<uint64_t>(m) + 15) / 16;
     const uint64_t n_groups = (static_cast<uint64_t>(n) + 15) / 16;
-    if (m == 0 || n == 0 || k == 0 || sizeof(GemmParams) > max_push_constants_size_ ||
-        m_groups > max_compute_workgroup_count_y_ ||
-        n_groups > max_compute_workgroup_count_x_ ||
+    if ((batched && (m == 0 || n == 0 || k == 0)) ||
+        (batched && sizeof(GemmParams) > max_push_constants_size_) ||
         (batched && dispatch_batches > max_compute_workgroup_count_z_) ||
-        2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_)
+        (batched &&
+         (m_groups > max_compute_workgroup_count_y_ ||
+          n_groups > max_compute_workgroup_count_x_)) ||
+        (batched && 2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_))
         throw std::invalid_argument("Vulkan GEMM exceeds device limits");
-    validate_layout(a, a_layout, 2, m, k, "A", !batched);
-    validate_layout(b, b_layout, 2, k, n, "B");
-    validate_layout(output, output_layout, 2, m, n, "output");
+    if (batched) {
+        validate_layout(a, a_layout, 2, m, k, "A", false);
+        validate_layout(b, b_layout, 2, k, n, "B");
+        validate_layout(output, output_layout, 2, m, n, "output");
+    }
     if (c != VK_NULL_HANDLE)
         validate_layout(c, c_layout, 2, m, n, "C");
     else if (beta != 0.0F)
@@ -1819,6 +2203,8 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
         c == VK_NULL_HANDLE ? output_layout : c_layout;
     const VulkanTensorLayout &effective_bias =
         bias == VK_NULL_HANDLE ? output_layout : bias_layout;
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     try {
         VulkanExecutionContext &context = platform_.execution_context();
@@ -1897,6 +2283,7 @@ void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffe
     } catch (const std::exception &error) {
         fail_recording("GEMM dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::rnn_sequence(
@@ -1909,6 +2296,8 @@ void VulkanCompute::rnn_sequence(
         input_dimension == 0 || hidden_dimension == 0)
         throw std::invalid_argument("Vulkan RNN sequence has an invalid range");
     validate_rnn_sequence(batch, sequence, input_dimension, hidden_dimension);
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     try {
         const uint64_t output_region_elements =
@@ -1958,6 +2347,7 @@ void VulkanCompute::rnn_sequence(
     } catch (const std::exception &error) {
         fail_recording("RNN sequence dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::rnn_sequence_backward(
@@ -1975,6 +2365,8 @@ void VulkanCompute::rnn_sequence_backward(
         if (buffer == VK_NULL_HANDLE)
             throw std::invalid_argument("Vulkan RNN backward has an invalid buffer");
     validate_rnn_sequence_backward(batch, sequence, input_dimension, hidden_dimension);
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     try {
         const auto checked_region_size = [](uint64_t elements) {
@@ -2055,6 +2447,7 @@ void VulkanCompute::rnn_sequence_backward(
     } catch (const std::exception &error) {
         fail_recording("RNN backward dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::validate_rnn_sequence(uint32_t batch, uint32_t sequence,
@@ -2257,7 +2650,10 @@ void VulkanCompute::convolution(VkBuffer input, VkBuffer weight, VkBuffer bias,
                                 const VulkanTensorLayout &weight_layout,
                                 const VulkanTensorLayout &bias_layout,
                                 const VulkanTensorLayout &output_layout,
-                                uint32_t operation) const {
+                                uint32_t operation, uint32_t kernel_height,
+                                uint32_t kernel_width,
+                                pytorch_vulkan::VulkanConvolutionGeometry geometry,
+                                bool has_bias) const {
     ModelMetadata metadata{};
     fill_layout_metadata(metadata.tensors[0], input_layout, "convolution input");
     fill_layout_metadata(metadata.tensors[1], weight_layout, "convolution weight");
@@ -2267,31 +2663,68 @@ void VulkanCompute::convolution(VkBuffer input, VkBuffer weight, VkBuffer bias,
         return static_cast<uint32_t>(layout.sizes.at(index));
     };
     uint32_t batch = dimension(input_layout, 0);
-    uint32_t input_channels = operation == 0 || operation == 3
+    uint32_t input_channels = operation == 1
+                                  ? dimension(output_layout, 1)
+                              : operation == 0 || operation == 3
                                   ? dimension(input_layout, 1)
-                                  : dimension(weight_layout, 1);
-    uint32_t input_height =
-        operation == 2 ? dimension(weight_layout, 2) : dimension(input_layout, 2);
-    uint32_t input_width =
-        operation == 2 ? dimension(weight_layout, 3) : dimension(input_layout, 3);
+                                   : dimension(output_layout, 1);
+    uint32_t input_height = operation == 2
+                                ? dimension(weight_layout, 2)
+                            : operation == 1 ? dimension(output_layout, 2)
+                                             : dimension(input_layout, 2);
+    uint32_t input_width = operation == 2
+                               ? dimension(weight_layout, 3)
+                           : operation == 1 ? dimension(output_layout, 3)
+                                            : dimension(input_layout, 3);
     uint32_t output_channels =
         operation == 0 ? dimension(output_layout, 1) : dimension(input_layout, 1);
     uint32_t output_height =
         operation == 0 ? dimension(output_layout, 2) : dimension(input_layout, 2);
     uint32_t output_width =
         operation == 0 ? dimension(output_layout, 3) : dimension(input_layout, 3);
-    uint32_t kernel_height = operation == 2 ? dimension(output_layout, 2) : 3;
-    uint32_t kernel_width = operation == 2 ? dimension(output_layout, 3) : 3;
+    if (operation != 2) {
+        kernel_height = dimension(weight_layout, 2);
+        kernel_width = dimension(weight_layout, 3);
+    }
     ConvolutionParams params{
         batch,         input_channels, input_height,  input_width,  output_channels,
-        output_height, output_width,   kernel_height, kernel_width, operation};
+        output_height, output_width,   kernel_height, kernel_width, operation,
+        geometry.stride_height, geometry.stride_width, geometry.padding_height,
+        geometry.padding_width, geometry.dilation_height, geometry.dilation_width,
+        geometry.groups, static_cast<uint32_t>(has_bias)};
     const uint32_t output_numel = static_cast<uint32_t>(output_layout.numel);
+    if (operation == 2 &&
+        static_cast<uint64_t>(output_channels) * input_channels * kernel_height * kernel_width !=
+            output_layout.numel)
+        throw std::invalid_argument("Vulkan convolution grad_weight launch count does not match output extent");
     dispatch_model(input, weight, bias, output, input_layout.allocation_bytes,
                     weight_layout.allocation_bytes, bias_layout.allocation_bytes,
                     output_layout.allocation_bytes, &params, sizeof(params),
                     output_numel, convolution_pipeline_, convolution_pipeline_layout_,
                     convolution_descriptor_layout_, &metadata, sizeof(metadata),
                     operation == 2 || operation == 3);
+}
+
+void VulkanCompute::validate_convolution_dispatch(
+    VkDeviceSize input_bytes, VkDeviceSize weight_bytes, VkDeviceSize bias_bytes,
+    VkDeviceSize output_bytes, uint32_t output_numel,
+    bool workgroup_per_output) const {
+    const uint64_t dispatch_groups = workgroup_per_output
+        ? static_cast<uint64_t>(output_numel)
+        : (static_cast<uint64_t>(output_numel) + kWorkgroupSize - 1) /
+              kWorkgroupSize;
+    if (input_bytes == 0 || weight_bytes == 0 || bias_bytes == 0 ||
+        output_bytes == 0 || output_numel == 0 ||
+        input_bytes > max_storage_buffer_range_ ||
+        weight_bytes > max_storage_buffer_range_ ||
+        bias_bytes > max_storage_buffer_range_ ||
+        output_bytes > max_storage_buffer_range_)
+        throw std::invalid_argument("Vulkan convolution has an invalid descriptor range");
+    if (dispatch_groups == 0 || dispatch_groups > max_compute_workgroup_count_x_)
+        throw std::invalid_argument("Vulkan convolution dispatch group count exceeds device limit");
+    if (sizeof(ConvolutionParams) > max_push_constants_size_ ||
+        sizeof(ModelMetadata) == 0 || sizeof(ModelMetadata) > max_storage_buffer_range_)
+        throw std::invalid_argument("Vulkan convolution parameter or metadata size exceeds device limit");
 }
 
 void VulkanCompute::pooling(VkBuffer input, VkBuffer output,
@@ -2310,12 +2743,191 @@ void VulkanCompute::pooling(VkBuffer input, VkBuffer output,
     PoolingMetadata metadata{};
     fill_layout_metadata(metadata.tensors[0], input_layout, "pooling input");
     fill_layout_metadata(metadata.tensors[1], output_layout, "pooling output");
-    PoolingParams params{batch, channels, height, width, operation};
+    PoolingParams params{};
+    params.batch = batch;
+    params.channels = channels;
+    params.height = height;
+    params.width = width;
+    params.operation = operation;
     const uint32_t output_numel = static_cast<uint32_t>(output_numel64);
-    dispatch_extra(input, output, input_layout.allocation_bytes,
-                   output_layout.allocation_bytes, pooling_pipeline_,
-                   pooling_pipeline_layout_, pooling_descriptor_layout_, &params,
-                   sizeof(params), output_numel, &metadata, sizeof(metadata));
+    // The widened pipeline has five bindings; the adaptive operations use only
+    // the first three, so the unused two are padded with the input buffer.
+    dispatch_pooling(input, output, VK_NULL_HANDLE, VK_NULL_HANDLE,
+                     input_layout.allocation_bytes, output_layout.allocation_bytes, 0, 0,
+                     &params, sizeof(params), output_numel, &metadata, sizeof(metadata));
+}
+
+void VulkanCompute::pooling2d(uint32_t operation, VkBuffer input, VkBuffer output,
+                              VkBuffer indices, VkBuffer flags,
+                              const VulkanTensorLayout &input_layout,
+                              const VulkanTensorLayout &output_layout,
+                              const VulkanTensorLayout *indices_layout,
+                              VkDeviceSize flags_bytes,
+                              const VulkanPooling2dGeometry &geometry,
+                              uint32_t invocations) const {
+    if (operation < 2 || operation > 6)
+        throw std::invalid_argument("Vulkan pooling2d operation is unsupported");
+    const bool uses_indices = operation >= 4;
+    if (uses_indices != (indices != VK_NULL_HANDLE && indices_layout != nullptr))
+        throw std::invalid_argument("Vulkan pooling2d indices binding is inconsistent");
+    if ((operation == 5 || operation == 6) != (flags != VK_NULL_HANDLE))
+        throw std::invalid_argument("Vulkan pooling2d flag binding is inconsistent");
+    PoolingMetadata metadata{};
+    fill_layout_metadata(metadata.tensors[0], input_layout, "pooling2d input");
+    fill_layout_metadata(metadata.tensors[1], output_layout, "pooling2d output");
+    if (indices_layout)
+        fill_layout_metadata(metadata.tensors[2], *indices_layout, "pooling2d indices");
+    PoolingParams params{geometry.batch, geometry.channels, geometry.height,
+                         geometry.width, operation, geometry.out_height,
+                         geometry.out_width, geometry.kernel_h, geometry.kernel_w,
+                         geometry.stride_h, geometry.stride_w, geometry.pad_h,
+                         geometry.pad_w, geometry.dilation_h, geometry.dilation_w,
+                         (geometry.count_include_pad ? 1U : 0U) |
+                             (geometry.has_divisor ? 2U : 0U),
+                         geometry.divisor};
+    dispatch_pooling(input, output, indices, flags, input_layout.allocation_bytes,
+                     output_layout.allocation_bytes,
+                     indices_layout ? indices_layout->allocation_bytes : 0, flags_bytes,
+                     &params, sizeof(params), invocations, &metadata, sizeof(metadata));
+}
+
+void VulkanCompute::dispatch_pooling(
+    VkBuffer input, VkBuffer output, VkBuffer indices, VkBuffer flags,
+    VkDeviceSize input_bytes, VkDeviceSize output_bytes, VkDeviceSize indices_bytes,
+    VkDeviceSize flags_bytes, const void *params, uint32_t params_size,
+    uint32_t invocations, const void *metadata, VkDeviceSize metadata_size) const {
+    if (indices == VK_NULL_HANDLE) {
+        indices = input;
+        indices_bytes = input_bytes;
+    }
+    if (flags == VK_NULL_HANDLE) {
+        flags = input;
+        flags_bytes = input_bytes;
+    }
+    if (input == VK_NULL_HANDLE || output == VK_NULL_HANDLE || metadata == nullptr ||
+        metadata_size == 0 || indices_bytes == 0 || flags_bytes == 0 ||
+        indices_bytes > max_storage_buffer_range_ ||
+        flags_bytes > max_storage_buffer_range_)
+        throw std::invalid_argument("Vulkan pooling dispatch has an invalid buffer");
+    const uint32_t dispatch_groups = validate_dispatch_extra_limits(
+        input_bytes, output_bytes, params_size, invocations, metadata_size, false);
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
+    std::scoped_lock lock(platform_.queue_mutex());
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    std::shared_ptr<VulkanBuffer> metadata_holder;
+    try {
+        record_dispatch();
+        cmd = platform_.execution_context().command_buffer();
+        metadata_holder = std::make_shared<VulkanBuffer>(
+            platform_, metadata_size,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        const VkDescriptorSet set = acquire_descriptor_set(pooling_descriptor_layout_, 5);
+        metadata_holder->write(metadata, metadata_size);
+        VkDescriptorBufferInfo buffers[] = {{input, 0, input_bytes},
+                                            {output, 0, output_bytes},
+                                            {metadata_holder->buffer(), 0, metadata_size},
+                                            {indices, 0, indices_bytes},
+                                            {flags, 0, flags_bytes}};
+        VkWriteDescriptorSet writes[5]{};
+        for (uint32_t i = 0; i < 5; ++i) {
+            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[i].dstSet = set;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[i].pBufferInfo = &buffers[i];
+        }
+        vkUpdateDescriptorSets(device_, 5, writes, 0, nullptr);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pooling_pipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                pooling_pipeline_layout_, 0, 1, &set, 0, nullptr);
+        vkCmdPushConstants(cmd, pooling_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                           params_size, params);
+        record_dispatch_command(cmd, dispatch_groups, 1, 1);
+        platform_.execution_context().defer_destruction([metadata_holder] {});
+        finish_dispatch();
+        dispatch_count_.fetch_add(1, std::memory_order_relaxed);
+    } catch (const std::exception &error) {
+        fail_recording("pooling dispatch", error);
+    }
+    });
+}
+
+void VulkanCompute::interpolate2d(uint32_t operation, VkBuffer input, VkBuffer output,
+                                  const VulkanTensorLayout &input_layout,
+                                  const VulkanTensorLayout &output_layout,
+                                  const VulkanInterpolation2dGeometry &geometry,
+                                  uint32_t invocations) const {
+    if (operation > 5)
+        throw std::invalid_argument("Vulkan interpolate2d operation is unsupported");
+    InterpolationMetadata metadata{};
+    fill_layout_metadata(metadata.tensors[0], input_layout, "interpolate2d input");
+    fill_layout_metadata(metadata.tensors[1], output_layout, "interpolate2d output");
+    InterpolationParams params{operation,
+                               geometry.batch,
+                               geometry.channels,
+                               geometry.in_height,
+                               geometry.in_width,
+                               geometry.out_height,
+                               geometry.out_width,
+                               geometry.scale_h,
+                               geometry.scale_w,
+                               geometry.align_corners ? 1U : 0U,
+                               invocations};
+    dispatch_interpolation(input, output, input_layout.allocation_bytes,
+                           output_layout.allocation_bytes, &params, sizeof(params),
+                           invocations, &metadata, sizeof(metadata));
+}
+
+void VulkanCompute::dispatch_interpolation(
+    VkBuffer input, VkBuffer output, VkDeviceSize input_bytes, VkDeviceSize output_bytes,
+    const void *params, uint32_t params_size, uint32_t invocations, const void *metadata,
+    VkDeviceSize metadata_size) const {
+    if (input == VK_NULL_HANDLE || output == VK_NULL_HANDLE || metadata == nullptr ||
+        metadata_size == 0)
+        throw std::invalid_argument("Vulkan interpolation dispatch has an invalid buffer");
+    const uint32_t dispatch_groups = validate_dispatch_extra_limits(
+        input_bytes, output_bytes, params_size, invocations, metadata_size, false);
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
+    std::scoped_lock lock(platform_.queue_mutex());
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    std::shared_ptr<VulkanBuffer> metadata_holder;
+    try {
+        record_dispatch();
+        cmd = platform_.execution_context().command_buffer();
+        metadata_holder = std::make_shared<VulkanBuffer>(
+            platform_, metadata_size,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        const VkDescriptorSet set = acquire_descriptor_set(interpolation_descriptor_layout_, 3);
+        metadata_holder->write(metadata, metadata_size);
+        VkDescriptorBufferInfo buffers[] = {{input, 0, input_bytes},
+                                            {output, 0, output_bytes},
+                                            {metadata_holder->buffer(), 0, metadata_size}};
+        VkWriteDescriptorSet writes[3]{};
+        for (uint32_t i = 0; i < 3; ++i) {
+            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[i].dstSet = set;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[i].pBufferInfo = &buffers[i];
+        }
+        vkUpdateDescriptorSets(device_, 3, writes, 0, nullptr);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, interpolation_pipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                interpolation_pipeline_layout_, 0, 1, &set, 0, nullptr);
+        vkCmdPushConstants(cmd, interpolation_pipeline_layout_,
+                           VK_SHADER_STAGE_COMPUTE_BIT, 0, params_size, params);
+        record_dispatch_command(cmd, dispatch_groups, 1, 1);
+        platform_.execution_context().defer_destruction([metadata_holder] {});
+        finish_dispatch();
+        dispatch_count_.fetch_add(1, std::memory_order_relaxed);
+    } catch (const std::exception &error) {
+        fail_recording("interpolation dispatch", error);
+    }
+    });
 }
 
 void VulkanCompute::f32_to_double(VkBuffer input, VkBuffer output,
@@ -2367,6 +2979,8 @@ void VulkanCompute::dispatch_model(
     if (metadata == nullptr || metadata_size == 0 ||
         metadata_size > max_storage_buffer_range_)
         throw std::invalid_argument("Vulkan model compute has invalid metadata");
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     std::shared_ptr<VulkanBuffer> metadata_holder;
@@ -2412,6 +3026,7 @@ void VulkanCompute::dispatch_model(
     } catch (const std::exception &error) {
         fail_recording("model dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::dispatch_multi_output(
@@ -2420,7 +3035,8 @@ void VulkanCompute::dispatch_multi_output(
     const void *params, uint32_t params_size, const void *metadata,
     VkDeviceSize metadata_size, VkPipeline pipeline, VkPipelineLayout pipeline_layout,
     VkDescriptorSetLayout descriptor_layout, uint32_t invocation_count,
-    uint32_t input_count, uint32_t output_count, uint32_t descriptor_capacity) const {
+    uint32_t input_count, uint32_t output_count, uint32_t descriptor_capacity,
+    bool initialize_unused_bindings) const {
     if (inputs == nullptr || input_layouts == nullptr || outputs == nullptr ||
         output_layouts == nullptr || params == nullptr || params_size == 0 ||
         params_size > max_push_constants_size_ ||
@@ -2469,6 +3085,8 @@ void VulkanCompute::dispatch_multi_output(
         throw std::invalid_argument(
             "Vulkan multi-output backward dispatch count overflows");
 
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     std::shared_ptr<VulkanBuffer> metadata_holder;
     const auto dispatch_start = std::chrono::steady_clock::now();
@@ -2492,8 +3110,11 @@ void VulkanCompute::dispatch_multi_output(
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         }
-        const uint32_t descriptor_count =
+        const uint32_t logical_descriptor_count =
             input_count + output_count + (metadata ? 1u : 0u);
+        const uint32_t descriptor_count = initialize_unused_bindings
+            ? std::max(logical_descriptor_count, descriptor_capacity)
+            : logical_descriptor_count;
         const VkDescriptorSet set = acquire_descriptor_set(
             descriptor_layout, std::max(descriptor_count, descriptor_capacity));
         if (metadata)
@@ -2506,7 +3127,13 @@ void VulkanCompute::dispatch_multi_output(
                                       output_layouts[i]->allocation_bytes};
         if (metadata)
             infos[input_count + output_count] = {metadata_holder->buffer(), 0,
-                                                 metadata_size};
+                                                  metadata_size};
+        // The NLL shader shares one pipeline layout across all operations, so every
+        // binding is statically used even when the selected operation never accesses it. Refresh that binding on every set acquisition
+        // (including reuse) with an already validated, live output buffer. This
+        // is descriptor padding, not another logical output or shader write.
+        for (uint32_t i = logical_descriptor_count; i < descriptor_count; ++i)
+            infos[i] = infos[input_count];
         VkWriteDescriptorSet writes[descriptor_count]{};
         for (uint32_t i = 0; i < descriptor_count; ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2541,23 +3168,45 @@ void VulkanCompute::dispatch_multi_output(
     } catch (const std::exception &error) {
         fail_recording("multi-output dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::compute_multi_output(
     const VulkanBuffer *const *inputs, const VulkanTensorLayout *const *input_layouts,
     const VulkanBuffer *const *outputs, const VulkanTensorLayout *const *output_layouts,
     uint32_t input_count, uint32_t output_count, uint32_t invocation_count,
-    const void *params, uint32_t params_size, bool classification) const {
+    const void *params, uint32_t params_size, bool nll_loss) const {
     const auto *pipeline =
-        classification ? &classification_pipeline_ : &normalization_pipeline_;
-    const auto *pipeline_layout = classification ? &classification_pipeline_layout_
-                                                 : &normalization_pipeline_layout_;
-    const auto *descriptor_layout = classification ? &classification_descriptor_layout_
-                                                   : &normalization_descriptor_layout_;
+        nll_loss ? &nll_loss_pipeline_ : &normalization_pipeline_;
+    const auto *pipeline_layout = nll_loss ? &nll_loss_pipeline_layout_
+                                           : &normalization_pipeline_layout_;
+    const auto *descriptor_layout = nll_loss ? &nll_loss_descriptor_layout_
+                                             : &normalization_descriptor_layout_;
     dispatch_multi_output(inputs, input_layouts, outputs, output_layouts, params,
                           params_size, nullptr, 0, *pipeline, *pipeline_layout,
                           *descriptor_layout, invocation_count, input_count,
-                          output_count, classification ? 6 : 10);
+                          output_count, nll_loss ? 8 : 10, nll_loss);
+}
+
+uint32_t VulkanCompute::validate_dispatch_extra_limits(
+    VkDeviceSize input_bytes, VkDeviceSize output_bytes, uint32_t params_size,
+    uint32_t output_numel, VkDeviceSize metadata_size,
+    bool one_workgroup_per_output) const {
+    const uint64_t max_elements =
+        checked_product(static_cast<uint64_t>(max_compute_workgroup_count_x_),
+                        kWorkgroupSize, "dispatch workgroup limit");
+    const uint64_t dispatch_groups =
+        one_workgroup_per_output ? output_numel : checked_dispatch_groups(output_numel);
+    if (output_numel == 0 || input_bytes == 0 ||
+        input_bytes > max_storage_buffer_range_ || output_bytes == 0 ||
+        output_bytes > max_storage_buffer_range_ ||
+        params_size > max_push_constants_size_ ||
+        static_cast<uint64_t>(output_numel) > max_elements ||
+        dispatch_groups > static_cast<uint64_t>(max_compute_workgroup_count_x_) ||
+        dispatch_groups > std::numeric_limits<uint32_t>::max() ||
+        metadata_size > max_storage_buffer_range_)
+        throw std::invalid_argument("Vulkan compute dispatch exceeds device limits");
+    return static_cast<uint32_t>(dispatch_groups);
 }
 
 void VulkanCompute::dispatch_extra(
@@ -2566,21 +3215,15 @@ void VulkanCompute::dispatch_extra(
     VkDescriptorSetLayout descriptor_layout, const void *params, uint32_t params_size,
     uint32_t output_numel, const void *metadata, VkDeviceSize metadata_size,
     bool one_workgroup_per_output) const {
-    const uint64_t max_elements =
-        checked_product(static_cast<uint64_t>(max_compute_workgroup_count_x_),
-                        kWorkgroupSize, "dispatch workgroup limit");
-    const uint64_t dispatch_groups =
-        one_workgroup_per_output ? output_numel : checked_dispatch_groups(output_numel);
-    if (input == VK_NULL_HANDLE || output == VK_NULL_HANDLE || output_numel == 0 ||
-        input_bytes == 0 || input_bytes > max_storage_buffer_range_ ||
-        output_bytes > max_storage_buffer_range_ ||
-        static_cast<uint64_t>(output_numel) > max_elements ||
-        dispatch_groups > static_cast<uint64_t>(max_compute_workgroup_count_x_) ||
-        dispatch_groups > std::numeric_limits<uint32_t>::max())
-        throw std::invalid_argument("Vulkan compute reduction has an invalid range");
-    if ((metadata == nullptr) != (metadata_size == 0) ||
-        (metadata_size && metadata_size > max_storage_buffer_range_))
+    if (input == VK_NULL_HANDLE || output == VK_NULL_HANDLE)
+        throw std::invalid_argument("Vulkan compute dispatch has an invalid buffer");
+    const uint32_t dispatch_groups = validate_dispatch_extra_limits(
+        input_bytes, output_bytes, params_size, output_numel, metadata_size,
+        one_workgroup_per_output);
+    if ((metadata == nullptr) != (metadata_size == 0))
         throw std::invalid_argument("Vulkan compute metadata is invalid");
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     std::shared_ptr<VulkanBuffer> metadata_holder;
@@ -2625,6 +3268,69 @@ void VulkanCompute::dispatch_extra(
     } catch (const std::exception &error) {
         fail_recording("reduction dispatch", error);
     }
+    });
+}
+
+void VulkanCompute::cat_gather(VkBuffer input, VkDeviceSize input_range,
+                               VkBuffer output, VkDeviceSize output_range,
+                               const std::array<uint32_t, 21> &metadata,
+                               uint32_t input_numel) const {
+    if (input_numel == 0) return;
+    validate_cat_gather(input_range, output_range, input_numel);
+    const uint32_t groups = static_cast<uint32_t>(std::min<uint64_t>(
+        (static_cast<uint64_t>(input_numel) + 255) / 256,
+        std::min<uint64_t>(max_compute_workgroup_count_x_, UINT32_MAX / 256)));
+    if (!input || !output || groups == 0)
+        throw std::invalid_argument("Vulkan cat gather has invalid buffers or grid");
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
+    std::scoped_lock lock(platform_.queue_mutex());
+    std::shared_ptr<VulkanBuffer> metadata_buffer;
+    try {
+        record_dispatch();
+        VkCommandBuffer cmd = platform_.execution_context().command_buffer();
+        metadata_buffer = std::make_shared<VulkanBuffer>(
+            platform_, sizeof(metadata), VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        metadata_buffer->write(metadata.data(), sizeof(metadata));
+        const VkDescriptorSet set = acquire_descriptor_set(cat_descriptor_layout_, 3);
+        VkDescriptorBufferInfo infos[] = {{input, 0, input_range},
+                                          {output, 0, output_range},
+                                          {metadata_buffer->buffer(), 0, sizeof(metadata)}};
+        VkWriteDescriptorSet writes[3]{};
+        for (uint32_t binding = 0; binding < 3; ++binding) {
+            writes[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[binding].dstSet = set;
+            writes[binding].dstBinding = binding;
+            writes[binding].descriptorCount = 1;
+            writes[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[binding].pBufferInfo = &infos[binding];
+        }
+        vkUpdateDescriptorSets(device_, 3, writes, 0, nullptr);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cat_pipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                cat_pipeline_layout_, 0, 1, &set, 0, nullptr);
+        record_dispatch_command(cmd, groups, 1, 1);
+        platform_.execution_context().defer_destruction([metadata_buffer] {});
+        finish_dispatch();
+        dispatch_count_.fetch_add(1, std::memory_order_relaxed);
+    } catch (const std::exception &error) {
+        fail_recording("cat gather", error);
+    }
+    });
+}
+
+void VulkanCompute::validate_cat_gather(VkDeviceSize input_range,
+                                        VkDeviceSize output_range,
+                                        uint32_t input_numel) const {
+    if (input_range > max_storage_buffer_range_ || output_range > max_storage_buffer_range_ ||
+        (input_numel && sizeof(std::array<uint32_t,21>) > max_storage_buffer_range_))
+        throw std::invalid_argument("Vulkan cat descriptor range exceeds device limit");
+    if (input_numel == 0) return;
+    if (input_numel > UINT32_MAX || max_compute_workgroup_count_x_ == 0)
+        throw std::invalid_argument("Vulkan cat input or dispatch limit is unsupported");
+    if (input_numel > 0 && input_range < sizeof(float))
+        throw std::invalid_argument("Vulkan cat input descriptor range is too small");
 }
 
 void VulkanCompute::dispatch_formatter(VkBuffer input, VkBuffer rhs, VkBuffer output,
@@ -2645,6 +3351,8 @@ void VulkanCompute::dispatch_formatter(VkBuffer input, VkBuffer rhs, VkBuffer ou
         output_bytes > max_storage_buffer_range_ || output_numel > max_elements)
         throw std::invalid_argument(
             "Vulkan formatter Double compute has an invalid range");
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkDescriptorSet set = VK_NULL_HANDLE;
@@ -2653,8 +3361,8 @@ void VulkanCompute::dispatch_formatter(VkBuffer input, VkBuffer rhs, VkBuffer ou
             vkDestroyDescriptorPool(device_, pool, nullptr);
     };
     try {
-        flush_recording();
-        platform_.execution_context().begin();
+        flush_recording_locked();
+        platform_.execution_context().begin_locked();
         VkCommandBuffer cmd = platform_.execution_context().command_buffer();
         const VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4};
         VkDescriptorPoolCreateInfo pool_info{
@@ -2697,13 +3405,14 @@ void VulkanCompute::dispatch_formatter(VkBuffer input, VkBuffer rhs, VkBuffer ou
                                 1, 1);
         platform_.execution_context().retain(pool);
         pool = VK_NULL_HANDLE;
-        platform_.execution_context().submit();
-        platform_.execution_context().wait();
+        platform_.execution_context().submit_locked();
+        platform_.execution_context().wait_device_locked();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
         cleanup();
         fail_recording("formatter dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::dispatch_masked(VkBuffer input, VkBuffer mask, VkBuffer output,
@@ -2729,6 +3438,8 @@ void VulkanCompute::dispatch_masked(VkBuffer input, VkBuffer mask, VkBuffer outp
         output_bytes > max_storage_buffer_range_ || output_bytes == 0 ||
         static_cast<uint64_t>(element_count) > max_elements)
         throw std::invalid_argument("Vulkan masked-select has an invalid range");
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkDescriptorSet set = VK_NULL_HANDLE;
@@ -2737,8 +3448,8 @@ void VulkanCompute::dispatch_masked(VkBuffer input, VkBuffer mask, VkBuffer outp
             vkDestroyDescriptorPool(device_, pool, nullptr);
     };
     try {
-        flush_recording();
-        platform_.execution_context().begin();
+        flush_recording_locked();
+        platform_.execution_context().begin_locked();
         VkCommandBuffer cmd = platform_.execution_context().command_buffer();
         VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                        descriptor_count};
@@ -2781,13 +3492,14 @@ void VulkanCompute::dispatch_masked(VkBuffer input, VkBuffer mask, VkBuffer outp
         record_dispatch_command(cmd, 1, 1, 1);
         platform_.execution_context().retain(pool);
         pool = VK_NULL_HANDLE;
-        platform_.execution_context().submit();
-        platform_.execution_context().wait();
+        platform_.execution_context().submit_locked();
+        platform_.execution_context().wait_device_locked();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
         cleanup();
         fail_recording("masked-select dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
@@ -2795,7 +3507,8 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
                              const VulkanTensorLayout *rhs_layout, VkBuffer output,
                              const VulkanTensorLayout &output_layout, float scalar,
                              uint32_t operation, bool exact_alias, bool bool_dtype,
-                             bool bool_output, VkDeviceSize, VkDeviceSize) const {
+                             bool bool_output, VkDeviceSize, VkDeviceSize,
+                             float alpha) const {
     if (mode > 3 || output == VK_NULL_HANDLE ||
         ((mode != 2) && lhs_layout == nullptr) ||
         ((mode == 2) && rhs_layout == nullptr) ||
@@ -2804,7 +3517,12 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         (mode != 0 && ((lhs == VK_NULL_HANDLE) == (rhs == VK_NULL_HANDLE)))) {
         throw std::invalid_argument("Vulkan compute pointwise requires valid buffers");
     }
-    if ((bool_dtype || bool_output) && !platform_.supports_bool_pointwise()) {
+    const bool masked_fill = operation == 30;
+    // Count and ordered nonzero share the byte-input/Long-output pipeline and
+    // input-sized metadata, unlike ordinary shape-preserving pointwise math.
+    const bool nonzero = operation == 33 || operation == 34;
+    const bool bool_count = operation == 31 || nonzero;
+    if ((bool_dtype || bool_output || masked_fill || bool_count) && !platform_.supports_bool_pointwise()) {
         throw std::invalid_argument("Vulkan compute bool pointwise is unavailable");
     }
     if (exact_alias && ((mode == 0 && output != lhs && output != rhs) ||
@@ -2813,11 +3531,11 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         throw std::invalid_argument(
             "Vulkan compute exact alias does not match an input buffer");
     }
-    const uint64_t element_count = static_cast<uint64_t>(output_layout.numel);
+    const uint64_t element_count = static_cast<uint64_t>(bool_count ? lhs_layout->numel : output_layout.numel);
     if (element_count > std::numeric_limits<uint32_t>::max() ||
         output_layout.rank > static_cast<int64_t>(kMaxPointwiseRank) ||
-        (lhs_layout && lhs_layout->numel != output_layout.numel) ||
-        (rhs_layout && rhs_layout->numel != output_layout.numel))
+        (!bool_count && lhs_layout && lhs_layout->numel != output_layout.numel) ||
+        (!bool_count && rhs_layout && rhs_layout->numel != output_layout.numel))
         throw std::invalid_argument(
             "Vulkan compute pointwise has invalid layout metadata");
     PointwiseMetadata metadata{};
@@ -2838,8 +3556,8 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
     write_metadata(2, output_layout);
     const std::size_t element_bytes = bool_dtype ? sizeof(bool) : sizeof(float);
     const VkDeviceSize output_bytes =
-        element_count * (bool_output ? sizeof(bool) : element_bytes);
-    const VkDeviceSize input_bytes = element_count * element_bytes;
+        bool_count ? static_cast<VkDeviceSize>(output_layout.numel) * sizeof(int64_t) : element_count * (bool_output ? sizeof(bool) : element_bytes);
+    const VkDeviceSize input_bytes = bool_count ? lhs_layout->allocation_bytes : element_count * element_bytes;
     if (!input_bytes || !output_bytes || output_bytes > max_storage_buffer_range_ ||
         (lhs_layout && lhs_layout->allocation_bytes > max_storage_buffer_range_) ||
         (rhs_layout && rhs_layout->allocation_bytes > max_storage_buffer_range_) ||
@@ -2847,10 +3565,12 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         throw std::invalid_argument(
             "Vulkan compute pointwise has an invalid byte range");
     const uint32_t elements = static_cast<uint32_t>(element_count);
-    const uint32_t groups = (elements + kWorkgroupSize - 1) / kWorkgroupSize;
+    const uint32_t groups = bool_count ? 1U : (elements - 1) / kWorkgroupSize + 1;
     if (groups > max_compute_workgroup_count_x_)
         throw std::invalid_argument("Vulkan compute pointwise exceeds workgroup limit");
 
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     std::shared_ptr<VulkanBuffer> metadata_holder;
@@ -2873,7 +3593,7 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
             platform_, sizeof(metadata),
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         metadata_holder->write(&metadata, sizeof(metadata));
-        const uint32_t pipeline_mode = bool_output
+        const uint32_t pipeline_mode = bool_count ? 9U : operation == 32 ? 10U : masked_fill ? 8U : bool_output
                                            ? (mode == 0 ? 7U : (mode == 1 ? 5U : 6U))
                                            : mode + (bool_dtype ? 4 : 0);
         const uint32_t descriptor_count = 4;
@@ -2911,7 +3631,7 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                                 pipeline_layouts_[pipeline_mode], 0, 1, &set, 0,
                                 nullptr);
-        Params params{scalar, elements, operation, 0};
+        Params params{scalar, elements, operation, alpha};
         vkCmdPushConstants(cmd, pipeline_layouts_[pipeline_mode],
                            VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
         record_dispatch_command(cmd, groups, 1, 1);
@@ -2926,6 +3646,7 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
     } catch (const std::exception &error) {
         fail_recording("dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::dispatch_compound(
@@ -2974,6 +3695,8 @@ void VulkanCompute::dispatch_compound(
     if (groups > max_compute_workgroup_count_x_)
         throw std::invalid_argument("Vulkan compute compound exceeds workgroup limit");
 
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     auto metadata_holder = std::make_shared<VulkanBuffer>(
         platform_, sizeof(metadata),
@@ -3015,25 +3738,28 @@ void VulkanCompute::dispatch_compound(
     } catch (const std::exception &error) {
         fail_recording("compound dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::begin_training_step() const {
+    if (platform_.runtime_lifecycle().finalizing_sync())
+        throw pytorch_vulkan::VulkanAdmissionClosed("private training scope cannot begin during finalizing-sync");
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     if (training_step_)
         throw std::logic_error("Vulkan training step is already recording");
-    flush_recording();
-    platform_.execution_context().begin("training");
-    const VkMemoryBarrier barrier{
-        VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
-    vkCmdPipelineBarrier(platform_.execution_context().command_buffer(),
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0,
-                         nullptr, 0, nullptr);
+    flush_recording_locked();
+    platform_.execution_context().begin_locked("training");
+    vulkan_record_memory_barrier(platform_.execution_context().command_buffer(),
+                                 vulkan_compute_ready_spec());
     training_step_ = true;
+    });
 }
 
 void VulkanCompute::end_training_step() const {
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     if (!training_step_)
         throw std::logic_error("Vulkan training step is not recording");
@@ -3042,30 +3768,30 @@ void VulkanCompute::end_training_step() const {
         return;
     }
     try {
-        const VkMemoryBarrier barrier{
-            VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
-            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
-        vkCmdPipelineBarrier(platform_.execution_context().command_buffer(),
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0,
-                             nullptr, 0, nullptr);
-        platform_.execution_context().submit();
-        platform_.execution_context().wait();
+        vulkan_record_memory_barrier(platform_.execution_context().command_buffer(),
+                                     vulkan_compute_ready_spec());
+        platform_.execution_context().submit_locked();
+        platform_.execution_context().wait_device_locked();
         submission_count_.fetch_add(1, std::memory_order_relaxed);
-    } catch (...) {
+    } catch (const __cxxabiv1::__forced_unwind&) { throw; }
+    catch (...) {
         training_step_ = false;
         cancel_recording();
         throw;
     }
     training_step_ = false;
+    });
 }
 
 void VulkanCompute::cancel_training_step() const {
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     if (!training_step_)
         return;
     training_step_ = false;
     cancel_recording();
+    });
 }
 
 bool VulkanCompute::training_step_active() const { return training_step_; }
@@ -3078,19 +3804,15 @@ void VulkanCompute::record_dispatch(const char *scope) const {
     platform_.throw_if_device_lost();
     if (!training_step_ && platform_.async_execution_enabled() && context.recording() &&
         (eager_dispatches_ >= 16 || context.timestamp_region_capacity_exhausted()))
-        flush_recording();
+        flush_recording_locked();
     if (!context.recording()) {
         eager_dispatches_ = 0;
-        context.begin(scope);
+        context.begin_locked(scope);
         current_dispatch_setup_ = true;
         return;
     }
-    const VkMemoryBarrier barrier{
-        VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
-    vkCmdPipelineBarrier(context.command_buffer(), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0,
-                         nullptr, 0, nullptr);
+    vulkan_record_memory_barrier(context.command_buffer(),
+                                 vulkan_compute_ready_spec());
     current_dispatch_setup_ = true;
 }
 
@@ -3105,7 +3827,7 @@ void VulkanCompute::record_dispatch_command(VkCommandBuffer command_buffer,
 void VulkanCompute::cancel_recording() const {
     VulkanExecutionContext &context = platform_.execution_context();
     if (context.recording())
-        context.cancel();
+        context.cancel_locked();
 }
 
 void VulkanCompute::throw_if_pending_batch_failure() const {
@@ -3120,7 +3842,7 @@ void VulkanCompute::throw_if_pending_batch_failure() const {
                                  !current_dispatch_recorded_ && eager_dispatches_ > 0;
     if (preserve_prefix) {
         try {
-            flush_recording();
+            flush_recording_locked();
         } catch (const std::exception &submission_error) {
             const auto failure = recording_failure(
                 operation, submission_error, true);
@@ -3152,6 +3874,8 @@ void VulkanCompute::throw_if_pending_batch_failure() const {
 }
 
 void VulkanCompute::test_inject_recording_failure() const {
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     if (!platform_.async_execution_enabled())
         throw std::logic_error("recording failure injection requires async mode");
@@ -3169,9 +3893,12 @@ void VulkanCompute::test_inject_recording_failure() const {
     } catch (const std::exception &error) {
         fail_recording("injected dispatch", error);
     }
+    });
 }
 
 void VulkanCompute::test_inject_pre_dispatch_failure() const {
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+    CallbackDrainOnExit drain(platform_.execution_context());
     std::scoped_lock lock(platform_.queue_mutex());
     if (!platform_.async_execution_enabled())
         throw std::logic_error("pre-dispatch failure injection requires async mode");
@@ -3181,6 +3908,7 @@ void VulkanCompute::test_inject_pre_dispatch_failure() const {
     } catch (const std::exception &error) {
         fail_recording("injected dispatch setup", error);
     }
+    });
 }
 
 void VulkanCompute::finish_dispatch() const {
@@ -3193,13 +3921,13 @@ void VulkanCompute::finish_dispatch() const {
     if (platform_.async_execution_enabled()) {
         ++eager_dispatches_;
         if (eager_dispatches_ >= 16)
-            flush_recording();
+            flush_recording_locked();
         current_dispatch_setup_ = false;
         current_dispatch_recorded_ = false;
         return;
     }
-    context.submit();
-    context.wait();
+    context.submit_locked();
+    context.wait_device_locked();
     eager_dispatches_ = 0;
     submission_count_.fetch_add(1, std::memory_order_relaxed);
     current_dispatch_setup_ = false;
@@ -3207,13 +3935,24 @@ void VulkanCompute::finish_dispatch() const {
 }
 
 void VulkanCompute::flush_recording() const {
+    auto& context = platform_.execution_context();
+    if (context.callback_active_on_this_thread()) {
+        (void)context.query_with_flush([&] { flush_recording_locked(); });
+        return;
+    }
+    return pytorch_vulkan::with_vulkan_operation(platform_.runtime_lifecycle(), [&] {
+        (void)context.query_with_flush([&] { flush_recording_locked(); });
+    });
+}
+
+void VulkanCompute::flush_recording_locked() const {
     throw_if_pending_batch_failure();
     VulkanExecutionContext &context = platform_.execution_context();
     if (!context.recording()) {
         eager_dispatches_ = 0;
         return;
     }
-    context.submit();
+    context.submit_locked();
     eager_dispatches_ = 0;
     submission_count_.fetch_add(1, std::memory_order_relaxed);
 }

@@ -3,6 +3,8 @@
 #include <ATen/ATen.h>
 
 namespace pytorch_vulkan {
+at::Tensor global_max(const at::Tensor &);
+at::Tensor global_min(const at::Tensor &);
 at::Tensor sum_tensor(const at::Tensor &, c10::OptionalArrayRef<int64_t>, bool,
                       c10::optional<at::ScalarType>);
 at::Tensor mean_tensor(const at::Tensor &, c10::OptionalArrayRef<int64_t>, bool,
@@ -21,6 +23,7 @@ at::Tensor &amax_out(const at::Tensor &, c10::ArrayRef<int64_t>, bool, at::Tenso
 at::Tensor &amin_out(const at::Tensor &, c10::ArrayRef<int64_t>, bool, at::Tensor &);
 at::Tensor prod_tensor(const at::Tensor &, c10::OptionalArrayRef<int64_t>, bool,
                        c10::optional<at::ScalarType>);
+at::Tensor prod_default(const at::Tensor &, c10::optional<at::ScalarType>);
 at::Tensor prod_dim_tensor(const at::Tensor &, int64_t, bool,
                            c10::optional<at::ScalarType>);
 at::Tensor &prod_int_out(const at::Tensor &, int64_t, bool,

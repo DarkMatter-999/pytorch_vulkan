@@ -161,6 +161,62 @@ def test_ceil_nonzero_storage_offset_matches_expected(vulkan_backend):
     torch.testing.assert_close(torch.ceil(tensor).cpu(), torch.tensor([2.0, 3.0]))
 
 
+def test_ceil_special_values_match_cpu_including_signed_zero(vulkan_backend):
+    values = torch.tensor(
+        [-1.5, -0.5, -0.0, 0.2, 1.0, 2.7, float("inf"), float("-inf"), float("nan")]
+    )
+    result = torch.ceil(values.to(vulkan_backend)).cpu()
+    expected = torch.ceil(values)
+
+    torch.testing.assert_close(result, expected, rtol=0, atol=0, equal_nan=True)
+    assert torch.equal(result.signbit(), expected.signbit())
+
+
+def test_ceil_zero_dimensional_and_empty_inputs_match_cpu(vulkan_backend):
+    scalar = torch.ceil(torch.tensor(1.2).to(vulkan_backend))
+    empty = torch.ceil(torch.empty((0, 3)).to(vulkan_backend))
+
+    assert scalar.shape == () and scalar.cpu().item() == 2.0
+    assert tuple(empty.shape) == (0, 3) and empty.device.type == scalar.device.type
+
+
+def test_ceil_gradient_is_constant_zero_without_history(vulkan_backend):
+    values = torch.tensor([0.5, 1.5, -0.5])
+    cpu_input = values.clone().requires_grad_(True)
+    (cpu_gradient,) = torch.autograd.grad(torch.ceil(cpu_input).sum(), cpu_input, create_graph=True)
+    tensor = values.to(vulkan_backend).requires_grad_(True)
+    result = torch.ceil(tensor)
+
+    assert type(result.grad_fn).__name__ == "CeilBackward0"
+    (gradient,) = torch.autograd.grad(result.sum(), tensor, create_graph=True)
+    torch.testing.assert_close(gradient.cpu(), cpu_gradient, rtol=0, atol=0)
+    assert gradient.device == tensor.device
+    assert gradient.requires_grad is cpu_gradient.requires_grad is False
+
+
+def test_ceil_transposed_input_matches_values_with_fresh_contiguous_output(vulkan_backend):
+    base = torch.arange(6.0).reshape(2, 3) + 0.3
+    result = torch.ceil(base.to(vulkan_backend).t())
+
+    torch.testing.assert_close(result.cpu(), torch.ceil(base.t()), rtol=0, atol=0)
+    # Recorded limitation: CPU preserves the transposed strides (1, 3); Vulkan
+    # unary operators return a fresh contiguous output.
+    assert result.is_contiguous()
+    assert torch.ceil(base.t()).stride() == (1, 3)
+
+
+def test_ceil_inplace_form_is_explicitly_rejected_while_out_form_is_supported(vulkan_backend):
+    tensor = torch.tensor([0.5, 1.5]).to(vulkan_backend)
+    out = torch.empty_like(tensor)
+    assert torch.ceil(tensor, out=out) is out
+    torch.testing.assert_close(out.cpu(), torch.tensor([1.0, 2.0]))
+    pytorch_vulkan._C.synchronize()
+    pytorch_vulkan._C.reset_execution_counters()
+    with pytest.raises(RuntimeError, match="Vulkan ceil in-place variants are unsupported"):
+        tensor.ceil_()
+    assert pytorch_vulkan._C.compute_dispatch_count() == 0
+
+
 @pytest.mark.parametrize("operation", UNARY_OPERATIONS)
 def test_unary_second_vulkan_device_is_rejected(vulkan_backend, operation):
     _assert_unary_rejected(
@@ -241,22 +297,16 @@ def test_gelu_tanh_matches_cpu_and_rejects_exact_mode(vulkan_backend):
     assert pytorch_vulkan._C.fallback_count() == 0
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [torch.sigmoid, torch.tanh, torch.nn.functional.gelu],
-)
-def test_activation_unsupported_overloads_do_not_dispatch(vulkan_backend, operation):
+# sigmoid.out and tanh.out are supported since the unary out= suite in
+# test_vulkan_out.py replaced their old rejection; gelu.out is supported for
+# approximate="tanh" only, so the unsupported approximation stays rejected.
+def test_gelu_out_with_unsupported_approximation_does_not_dispatch(vulkan_backend):
     tensor = torch.ones(2, dtype=torch.float32, device=vulkan_backend)
     output = torch.empty_like(tensor)
     pytorch_vulkan._C.reset_execution_counters()
 
-    with pytest.raises(
-        (RuntimeError, TypeError), match="Vulkan|Could not run|unsupported"
-    ):
-        if operation is torch.nn.functional.gelu:
-            operation(tensor, approximate="none", out=output)
-        else:
-            operation(tensor, out=output)
+    with pytest.raises(RuntimeError, match="Vulkan gelu supports only approximate"):
+        torch._C._nn.gelu(tensor, approximate="none", out=output)
     assert pytorch_vulkan._C.compute_dispatch_count() == 0
     assert pytorch_vulkan._C.vulkan_copy_count() == 0
     assert pytorch_vulkan._C.fallback_count() == 0

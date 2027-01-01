@@ -19,7 +19,116 @@ params;
 shared float softmax_partial[256];
 shared float reduction_partial[256];
 
+// Explicit NaN propagation and second-operand-wins equality (including signed
+// zero). Local and tree order is fixed; native CPU vector order can differ.
+float extrema(float first, float second, bool maximum) {
+  if (isnan(first)) return first;
+  if (isnan(second)) return second;
+  return (maximum ? first > second : first < second) ? first : second;
+}
+
+uint global_product_address(uint index) {
+  uint address = params.storage_offset;
+  for (int d = int(params.rank) - 1; d >= 0; --d) {
+    uint coordinate = index % params.sizes[d];
+    index /= params.sizes[d];
+    address += coordinate * params.strides[d];
+  }
+  return address;
+}
+
+// Exact F32 multiply with gradual underflow, independent of device FTZ. The
+// native CPU product state is F32 (not the wider scan state). Two 24-bit
+// significands need at most 48 bits; all shifts below are explicitly guarded.
+uint product_word(uvec2 p, int word) {
+  return word < 0 || word >= 2 ? 0u : p[word];
+}
+uint product_round(uvec2 p, int shift) {
+  uint result = 0u;
+  if (shift < 0) result = p.x << uint(-shift); // at most 23
+  else if (shift < 64) {
+    uint offset = uint(shift % 32);
+    result = product_word(p, shift / 32) >> offset;
+    if (offset != 0u) result |= product_word(p, shift / 32 + 1) << (32u - offset);
+  }
+  if (shift > 0) {
+    int guard_bit = shift - 1;
+    bool guard = guard_bit < 64 &&
+        ((product_word(p, guard_bit / 32) >> uint(guard_bit % 32)) & 1u) != 0u;
+    bool sticky = false;
+    for (int word = 0; word < 2; ++word) {
+      int bits = clamp(guard_bit - word * 32, 0, 32);
+      if (bits == 32) sticky = sticky || p[word] != 0u;
+      else if (bits != 0) sticky = sticky || (p[word] & ((1u << uint(bits)) - 1u)) != 0u;
+    }
+    if (guard && (sticky || (result & 1u) != 0u)) ++result;
+  }
+  return result;
+}
+uint product_multiply(uint a, uint b) {
+  uint sign = (a ^ b) & 0x80000000u;
+  uint ae = (a >> 23u) & 255u, be = (b >> 23u) & 255u;
+  uint am = a & 0x7fffffu, bm = b & 0x7fffffu;
+  bool azero = ae == 0u && am == 0u, bzero = be == 0u && bm == 0u;
+  if ((ae == 255u && am != 0u) || (be == 255u && bm != 0u) ||
+      (ae == 255u && bzero) || (be == 255u && azero)) return 0x7fc00000u;
+  if (ae == 255u || be == 255u) return sign | 0x7f800000u;
+  if (azero || bzero) return sign;
+  if (ae != 0u) am |= 0x800000u;
+  if (be != 0u) bm |= 0x800000u;
+  int power = (ae == 0u ? -149 : int(ae) - 150) +
+              (be == 0u ? -149 : int(be) - 150);
+  uvec2 product;
+  umulExtended(am, bm, product.y, product.x);
+  int top = product.y != 0u ? 32 + findMSB(product.y) : findMSB(product.x);
+  int exponent = power + top;
+  if (exponent > 127) return sign | 0x7f800000u;
+  uint rounded = product_round(product, exponent >= -126 ? top - 23 : -149 - power);
+  if (exponent < -126) return sign | rounded;
+  if (rounded >= 0x1000000u) { rounded >>= 1u; ++exponent; }
+  if (exponent > 127) return sign | 0x7f800000u;
+  return sign | (uint(exponent + 127) << 23u) | (rounded & 0x7fffffu);
+}
+
 void main() {
+  if (params.operation == 4u && params.reduce_dim == 8u) {
+    if (gl_GlobalInvocationID.x != 0u) return;
+    // Pinned CPU ReduceOpsKernel uses F32 binary_kernel_reduce_vec, NOT the
+    // binary64 state of cumprod. Reproduce its AVX2 eight-lane/four-vector
+    // order per contiguous inner segment, then scalar tail. This avoids
+    // turning CPU overflow/underflow/Inf*zero into a finite recovered result.
+    uint segment = 1u;
+    uint expected = 1u;
+    for (int d = int(params.rank) - 1; d >= 0; --d) {
+      if (params.sizes[d] == 1u) continue;
+      if (params.strides[d] != expected) break;
+      segment *= params.sizes[d];
+      expected = segment;
+    }
+    uint result = 0x3f800000u;
+    for (uint base = 0u; base < params.reduce_numel;) {
+      uint blocks = segment / 32u;
+      if (blocks != 0u) {
+        uint acc[32];
+        for (uint j = 0u; j < 32u; ++j)
+          acc[j] = floatBitsToUint(input_data[global_product_address(base + j)]);
+        for (uint b = 1u; b < blocks; ++b)
+          for (uint j = 0u; j < 32u; ++j)
+            acc[j] = product_multiply(acc[j], floatBitsToUint(input_data[global_product_address(base + b * 32u + j)]));
+        for (uint j = 0u; j < 8u; ++j)
+          acc[j] = product_multiply(product_multiply(acc[j], acc[j + 8u]), product_multiply(acc[j + 16u], acc[j + 24u]));
+        uint partial = acc[0];
+        for (uint j = 1u; j < 8u; ++j) partial = product_multiply(partial, acc[j]);
+        result = product_multiply(result, partial);
+      }
+      for (uint j = blocks * 32u; j < segment; ++j)
+        result = product_multiply(result, floatBitsToUint(input_data[global_product_address(base + j)]));
+      // segment divides numel; the last addition reaches numel, not beyond.
+      base += segment;
+    }
+    output_data[0] = uintBitsToFloat(result);
+    return;
+  }
   if (params.operation >= 5u && params.softmax_workgroup != 0u) {
     uint row = gl_WorkGroupID.x;
     uint lane = gl_LocalInvocationID.x;
@@ -38,6 +147,7 @@ void main() {
       barrier();
     }
     maximum = softmax_partial[0];
+    barrier();
 
     float total = 0.0;
     for (uint index = lane; index < params.reduce_numel; index += 256u)
@@ -67,9 +177,9 @@ void main() {
     uint lane = gl_LocalInvocationID.x;
     uint input_base = params.storage_offset;
     float accumulator = params.operation == 4u ? 1.0 :
-                        (params.operation == 2u ? -3.402823466e+38 :
-                         (params.operation == 3u ? 3.402823466e+38 : 0.0));
-    for (uint index = lane; index < params.reduce_numel; index += 256u) {
+                        (params.operation == 2u ? uintBitsToFloat(0xff800000u) :
+                         (params.operation == 3u ? uintBitsToFloat(0x7f800000u) : 0.0));
+    for (uint index = lane; index < params.reduce_numel;) {
       uint reduced_remainder = index;
       uint input_index = input_base;
       for (int d = int(params.rank) - 1; d >= 0; --d) {
@@ -82,9 +192,12 @@ void main() {
       }
       float candidate = input_data[input_index];
       if (params.operation == 0u || params.operation == 1u) accumulator += candidate;
-      else if (params.operation == 2u) accumulator = max(accumulator, candidate);
-      else if (params.operation == 3u) accumulator = min(accumulator, candidate);
+      else if (params.operation == 2u) accumulator = extrema(accumulator, candidate, true);
+      else if (params.operation == 3u) accumulator = extrema(accumulator, candidate, false);
       else accumulator *= candidate;
+      // Subtraction guard prevents uint wrap near UINT32_MAX.
+      if (params.reduce_numel - index <= 256u) break;
+      index += 256u;
     }
     reduction_partial[lane] = accumulator;
     barrier();
@@ -93,9 +206,9 @@ void main() {
         if (params.operation == 0u || params.operation == 1u)
           reduction_partial[lane] += reduction_partial[lane + stride];
         else if (params.operation == 2u)
-          reduction_partial[lane] = max(reduction_partial[lane], reduction_partial[lane + stride]);
+          reduction_partial[lane] = extrema(reduction_partial[lane], reduction_partial[lane + stride], true);
         else if (params.operation == 3u)
-          reduction_partial[lane] = min(reduction_partial[lane], reduction_partial[lane + stride]);
+          reduction_partial[lane] = extrema(reduction_partial[lane], reduction_partial[lane + stride], false);
         else
           reduction_partial[lane] *= reduction_partial[lane + stride];
       }
@@ -141,8 +254,8 @@ void main() {
     }
   }
   float value = params.operation == 4u ? 1.0 :
-                (params.operation == 2u ? -3.402823466e+38 :
-                 (params.operation == 3u ? 3.402823466e+38 : 0.0));
+                (params.operation == 2u ? uintBitsToFloat(0xff800000u) :
+                 (params.operation == 3u ? uintBitsToFloat(0x7f800000u) : 0.0));
   uint reduced = params.reduce_numel;
   for (uint index = 0u; index < reduced; ++index) {
     uint reduced_remainder = index;
@@ -157,8 +270,8 @@ void main() {
     }
     float candidate = input_data[input_index];
     if (params.operation == 0u || params.operation == 1u) value += candidate;
-    else if (params.operation == 2u) value = max(value, candidate);
-    else if (params.operation == 3u) value = min(value, candidate);
+    else if (params.operation == 2u) value = extrema(value, candidate, true);
+    else if (params.operation == 3u) value = extrema(value, candidate, false);
     else value *= candidate;
   }
   output_data[output_index] = params.operation == 1u ? value / float(reduced) : value;

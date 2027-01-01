@@ -47,6 +47,9 @@ def main():
         ("kBoolOutputTensorTensorCode", 0, False, True),
         ("kCompoundMulCode", 4, False, False),
         ("kCompoundDivCode", 5, False, False),
+        ("kMaskedFillCode", 6, False, False),
+        ("kBoolCountCode", 7, False, False),
+        ("kDivLongCode", 8, False, False),
     ]
     with tempfile.TemporaryDirectory() as directory:
         binaries = []

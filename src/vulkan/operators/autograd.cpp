@@ -7,9 +7,12 @@
 #include "linear.h"
 #include "pooling.h"
 #include "unary.h"
+#include "vulkan_allocator.h"
 
 #include <torch/library.h>
+#include <c10/core/GradMode.h>
 
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -27,227 +30,27 @@ bool supports_multi_output_backward(const at::Tensor &tensor) {
            tensor.is_contiguous();
 }
 
-class ConvolutionAutogradFunction final
-    : public torch::autograd::Function<ConvolutionAutogradFunction> {
-  public:
-    static at::Tensor forward(torch::autograd::AutogradContext *ctx,
-                              const at::Tensor &input, const at::Tensor &weight,
-                              const c10::optional<at::Tensor> &bias,
-                              at::IntArrayRef stride, at::IntArrayRef padding,
-                              at::IntArrayRef dilation, bool transposed,
-                              at::IntArrayRef output_padding, int64_t groups) {
-        at::AutoDispatchBelowAutograd guard;
-        ctx->save_for_backward({input, weight});
-        ctx->saved_data["has_bias"] = bias.has_value();
-        return pytorch_vulkan::convolution(input, weight, bias, stride, padding,
-                                           dilation, transposed, output_padding,
-                                           groups);
-    }
-    static torch::autograd::variable_list
-    backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grads) {
-        at::AutoDispatchBelowAutograd guard;
-        if (!grads[0].defined())
-            return {at::Tensor(), at::Tensor(), at::Tensor(),
-                    at::Tensor(), at::Tensor(), at::Tensor(),
-                    at::Tensor(), at::Tensor(), at::Tensor()};
-        auto saved = ctx->get_saved_variables();
-        return {convolution_backward_input(grads[0], saved[1]),
-                convolution_backward_weight(grads[0], saved[0]),
-                ctx->saved_data["has_bias"].toBool()
-                    ? convolution_backward_bias(grads[0])
-                    : at::Tensor(),
-                at::Tensor(),
-                at::Tensor(),
-                at::Tensor(),
-                at::Tensor(),
-                at::Tensor(),
-                at::Tensor()};
-    }
-};
-class LinearAutogradFunction final
-    : public torch::autograd::Function<LinearAutogradFunction> {
-  public:
-    static at::Tensor forward(torch::autograd::AutogradContext *ctx,
-                              const at::Tensor &input, const at::Tensor &weight,
-                              const c10::optional<at::Tensor> &bias) {
-        at::AutoDispatchBelowAutograd guard;
-        ctx->save_for_backward({input, weight});
-        ctx->saved_data["has_bias"] = bias.has_value();
-        return pytorch_vulkan::linear(input, weight, bias);
-    }
-
-    static torch::autograd::variable_list
-    backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grad_outputs) {
-        at::AutoDispatchBelowAutograd guard;
-        if (!grad_outputs[0].defined())
-            return {at::Tensor(), at::Tensor(), at::Tensor()};
-        const auto saved = ctx->get_saved_variables();
-        const at::Tensor &raw_grad = grad_outputs[0];
-
-        const auto input_2d =
-            saved[0].dim() == 2
-                ? saved[0]
-                : saved[0].reshape(
-                      {saved[0].numel() / saved[0].size(-1), saved[0].size(-1)});
-        at::Tensor grad = raw_grad.dim() == 2
-                              ? raw_grad
-                              : raw_grad.reshape({input_2d.size(0), input_2d.size(1)});
-        at::Tensor grad_input;
-        if (ctx->needs_input_grad(0)) {
-            grad_input = linear_backward_input(grad, saved[1], input_2d);
-            if (saved[0].dim() != 2)
-                grad_input = grad_input.reshape(saved[0].sizes());
-        }
-        at::Tensor grad_weight;
-        if (ctx->needs_input_grad(1))
-            grad_weight = linear_backward_weight(grad, input_2d);
-        at::Tensor grad_bias;
-        if (ctx->saved_data["has_bias"].toBool() && ctx->needs_input_grad(2))
-            grad_bias = linear_backward_bias(grad);
-        return {grad_input, grad_weight, grad_bias};
-    }
-};
-
-class MmAutogradFunction final : public torch::autograd::Function<MmAutogradFunction> {
-  public:
-    static at::Tensor forward(torch::autograd::AutogradContext *ctx,
-                              const at::Tensor &mat1, const at::Tensor &mat2) {
-        at::AutoDispatchBelowAutograd guard;
-        ctx->save_for_backward({mat1, mat2});
-        return pytorch_vulkan::mm(mat1, mat2);
-    }
-
-    static torch::autograd::variable_list
-    backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grad_outputs) {
-        at::AutoDispatchBelowAutograd guard;
-        if (!grad_outputs[0].defined())
-            return {at::Tensor(), at::Tensor()};
-        const auto saved = ctx->get_saved_variables();
-        const at::Tensor &grad = grad_outputs[0];
-        return {ctx->needs_input_grad(0)
-                    ? pytorch_vulkan::mm(
-                          grad, pytorch_vulkan::transpose_contiguous_2d(saved[1]))
-                    : at::Tensor(),
-                ctx->needs_input_grad(1)
-                    ? pytorch_vulkan::mm(
-                          pytorch_vulkan::transpose_contiguous_2d(saved[0]), grad)
-                    : at::Tensor()};
-    }
-};
-
-class BmmAutogradFunction final
-    : public torch::autograd::Function<BmmAutogradFunction> {
-  public:
-    static at::Tensor forward(torch::autograd::AutogradContext *ctx,
-                              const at::Tensor &mat1, const at::Tensor &mat2) {
-        at::AutoDispatchBelowAutograd guard;
-        ctx->save_for_backward({mat1, mat2});
-        return pytorch_vulkan::bmm(mat1, mat2);
-    }
-
-    static torch::autograd::variable_list
-    backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grad_outputs) {
-        at::AutoDispatchBelowAutograd guard;
-        if (!grad_outputs[0].defined())
-            return {at::Tensor(), at::Tensor()};
-        auto saved = ctx->get_saved_variables();
-        auto grad = grad_outputs[0];
-        auto bmm_like = [](const at::Tensor &lhs, const at::Tensor &rhs,
-                           const at::Tensor &layout_like) {
-            return pytorch_vulkan::bmm_out(
-                lhs, rhs,
-                at::empty_strided(layout_like.sizes(), layout_like.strides(),
-                                  layout_like.options()));
-        };
-        auto grad_a = ctx->needs_input_grad(0)
-                          ? bmm_like(grad, saved[1].transpose(1, 2), saved[0])
-                          : at::Tensor();
-        auto grad_b = ctx->needs_input_grad(1)
-                          ? bmm_like(saved[0].transpose(1, 2), grad, saved[1])
-                          : at::Tensor();
-        return {grad_a, grad_b};
-    }
-};
-
-class AddmmAutogradFunction final
-    : public torch::autograd::Function<AddmmAutogradFunction> {
-  public:
-    static at::Tensor forward(torch::autograd::AutogradContext *ctx,
-                              const at::Tensor &self, const at::Tensor &mat1,
-                              const at::Tensor &mat2, const at::Scalar &beta,
-                              const at::Scalar &alpha) {
-        at::AutoDispatchBelowAutograd guard;
-        ctx->save_for_backward({self, mat1, mat2});
-        ctx->saved_data["beta"] = beta;
-        ctx->saved_data["alpha"] = alpha;
-        return pytorch_vulkan::addmm(self, mat1, mat2, beta, alpha);
-    }
-
-    static torch::autograd::variable_list
-    backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grad_outputs) {
-        at::AutoDispatchBelowAutograd guard;
-        if (!grad_outputs[0].defined())
-            return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor(),
-                    at::Tensor()};
-        const auto saved = ctx->get_saved_variables();
-        const at::Tensor &grad = grad_outputs[0];
-        const at::Scalar beta = ctx->saved_data["beta"].toScalar();
-        const at::Scalar alpha = ctx->saved_data["alpha"].toScalar();
-        auto scaled = [](const at::Tensor &tensor, const at::Scalar &scalar) {
-            return pointwise_tensor_scalar(tensor, scalar, PointwiseOperation::Mul,
-                                           false, "addmm backward scaling");
-        };
-        at::Tensor grad_mat1;
-        at::Tensor grad_mat2;
-        if (ctx->needs_input_grad(1)) {
-            grad_mat1 =
-                scaled(pytorch_vulkan::mm(
-                           grad, pytorch_vulkan::transpose_contiguous_2d(saved[2])),
-                       alpha);
-        }
-        if (ctx->needs_input_grad(2)) {
-            grad_mat2 =
-                scaled(pytorch_vulkan::mm(
-                           pytorch_vulkan::transpose_contiguous_2d(saved[1]), grad),
-                       alpha);
-        }
-        at::Tensor grad_self;
-        if (ctx->needs_input_grad(0)) {
-            if (grad.numel() == 0) {
-                grad_self = at::zeros(saved[0].sizes(), grad.options());
-            } else {
-                grad_self = scaled(grad, beta);
-                if (saved[0].dim() == 1)
-                    grad_self = at::sum(grad_self, {0});
-            }
-        }
-        return {grad_self, ctx->needs_input_grad(1) ? grad_mat1 : at::Tensor(),
-                ctx->needs_input_grad(2) ? grad_mat2 : at::Tensor(), at::Tensor(),
-                at::Tensor()};
-    }
-};
 class LinearReluAutogradFunction final
     : public torch::autograd::Function<LinearReluAutogradFunction> {
   public:
     static at::Tensor forward(torch::autograd::AutogradContext *ctx,
                               const at::Tensor &input, const at::Tensor &weight,
                               const at::Tensor &bias) {
+        return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         at::AutoDispatchBelowAutograd guard;
         auto output = pytorch_vulkan::linear_relu(input, weight, bias);
         ctx->save_for_backward({input, weight, output});
         return output;
+        });
     }
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grads) {
+             torch::autograd::variable_list incoming_grads) {
         at::AutoDispatchBelowAutograd guard;
-        if (!grads[0].defined())
+        if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor()};
+        return with_vulkan_operation(allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
+        auto grads = std::move(incoming_grads);
         auto saved = ctx->get_saved_variables();
         if (disable_multi_output_backward() ||
             !supports_multi_output_backward(grads[0]) ||
@@ -259,6 +62,7 @@ class LinearReluAutogradFunction final
                     linear_relu_backward_bias(grads[0], saved[2])};
         auto gradients = linear_relu_backward(grads[0], saved[0], saved[1], saved[2]);
         return {std::get<0>(gradients), std::get<1>(gradients), std::get<2>(gradients)};
+        });
     }
 };
 class AdaptiveAvgPoolAutogradFunction final
@@ -266,41 +70,27 @@ class AdaptiveAvgPoolAutogradFunction final
   public:
     static at::Tensor forward(torch::autograd::AutogradContext *ctx,
                               const at::Tensor &input, at::IntArrayRef output_size) {
+        return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         at::AutoDispatchBelowAutograd guard;
         ctx->save_for_backward({input});
         return pytorch_vulkan::adaptive_avg_pool2d(input, output_size);
+        });
     }
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grads) {
+             torch::autograd::variable_list incoming_grads) {
         at::AutoDispatchBelowAutograd guard;
-        if (!grads[0].defined())
+        if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor()};
+        return with_vulkan_operation(allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
+        auto grads = std::move(incoming_grads);
         return {pytorch_vulkan::adaptive_avg_pool2d_backward(
                     grads[0], ctx->get_saved_variables()[0]),
                 at::Tensor()};
+        });
     }
 };
 } // namespace
-
-at::Tensor autograd_linear(const at::Tensor &input, const at::Tensor &weight,
-                           const c10::optional<at::Tensor> &bias) {
-    return LinearAutogradFunction::apply(input, weight, bias);
-}
-
-at::Tensor autograd_mm(const at::Tensor &mat1, const at::Tensor &mat2) {
-    return MmAutogradFunction::apply(mat1, mat2);
-}
-
-at::Tensor autograd_bmm(const at::Tensor &mat1, const at::Tensor &mat2) {
-    return BmmAutogradFunction::apply(mat1, mat2);
-}
-
-at::Tensor autograd_addmm(const at::Tensor &self, const at::Tensor &mat1,
-                          const at::Tensor &mat2, const at::Scalar &beta,
-                          const at::Scalar &alpha) {
-    return AddmmAutogradFunction::apply(self, mat1, mat2, beta, alpha);
-}
 
 namespace {
 at::Tensor stack_raw(at::TensorList tensors, int64_t dim) {
@@ -325,11 +115,13 @@ class StackAutogradFunction final
   public:
     static at::Tensor forward(torch::autograd::AutogradContext *ctx,
                               at::TensorList tensors, int64_t dim) {
+        return with_vulkan_operation(tensors.empty() ? nullptr : allocation_runtime(tensors[0].storage().data_ptr()), [&]() -> at::Tensor {
         at::AutoDispatchBelowAutograd guard;
         std::vector<at::Tensor> saved(tensors.begin(), tensors.end());
         ctx->save_for_backward(saved);
         ctx->saved_data["dim"] = dim;
         return stack_raw(tensors, dim);
+        });
     }
 
     static torch::autograd::variable_list
@@ -351,7 +143,10 @@ class StackAutogradFunction final
 } // namespace
 
 at::Tensor autograd_stack(at::TensorList tensors, int64_t dim) {
-    return StackAutogradFunction::apply(tensors, dim);
+    if (tensors.empty()) return StackAutogradFunction::apply(tensors, dim);
+    return with_vulkan_operation(allocation_runtime(tensors[0].storage().data_ptr()), [&]() -> at::Tensor {
+        return StackAutogradFunction::apply(tensors, dim);
+    });
 }
 
 at::Tensor stack(at::TensorList tensors, int64_t dim) {
@@ -360,26 +155,22 @@ at::Tensor stack(at::TensorList tensors, int64_t dim) {
 
 at::Tensor autograd_linear_relu(const at::Tensor &input, const at::Tensor &weight,
                                 const at::Tensor &bias) {
-    return LinearReluAutogradFunction::apply(input, weight, bias);
-}
-
-at::Tensor autograd_convolution(const at::Tensor &input, const at::Tensor &weight,
-                                const c10::optional<at::Tensor> &bias,
-                                at::IntArrayRef stride, at::IntArrayRef padding,
-                                at::IntArrayRef dilation, bool transposed,
-                                at::IntArrayRef output_padding, int64_t groups) {
-    return ConvolutionAutogradFunction::apply(input, weight, bias, stride, padding,
-                                              dilation, transposed, output_padding,
-                                              groups);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+        return LinearReluAutogradFunction::apply(input, weight, bias);
+    });
 }
 
 at::Tensor autograd_adaptive_avg_pool2d(const at::Tensor &input,
                                         at::IntArrayRef output_size) {
-    return AdaptiveAvgPoolAutogradFunction::apply(input, output_size);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+        return AdaptiveAvgPoolAutogradFunction::apply(input, output_size);
+    });
 }
 
 at::Tensor autograd_neg(const at::Tensor &input) {
-    return autograd_unary_no_save<&neg_tensor, &neg_backward>(input);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+        return autograd_unary_no_save<&neg_tensor, &neg_backward>(input);
+    });
 }
 
 at::Tensor neg_backward(const at::Tensor &grad) { return neg_tensor(grad); }
@@ -481,8 +272,10 @@ at::Tensor autograd_add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
 
 at::Tensor autograd_sub_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
                                const at::Scalar &alpha) {
+    return with_vulkan_operation(allocation_runtime((lhs.device().is_cpu() ? rhs : lhs).storage().data_ptr()), [&]() -> at::Tensor {
     return autograd_binary_tensor<&sub_tensor_raw, &sub_backward_raw,
                                   &neg_sub_backward_raw>(lhs, rhs, alpha);
+    });
 }
 
 at::Tensor autograd_mul_tensor(const at::Tensor &lhs, const at::Tensor &rhs) {
@@ -498,14 +291,18 @@ at::Tensor autograd_add_scalar(const at::Tensor &tensor, const at::Scalar &scala
 
 at::Tensor autograd_sub_scalar(const at::Tensor &tensor, const at::Scalar &scalar,
                                const at::Scalar &alpha) {
+    return with_vulkan_operation(allocation_runtime(tensor.storage().data_ptr()), [&]() -> at::Tensor {
     return autograd_binary_scalar<&sub_scalar_raw, &scalar_sub_backward, false>(
         tensor, scalar, alpha);
+    });
 }
 
 at::Tensor autograd_rsub_scalar(const at::Tensor &tensor, const at::Scalar &scalar,
                                 const at::Scalar &alpha) {
+    return with_vulkan_operation(allocation_runtime(tensor.storage().data_ptr()), [&]() -> at::Tensor {
     return autograd_binary_scalar<&rsub_scalar_raw, &scalar_rsub_backward, true>(
         tensor, scalar, alpha);
+    });
 }
 
 at::Tensor autograd_mul_scalar(const at::Tensor &tensor, const at::Scalar &scalar) {
@@ -516,20 +313,28 @@ at::Tensor autograd_mul_scalar(const at::Tensor &tensor, const at::Scalar &scala
 at::Tensor autograd_abs(const at::Tensor &input) {
     if (input.scalar_type() == at::kDouble)
         return pytorch_vulkan::formatter_double_abs(input);
-    return autograd_unary_saved_input<&abs_tensor, &abs_backward_tensor>(input);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+        return autograd_unary_saved_input<&abs_tensor, &abs_backward_tensor>(input);
+    });
 }
 
 at::Tensor autograd_relu(const at::Tensor &input) {
-    return autograd_unary_saved_output<&relu_tensor, &relu_backward_tensor>(input);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+        return autograd_unary_saved_output<&relu_tensor, &relu_backward_tensor>(input);
+    });
 }
 
 at::Tensor autograd_sigmoid(const at::Tensor &input) {
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
     return autograd_unary_saved_output<&sigmoid_tensor, &sigmoid_backward_tensor>(
         input);
+    });
 }
 
 at::Tensor autograd_tanh(const at::Tensor &input) {
-    return autograd_unary_saved_output<&tanh_tensor, &tanh_backward_tensor>(input);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+        return autograd_unary_saved_output<&tanh_tensor, &tanh_backward_tensor>(input);
+    });
 }
 
 namespace {
@@ -541,25 +346,32 @@ class GeluAutogradFunction final
         at::AutoDispatchBelowAutograd guard;
         TORCH_CHECK(approximate == "tanh",
                     "Vulkan gelu supports only approximate=\"tanh\"");
+        return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         ctx->save_for_backward({input});
         return gelu_tensor(input, approximate);
+        });
     }
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
-             torch::autograd::variable_list grads) {
+             torch::autograd::variable_list incoming_grads) {
         at::AutoDispatchBelowAutograd guard;
         TORCH_CHECK(!c10::GradMode::is_enabled(),
                     "Vulkan gelu does not support higher-order gradients");
-        if (!grads[0].defined())
+        if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor()};
+        return with_vulkan_operation(allocation_runtime(incoming_grads[0].storage().data_ptr()), [&]() -> torch::autograd::variable_list {
+        auto grads = std::move(incoming_grads);
         return {gelu_backward_tensor(ctx->get_saved_variables()[0], grads[0], "tanh"),
-                at::Tensor()};
+                 at::Tensor()};
+        });
     }
 };
 } // namespace
 
 at::Tensor autograd_gelu(const at::Tensor &input, c10::string_view approximate) {
-    return GeluAutogradFunction::apply(input, approximate);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
+        return GeluAutogradFunction::apply(input, approximate);
+    });
 }
 
 } // namespace pytorch_vulkan

@@ -1,8 +1,12 @@
 #pragma once
 
+#include "vulkan_execution.h"
+#include "vulkan_lifecycle.h"
+
 #include <vulkan/vulkan.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -27,6 +31,14 @@ class VulkanPipelineCache;
 struct PipelineCacheSnapshot;
 class VulkanBuffer;
 struct VulkanTimestampSample;
+struct VulkanAsyncCopyRequest;
+
+// Internal: an exclusive staging buffer bound to one granted transfer slot. Pass
+// `staging` as an owner to defer_transfer so it lives until publication/quarantine.
+struct VulkanStagingTransfer {
+    VulkanTransferReservation reservation;
+    std::shared_ptr<VulkanBuffer> staging;
+};
 
 struct VulkanDeviceInfo {
     std::string name;
@@ -55,6 +67,7 @@ struct VulkanLiveResourceSnapshot {
     std::size_t pending_transfers = 0;
     std::size_t pending_compute = 0;
     std::size_t allocations = 0;
+    std::size_t pinned_host_allocations = 0;
 };
 
 struct VulkanTimingSnapshot {
@@ -135,8 +148,15 @@ enum class VulkanTimingCategory {
 
 class VulkanPlatform {
   public:
-    explicit VulkanPlatform(bool enable_validation = false);
+    // The second parameter is a narrow per-instance fixture seam (production
+    // default zero): it fails the given number of exclusive staging allocation
+    // attempts with std::bad_alloc after the transfer slot was granted and before
+    // any Vulkan allocation, so the wrapper's reserve-then-allocate unwind can be
+    // exercised without an invalid driver allocation.
+    explicit VulkanPlatform(bool enable_validation = false,
+                            unsigned injected_staging_allocation_failures = 0);
     ~VulkanPlatform() noexcept;
+    pytorch_vulkan::VulkanRuntimeLifecycle& runtime_lifecycle() const noexcept;
 
     static bool is_available() noexcept;
     // Diagnostic counters: availability probes construct a throwaway platform.
@@ -197,6 +217,21 @@ class VulkanPlatform {
                           uint32_t data) const;
     void copy_buffer(VkBuffer source, VkBuffer destination, VkDeviceSize size) const;
     VulkanBuffer &staging_buffer(VkDeviceSize size) const;
+    // Reserves a transfer slot (flushing an open recording and waiting under capacity
+    // pressure), THEN allocates exclusive host-visible staging. Call with no queue,
+    // transfer or execution lock held. Never aliases staging_buffer().
+    VulkanStagingTransfer reserve_transfer(VkDeviceSize bytes) const;
+    // No locks held by caller. Reservation pressure flushes the shared compute
+    // lifecycle. Pinned routes reserve only a slot, not a staging allocation.
+    VulkanTransferReservation reserve_transfer_slot() const;
+    // Host maintenance is unlocked; host records attach→record→submit under the
+    // queue lock. D2D uses the compute lifecycle/lease callbacks, id 0 and no slot.
+    VulkanCompletionId enqueue_async_copy(VulkanAsyncCopyRequest &&request) const;
+    // Definition exists ONLY in the native transfer test translation unit. Keep
+    // this declaration unconditional so the platform class is ODR-identical.
+    VulkanCompletionId enqueue_async_copy_for_testing(
+        VulkanAsyncCopyRequest &&request,
+        const std::function<void(VkCommandBuffer)> &record_override) const;
     VulkanTimingSnapshot timing_snapshot() const;
     void reset_timing() const;
     void record_timing(VulkanTimingCategory category, double seconds) const;
@@ -205,6 +240,12 @@ class VulkanPlatform {
     bool supports_bool_pointwise() const;
     bool supports_formatter_double() const;
     VulkanExecutionContext &execution_context() const;
+    bool query_execution() const;
+    void synchronize_execution() const;
+    pytorch_vulkan::VulkanQuiescence lifecycle_snapshot() const;
+    void synchronize_execution_until(pytorch_vulkan::VulkanHostTime,
+                                    const pytorch_vulkan::VulkanHostClock &) const;
+    void destroy_empty_native_services();
     VulkanShaderRegistry &shader_registry() const;
     VulkanPipelineCache &pipeline_cache() const;
     PipelineCacheSnapshot pipeline_cache_snapshot() const;
@@ -214,6 +255,8 @@ class VulkanPlatform {
     VulkanLiveResourceSnapshot live_resource_snapshot() const;
     void record_allocation_created() const;
     void record_allocation_destroyed() const;
+    void record_pinned_host_allocation_created() const;
+    void record_pinned_host_allocation_destroyed() const;
     bool timestamp_queries_supported() const;
     std::string timestamp_query_support_reason() const;
     std::vector<VulkanTimestampSample> timestamp_samples() const;
@@ -222,6 +265,13 @@ class VulkanPlatform {
     std::size_t timestamp_query_in_use() const;
     bool timestamp_query_quarantined() const;
     bool async_execution_enabled() const;
+    // Test-only observation hold, never a GPU wait/event. While held tests may
+    // only enqueue, query and drop references; release BEFORE blocking public
+    // operations/host access (host acquisition otherwise repeats indefinitely).
+    void set_completion_hold_for_testing(bool hold) const;
+    std::size_t completion_hold_expiry_count_for_testing() const;
+    std::size_t execution_fence_wait_count() const;
+    std::size_t transfer_reservation_wait_count() const;
 
   private:
     using PendingTransferResources = VulkanPendingTransferResources;
@@ -230,7 +280,19 @@ class VulkanPlatform {
     bool
     record_copy_in_training_step(const std::vector<VulkanBufferCopy> &copies) const;
     friend class VulkanCompute;
+    friend class VulkanExecutionContext;
+    VulkanExecutionOps counting_execution_ops(VulkanExecutionOps ops) const;
+    bool completion_held() const;
+    void wait_completion_hold() const;
+    bool expire_completion_hold_locked() const;
+    VulkanCompletionId enqueue_async_copy_impl(
+        VulkanAsyncCopyRequest &&request,
+        const std::function<void(VkCommandBuffer)> &record_override) const;
+    static constexpr unsigned kCompletionHoldMaxMs = 20000;
 
+    // Declared before services so host accounting outlives their destruction.
+    mutable pytorch_vulkan::VulkanRuntimeLifecycle runtime_lifecycle_{
+        pytorch_vulkan::vulkan_host_clock()};
     VkInstance instance_ = VK_NULL_HANDLE;
     mutable std::unique_ptr<VulkanCompute> compute_;
     mutable std::unique_ptr<VulkanExecutionContext> execution_;
@@ -241,6 +303,7 @@ class VulkanPlatform {
     VkQueue compute_queue_ = VK_NULL_HANDLE;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     bool async_execution_enabled_ = false;
+    bool native_services_destroyed_ = false;
     VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;
     bool validation_enabled_ = false;
     bool bool_pointwise_supported_ = false;
@@ -264,6 +327,17 @@ class VulkanPlatform {
     mutable std::atomic<std::size_t> compute_wait_count_{0};
     mutable std::atomic<int> device_loss_result_{static_cast<int>(VK_SUCCESS)};
     mutable std::atomic<std::size_t> live_allocation_count_{0};
+    mutable std::atomic<std::size_t> live_pinned_host_allocation_count_{0};
+    // Remaining injected exclusive-staging allocation failures (fixture seam, zero
+    // in production). Each wrapper reserve consumes at most one unit.
+    mutable std::atomic<unsigned> staging_allocation_failures_{0};
+    mutable std::atomic<std::size_t> execution_fence_wait_count_{0};
+    mutable std::atomic<std::size_t> transfer_reservation_wait_count_{0};
+    mutable std::atomic<bool> completion_hold_{false};
+    mutable std::mutex completion_hold_mutex_;
+    mutable std::condition_variable completion_hold_cv_;
+    mutable std::chrono::steady_clock::time_point completion_hold_deadline_{};
+    mutable std::size_t completion_hold_expiry_count_ = 0;
     mutable std::unique_ptr<VulkanBuffer> staging_buffer_;
     mutable VulkanTimingCounters timing_;
 };
@@ -280,5 +354,8 @@ void register_fork_state_handler();
 void ensure_process_local_vulkan();
 
 std::shared_ptr<VulkanPlatform> platform();
+
+// Real queue/execution/reservation snapshot and empty-only native teardown.
+VulkanLifecycleRoot make_vulkan_lifecycle_root(std::shared_ptr<VulkanPlatform>);
 
 } // namespace pytorch_vulkan

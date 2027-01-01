@@ -9,10 +9,12 @@
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
 
+#include <ATen/ExpandUtils.h>
 #include <c10/core/DeviceType.h>
 #include <c10/util/Exception.h>
 #include <torch/library.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -72,7 +74,7 @@ pytorch_vulkan::VulkanTensorLayout validate_binary_layout(const at::Tensor &tens
 
 void validate(const at::Tensor &lhs, const at::Tensor &rhs, const at::Scalar &alpha,
               pytorch_vulkan::PointwiseOperation operation,
-              const char *operation_name) {
+              const char *operation_name, bool allow_broadcast = false) {
     TORCH_CHECK(!(lhs.device().is_cpu() && rhs.device().is_cpu()), "Vulkan ",
                 operation_name, " requires a Vulkan operand");
     TORCH_CHECK(!(lhs.device().is_cpu() && lhs.dim() == 0) &&
@@ -91,7 +93,8 @@ void validate(const at::Tensor &lhs, const at::Tensor &rhs, const at::Scalar &al
                 operation_name, " requires strided tensors");
     pytorch_vulkan::validate_binary_dtypes(lhs.scalar_type(), rhs.scalar_type(),
                                            operation, operation_name);
-    TORCH_CHECK(lhs.sizes().equals(rhs.sizes()), "Vulkan ", operation_name,
+    TORCH_CHECK(allow_broadcast || lhs.sizes().equals(rhs.sizes()), "Vulkan ",
+                operation_name,
                 " requires equal tensor sizes; broadcasting is unsupported");
     (void)validate_binary_layout(lhs, operation_name);
     (void)validate_binary_layout(rhs, operation_name);
@@ -101,10 +104,17 @@ float scalar_to_float(const at::Scalar &scalar, const char *operation_name) {
     TORCH_CHECK(!scalar.isComplex(), "Vulkan ", operation_name,
                 " requires a real numeric scalar");
     try {
+        // Keep the double conversion only for validation. The value sent to the
+        // float32 shader must follow PyTorch Scalar's storage-type-aware cast;
+        // routing int64 through double can round an integer twice at an f32
+        // midpoint.
         const double value = scalar.toDouble();
         TORCH_CHECK(std::isfinite(value), "Vulkan ", operation_name,
                     " does not support non-finite scalar values");
-        const float result = static_cast<float>(value);
+        TORCH_CHECK(std::abs(value) <= std::numeric_limits<float>::max(),
+                    "Vulkan ", operation_name,
+                    " scalar is outside float32 range");
+        const float result = scalar.toFloat();
         TORCH_CHECK(std::isfinite(result), "Vulkan ", operation_name,
                     " scalar is outside float32 range");
         TORCH_CHECK(value == 0.0 || result != 0.0, "Vulkan ", operation_name,
@@ -120,8 +130,10 @@ float scalar_to_float(const at::Scalar &scalar, const char *operation_name) {
 
 at::Tensor dispatch_tensor_scalar(const at::Tensor &tensor, float scalar,
                                   pytorch_vulkan::PointwiseOperation operation,
-                                  bool scalar_left, const char *operation_name) {
+                                  bool scalar_left, const char *operation_name,
+                                  float alpha = 1.0F) {
     const auto tensor_layout = validate_tensor(tensor, operation, operation_name);
+    return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(tensor.storage().data_ptr()), [&]() -> at::Tensor {
     at::Tensor output =
         at::empty(tensor.sizes(), tensor.options().device(tensor.device()));
     const auto output_layout = validate_tensor(output, operation, operation_name);
@@ -150,13 +162,14 @@ at::Tensor dispatch_tensor_scalar(const at::Tensor &tensor, float scalar,
     if (scalar_left) {
         tensor_platform.compute().scalar_tensor(scalar, tensor_buffer.buffer(),
                                                 tensor_layout, output_buffer.buffer(),
-                                                output_layout, op);
+                                                output_layout, op, false, alpha);
     } else {
         tensor_platform.compute().tensor_scalar(tensor_buffer.buffer(), tensor_layout,
                                                 output_buffer.buffer(), output_layout,
-                                                scalar, op);
+                                                scalar, op, false, alpha);
     }
     return output;
+    });
 }
 
 } // namespace
@@ -172,18 +185,49 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
     const bool rhs_wrapped_number = rhs.device().is_cpu() && rhs.dim() == 0 &&
                                     rhs.unsafeGetTensorImpl()->is_wrapped_number();
     if (!lhs_wrapped_number && !rhs_wrapped_number) {
-        validate(lhs, rhs, alpha, operation, operation_name);
+        const bool broadcast_f32 =
+            (operation == PointwiseOperation::Mul || operation == PointwiseOperation::Div) &&
+            lhs.scalar_type() == at::kFloat && rhs.scalar_type() == at::kFloat;
+        validate(lhs, rhs, alpha, operation, operation_name, broadcast_f32);
+        const at::DimVector output_sizes = broadcast_f32
+            ? at::infer_size_dimvector(lhs.sizes(), rhs.sizes())
+            : at::DimVector(lhs.sizes());
+        TORCH_CHECK(output_sizes.size() <= 8, "Vulkan ", operation_name,
+                    " supports ranks up to 8");
+        const bool empty_output =
+            std::find(output_sizes.begin(), output_sizes.end(), 0) !=
+            output_sizes.end();
+        if (!empty_output) {
+            uint64_t output_numel = 1;
+            for (const int64_t size : output_sizes) {
+                TORCH_CHECK(size >= 0 &&
+                                static_cast<uint64_t>(size) <=
+                                    std::numeric_limits<uint32_t>::max() /
+                                        output_numel,
+                            "Vulkan ", operation_name,
+                            " element count exceeds the supported range");
+                output_numel *= static_cast<uint64_t>(size);
+            }
+        }
+        return with_vulkan_operation(allocation_runtime(lhs.storage().data_ptr()), [&]() -> at::Tensor {
+        const at::Tensor expanded_lhs = lhs.sizes().equals(output_sizes)
+            ? lhs
+            : lhs.expand(output_sizes);
+        const at::Tensor expanded_rhs = rhs.sizes().equals(output_sizes)
+            ? rhs
+            : rhs.expand(output_sizes);
         const bool uses_bool = pointwise_uses_bool(lhs.scalar_type(), operation);
         validate_pointwise_device_capability(
             uses_bool,
             !uses_bool ||
                 allocation_platform(lhs.storage().data_ptr()).supports_bool_pointwise(),
             operation_name);
-        at::Tensor output = at::empty(lhs.sizes(), lhs.options().device(lhs.device()));
+        at::Tensor output =
+            at::empty(output_sizes, lhs.options().device(lhs.device()));
         const auto lhs_layout =
-            pytorch_vulkan::inspect_vulkan_tensor_layout(lhs, operation_name);
+            pytorch_vulkan::inspect_vulkan_tensor_layout(expanded_lhs, operation_name);
         const auto rhs_layout =
-            pytorch_vulkan::inspect_vulkan_tensor_layout(rhs, operation_name);
+            pytorch_vulkan::inspect_vulkan_tensor_layout(expanded_rhs, operation_name);
         const auto output_layout =
             pytorch_vulkan::inspect_vulkan_tensor_layout(output, operation_name);
         if (lhs_layout.numel == 0) {
@@ -213,17 +257,31 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
             pointwise_uses_bool(lhs.scalar_type(), operation),
             scalar_to_float(alpha, operation_name));
         return output;
+        });
     }
-    TORCH_CHECK(operation == PointwiseOperation::Mul || alpha.toDouble() == 1.0,
-                "Vulkan ", operation_name, " supports only alpha == 1");
     TORCH_CHECK(lhs_wrapped_number != rhs_wrapped_number, "Vulkan ", operation_name,
                 " requires one Python numeric scalar and one Vulkan tensor; scalar "
                 "operand is unsupported");
+    at::Scalar scalar = lhs_wrapped_number ? lhs.item() : rhs.item();
+    float alpha_value = 1.0F;
+    if (operation == PointwiseOperation::Add && alpha.toDouble() != 1.0) {
+        alpha_value = scalar_to_float(alpha, operation_name);
+        const float scalar_value = scalar_to_float(scalar, operation_name);
+        if (lhs_wrapped_number) {
+            return dispatch_tensor_scalar(rhs, scalar_value, operation,
+                                          true, operation_name, alpha_value);
+        }
+        return dispatch_tensor_scalar(lhs, scalar_value, operation,
+                                      false, operation_name, alpha_value);
+    } else {
+        TORCH_CHECK(operation == PointwiseOperation::Mul || alpha.toDouble() == 1.0,
+                    "Vulkan ", operation_name, " supports only alpha == 1");
+    }
     if (lhs_wrapped_number) {
-        return pointwise_tensor_scalar(rhs, lhs.item(), operation, true,
+        return pointwise_tensor_scalar(rhs, scalar, operation, true,
                                        operation_name);
     }
-    return pointwise_tensor_scalar(lhs, rhs.item(), operation, false, operation_name);
+    return pointwise_tensor_scalar(lhs, scalar, operation, false, operation_name);
 }
 
 at::Tensor add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
@@ -232,6 +290,8 @@ at::Tensor add_tensor(const at::Tensor &lhs, const at::Tensor &rhs,
 }
 
 at::Tensor div_tensor(const at::Tensor &lhs, const at::Tensor &rhs) {
+    if (rhs.device().type() == c10::DeviceType::PrivateUse1)
+        return pointwise_tensor_operands(lhs, rhs, 1, PointwiseOperation::Div, "div");
     TORCH_CHECK(rhs.device().is_cpu() && rhs.dim() == 0,
                 "Vulkan div supports only a Python scalar denominator");
     return pointwise_tensor_scalar(lhs, rhs.item(), PointwiseOperation::Div, false,
@@ -247,9 +307,10 @@ at::Tensor pointwise_tensor_scalar(const at::Tensor &tensor, const at::Scalar &s
 
 at::Tensor add_scalar(const at::Tensor &tensor, const at::Scalar &scalar,
                       const at::Scalar &alpha) {
-    TORCH_CHECK(alpha.toDouble() == 1.0, "Vulkan add supports only alpha == 1");
-    return pointwise_tensor_scalar(tensor, scalar, PointwiseOperation::Add, false,
-                                   "add");
+    const float alpha_value = scalar_to_float(alpha, "add");
+    const float scalar_value = scalar_to_float(scalar, "add");
+    return dispatch_tensor_scalar(tensor, scalar_value, PointwiseOperation::Add,
+                                  false, "add", alpha_value);
 }
 
 at::Tensor &add_out(const at::Tensor &lhs, const at::Tensor &rhs,
@@ -267,7 +328,7 @@ at::Tensor &add_scalar_out(const at::Tensor &tensor, const at::Scalar &scalar,
 at::Tensor &add_inplace_tensor(at::Tensor &self, const at::Tensor &other,
                                const at::Scalar &alpha) {
     return pytorch_vulkan::dispatch_tensor_tensor_alias(
-        self, other, alpha, pytorch_vulkan::PointwiseOperation::Add, "add_");
+        self, other, alpha, pytorch_vulkan::PointwiseOperation::Add, "add_", true);
 }
 
 at::Tensor &add_inplace_scalar(at::Tensor &self, const at::Scalar &other,
@@ -305,9 +366,4 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
     m.impl("fill_.Scalar", &pytorch_vulkan::dispatch_fill);
     m.impl("lerp.Scalar_out", &pytorch_vulkan::lerp_scalar_out);
     m.impl("lerp_.Scalar", &pytorch_vulkan::lerp_scalar_inplace);
-}
-
-TORCH_LIBRARY_IMPL(aten, AutogradPrivateUse1, m) {
-    m.impl("add.Tensor", &pytorch_vulkan::autograd_add_tensor);
-    m.impl("add.Scalar", &pytorch_vulkan::autograd_add_scalar);
 }

@@ -89,6 +89,7 @@ def test_default_rnn_fixture_hidden_256_training_path(vulkan_backend):
     fixture, cpu, model, cpu_inputs, inputs, cpu_target, target = _pair(vulkan_backend)
     cpu_optimizer = torch.optim.SGD(cpu.parameters(), lr=0.01)
     optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+    pytorch_vulkan._C.synchronize()
     pytorch_vulkan._C.reset_execution_counters()
     cpu_output = cpu(cpu_inputs)
     cpu_loss = fixture.loss(cpu_output, cpu_target)

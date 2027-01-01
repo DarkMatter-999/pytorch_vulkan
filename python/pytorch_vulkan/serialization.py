@@ -132,7 +132,11 @@ def save(obj, file):
             storage_id = value.untyped_storage()._cdata
             if storage_id not in storage_ids:
                 owner = _storage_owner(value)
-                cpu_owner = torch.empty(owner.numel(), dtype=value.dtype).copy_(owner)
+                # Materialize with the owner's shape first: copy_ does not
+                # flatten a multidimensional source into a 1-D destination.
+                # Flatten only after the device-to-host copy so serialized
+                # storage remains a contiguous byte/value sequence.
+                cpu_owner = owner.cpu().reshape(-1)
                 storage_ids[storage_id] = len(storages)
                 storages.append({
                     "dtype": "float32",

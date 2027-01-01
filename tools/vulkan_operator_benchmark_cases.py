@@ -9,7 +9,7 @@ from tools.validate_vulkan_capabilities import (
     _source_registration_inventory,
     load_manifest,
 )
-
+from tools.vulkan_capability_declarations import STOCK_COMPOSITE_ROUTES
 
 CASE_SCHEMA_VERSION = 1
 
@@ -135,6 +135,10 @@ def load_operator_cases(root: Path) -> dict:
     entries = []
     for capability in manifest["entries"]:
         schema = capability["schema"]
+        # The capability manifest also records audited schemas absent from the
+        # installed dispatcher; they are not operator benchmark cases.
+        if capability.get("reason") == "schema_absent_from_pytorch_dispatcher":
+            continue
         execution = capability["execution_contract"]
         if schema in _CASE_SCHEMAS:
             status, reason = "measurable", "case factory available"
@@ -145,6 +149,19 @@ def load_operator_cases(root: Path) -> dict:
         entries.append(
             {"schema": schema, "family": _family(schema), "status": status, "reason": reason}
         )
+    # Runtime-qualified reductions cannot be promoted while historical source
+    # pins reject generation. Keep these exact declared registrations visible
+    # but non-comparable; neither invent benchmark adapters nor accept arbitrary
+    # undeclared registrations as benchmarkable.
+    from tools.vulkan_capability_declarations import REDUCTION_PENDING_PUBLICATION
+    published = {entry['schema'] for entry in entries}
+    source, _ = _source_registration_inventory(root)
+    for schema in sorted((set(REDUCTION_PENDING_PUBLICATION) & source) - published):
+        entries.append({
+            'schema': schema, 'family': _family(schema),
+            'status': 'non_comparable',
+            'reason': 'runtime qualification pending capability promotion; no benchmark adapter',
+        })
     for schema in sorted(_custom_registration_inventory(root)):
         if schema not in {entry["schema"] for entry in entries}:
             measurable = schema in _CASE_SCHEMAS
@@ -169,7 +186,7 @@ def load_operator_cases(root: Path) -> dict:
         for capability in manifest["entries"]
         if capability["execution_contract"] == "deferred_before_vulkan"
     }
-    registered_schemas = aten_registrations | custom_registrations
+    registered_schemas = aten_registrations | custom_registrations | set(STOCK_COMPOSITE_ROUTES)
     unregistered_deferred_schemas = deferred_schemas - registered_schemas
     registered_catalog = {
         "entries": [
@@ -179,14 +196,15 @@ def load_operator_cases(root: Path) -> dict:
         ]
     }
     validate_operator_coverage(
-        registered_catalog, aten_registrations, custom_registrations
+        registered_catalog, aten_registrations, custom_registrations,
+        stock_composite_routes=set(STOCK_COMPOSITE_ROUTES),
     )
     return catalog
 
 
 def _runtime():
-    import torch
     import pytorch_vulkan
+    import torch
 
     if not pytorch_vulkan.is_available():
         raise RuntimeError("no suitable Vulkan device is available")
@@ -614,7 +632,11 @@ def iter_cases(catalog: dict, profiles=("small", "large")):
 
 
 def validate_operator_coverage(
-    catalog: dict, aten_registrations: set[str], custom_registrations: set[str]
+    catalog: dict,
+    aten_registrations: set[str],
+    custom_registrations: set[str],
+    *,
+    stock_composite_routes: set[str] | None = None,
 ) -> None:
     entries = catalog.get("entries")
     if not isinstance(entries, list):
@@ -625,7 +647,7 @@ def validate_operator_coverage(
     for index, entry in enumerate(entries):
         if entry.get("status") == "non_comparable" and not entry.get("reason", "").strip():
             raise ValueError(f"catalog entry {index} non_comparable status requires a reason")
-    expected = set(aten_registrations) | set(custom_registrations)
+    expected = set(aten_registrations) | set(custom_registrations) | (stock_composite_routes or set())
     actual = set(schemas)
     missing = sorted(expected - actual)
     extra = sorted(actual - expected)

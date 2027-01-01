@@ -1,6 +1,8 @@
 #include "formatter_double.h"
 
 #include "binary.h"
+#include "reduction_support.h"
+#include "reduction.h"
 #include "unary.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
@@ -54,6 +56,7 @@ at::Tensor dispatch(const at::Tensor &input, uint32_t operation, const char *nam
                     const at::Tensor *rhs_tensor = nullptr) {
     validate(input, name);
     const uint32_t count = checked_count(input, name);
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
     at::Tensor output =
         at::empty(reduction_output ? at::IntArrayRef{} : input.sizes(),
                   input.options().dtype(bool_output ? at::kBool : at::kDouble));
@@ -79,6 +82,7 @@ at::Tensor dispatch(const at::Tensor &input, uint32_t operation, const char *nam
         allocation_buffer(output_data).buffer(), input_bytes, rhs_bytes, output_bytes,
         count, operation, scalar, output_numel, bool_output);
     return output;
+    });
 }
 
 } // namespace
@@ -87,12 +91,19 @@ at::Tensor formatter_double_abs(const at::Tensor &input) {
     return dispatch(input, kAbs, "abs");
 }
 at::Tensor formatter_double_min(const at::Tensor &input) {
+    if (input.scalar_type() == at::kFloat)
+        return global_min(input);
     return dispatch(input, kMin, "min", false, 0.0, 1, true);
 }
 at::Tensor formatter_double_max(const at::Tensor &input) {
+    if (input.scalar_type() == at::kFloat)
+        return global_max(input);
     return dispatch(input, kMax, "max", false, 0.0, 1, true);
 }
 at::Tensor formatter_double_div(const at::Tensor &input, const at::Tensor &other) {
+    if (input.scalar_type() == at::kFloat && other.scalar_type() == at::kLong &&
+        other.device() == c10::Device(c10::DeviceType::PrivateUse1, 0) && other.dim() == 0)
+        return reduction_div_long_scalar(input, other);
     if (input.scalar_type() == at::kFloat)
         return pytorch_vulkan::div_tensor(input, other);
     validate(input, "div.Tensor");
@@ -118,7 +129,8 @@ at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other)
         TORCH_CHECK(
             (input.storage_offset() == 0 || input.dim() == 0) &&
                 (other.storage_offset() == 0 || other.dim() == 0),
-            "Vulkan ne.Tensor does not support tensors with non-zero storage_offset()");
+                "Vulkan ne.Tensor does not support tensors with non-zero storage_offset()");
+        return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         at::Tensor output = at::empty(input.sizes(), input.options().dtype(at::kBool));
         const auto count = checked_count(input, "ne.Tensor");
         const auto bytes = static_cast<VkDeviceSize>(count) * sizeof(float);
@@ -140,6 +152,7 @@ at::Tensor formatter_double_ne(const at::Tensor &input, const at::Tensor &other)
             allocation_buffer(out).buffer(),
             inspect_vulkan_tensor_layout(output, "ne output"), 10);
         return output;
+        });
     }
     validate(input, "ne.Tensor");
     validate(other, "ne.Tensor");
@@ -171,6 +184,14 @@ at::Scalar formatter_double_local_scalar_dense(const at::Tensor &input) {
             input.device().type() == c10::DeviceType::PrivateUse1 &&
             input.device().index() == 0 && input.dim() == 0 && input.is_contiguous(),
         "Vulkan formatter _local_scalar_dense requires a contiguous scalar");
+    // Produced Bool scalars drive upstream non-CUDA control flow (notably
+    // evenly_distribute_backward). Private recording has not qualified this
+    // host control read: never inspect an unsubmitted produced Bool buffer.
+    TORCH_CHECK(input.scalar_type() != at::kBool ||
+                    !allocation_platform(input.storage().data_ptr())
+                         .compute().training_step_active(),
+                "Vulkan Bool scalar control readback is unsupported during "
+                "private training recording; end the recording scope first");
     at::Tensor cpu = at::empty({}, input.options().device(c10::kCPU));
     formatter_presentation_copy(cpu, input);
     return cpu.item();

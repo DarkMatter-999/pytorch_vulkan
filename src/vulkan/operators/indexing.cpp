@@ -25,6 +25,7 @@ at::Tensor argmax_tensor_impl(const at::Tensor &input, c10::optional<int64_t> di
     TORCH_CHECK(input.dim() > 0,
                 "Vulkan argmax does not support zero-dimensional inputs");
     validate_operator_rank(input.dim(), "argmax");
+    return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
     if (!dim) {
         const auto original_layout = inspect_vulkan_tensor_layout(input, "argmax");
         TORCH_CHECK(original_layout.internal_overlap == VulkanOverlap::No,
@@ -99,9 +100,83 @@ at::Tensor argmax_tensor_impl(const at::Tensor &input, c10::optional<int64_t> di
                               static_cast<uint32_t>(input.size(reduce_dim)),
                               static_cast<uint32_t>(output_numel));
     return output;
+    });
 }
 
 } // namespace
+
+at::Tensor nonzero_tensor(const at::Tensor &input) {
+    TORCH_CHECK(input.device() == c10::Device(c10::DeviceType::PrivateUse1, 0),
+                "Vulkan nonzero requires vk:0");
+    TORCH_CHECK(input.scalar_type() == at::kBool || input.scalar_type() == at::kFloat,
+                "Vulkan nonzero supports only Bool and float32 dtype");
+    TORCH_CHECK(input.dim() <= 8, "Vulkan nonzero supports ranks up to 8");
+    const auto layout = inspect_vulkan_tensor_layout(input, "nonzero");
+    TORCH_CHECK(!layout.numel || layout.internal_overlap == VulkanOverlap::No,
+                "Vulkan nonzero rejects overlapping input");
+    // Byte loads reconstruct native F32 without optional Float64/Int64 features.
+    const uint16_t one = 1;
+    TORCH_CHECK(*reinterpret_cast<const uint8_t *>(&one) == 1,
+                "Vulkan nonzero requires little-endian storage");
+    TORCH_CHECK(layout.byte_offset + layout.byte_range <= std::numeric_limits<uint32_t>::max(),
+                "Vulkan nonzero input byte range exceeds uint32 bounds");
+    const auto &data = input.storage().data_ptr();
+    // Even empty calls conservatively reject recording: no dynamic metadata read
+    // may observe unsubmitted staging (see the Bool control recording contract).
+    auto active_platform = layout.allocation_bytes ? nullptr : platform();
+    const auto &device = layout.allocation_bytes ? allocation_platform(data) : *active_platform;
+    TORCH_CHECK(!device.compute().training_step_active(),
+                "Vulkan nonzero metadata readback is unsupported during private training recording");
+    TORCH_CHECK(device.supports_bool_pointwise(),
+                "Vulkan nonzero requires bool pointwise capability");
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(device.physical_device(), &properties);
+    TORCH_CHECK(layout.allocation_bytes <= properties.limits.maxStorageBufferRange,
+                "Vulkan nonzero input exceeds storage buffer range");
+    return with_vulkan_operation(device.runtime_lifecycle(), [&]() {
+        int64_t selected = 0;
+        if (layout.numel) {
+            at::Tensor count;
+            {
+                VulkanCountAllocationGuard guard;
+                count = at::empty({}, input.options().dtype(at::kLong));
+            }
+            TORCH_CHECK(&device == &allocation_platform(count.storage().data_ptr()),
+                        "Vulkan nonzero count requires one platform");
+            device.compute().nonzero(allocation_buffer(data).buffer(), layout,
+                allocation_buffer(count.storage().data_ptr()).buffer(),
+                inspect_vulkan_tensor_layout(count, "nonzero count"), false);
+            // Only this eight-byte sizing metadata leaves the device. Submit and
+            // synchronize explicitly before the presentation/copy route is used.
+            device.synchronize_execution();
+            selected = count.cpu().item<int64_t>();
+        }
+        TORCH_CHECK(selected >= 0 && selected <= layout.numel,
+                    "Vulkan nonzero count exceeds input bounds");
+        const uint64_t coordinates = static_cast<uint64_t>(selected) * input.dim();
+        // The shader addresses pairs of uint32 words. Check before allocation
+        // and coordinate work; uint64 multiplication above is bounded by 8*UINT32_MAX.
+        TORCH_CHECK(coordinates <= std::numeric_limits<uint32_t>::max() / 2 &&
+                    coordinates <= std::numeric_limits<size_t>::max() / sizeof(int64_t),
+                    "Vulkan nonzero output byte count exceeds address bounds");
+        TORCH_CHECK(coordinates * sizeof(int64_t) <= properties.limits.maxStorageBufferRange,
+                    "Vulkan nonzero output exceeds storage buffer range");
+        at::Tensor output;
+        {
+            VulkanIndexOutputAllocationGuard guard;
+            output = at::empty({selected, input.dim()}, input.options().dtype(at::kLong));
+        }
+        if (coordinates) {
+            const auto &out_data = output.storage().data_ptr();
+            TORCH_CHECK(&device == &allocation_platform(out_data),
+                        "Vulkan nonzero requires one platform");
+            device.compute().nonzero(allocation_buffer(data).buffer(), layout,
+                allocation_buffer(out_data).buffer(),
+                inspect_vulkan_tensor_layout(output, "nonzero coordinates"), true);
+        }
+        return output;
+    });
+}
 
 at::Tensor argmax_tensor(const at::Tensor &input, c10::optional<int64_t> dim,
                          bool keepdim) {
@@ -139,6 +214,7 @@ at::Tensor &argmax_out(const at::Tensor &input, c10::optional<int64_t> dim,
 } // namespace pytorch_vulkan
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
+    m.impl("nonzero", &pytorch_vulkan::nonzero_tensor);
     m.impl("argmax", &pytorch_vulkan::argmax_tensor);
     m.impl("argmax.out", &pytorch_vulkan::argmax_out);
 }

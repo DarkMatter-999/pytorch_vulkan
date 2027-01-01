@@ -1,9 +1,8 @@
-from pathlib import Path
 import copy
 import importlib.util
+from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).parents[2]
 _BENCHMARK_SPEC = importlib.util.spec_from_file_location(
@@ -138,18 +137,24 @@ def test_measure_case_pairs_inputs_alternates_order_and_excludes_warmups():
     assert all(cpu == vulkan and cpu is not vulkan for cpu, vulkan in case["payload_pairs"])
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [(None, "sync"), ("1", "async"), ("0", "sync"), ("true", "sync")],
-)
-def test_operator_result_records_selected_execution_mode(monkeypatch, value, expected):
+def test_operator_result_records_selected_execution_mode():
+    """The reported mode is the one the backend latched, not a re-read of the environment.
+
+    Execution mode is chosen once in the VulkanPlatform constructor, so it
+    cannot be varied by changing the environment after import. Selection from
+    the environment is covered where a fresh process is constructed, in
+    test_vulkan_async_execution.py.
+    """
     from tools import vulkan_operator_benchmark as benchmark
 
-    if value is None:
-        monkeypatch.delenv("PYTORCH_VULKAN_ASYNC_EXECUTION", raising=False)
-    else:
-        monkeypatch.setenv("PYTORCH_VULKAN_ASYNC_EXECUTION", value)
-    assert benchmark._requested_execution_mode() == expected
+    assert benchmark._requested_execution_mode() in {"sync", "async"}
+
+
+def test_training_benchmark_records_the_latched_execution_mode():
+    """The training benchmark must not re-derive the mode selection rule either."""
+    from tools import vulkan_training_benchmark as benchmark
+
+    assert benchmark._C.execution_mode() in {"sync", "async"}
 
 
 def test_operator_host_sample_includes_explicit_completion(monkeypatch):
@@ -384,6 +389,7 @@ def test_representative_family_cases_match_cpu(schema):
 )
 def test_masked_select_profiles_have_deterministic_shapes_and_density(profile, size, selected):
     import torch
+
     from tools.vulkan_operator_benchmark_cases import _arguments
 
     values, mask = _arguments(torch, "aten::masked_select.default", profile, 42)
@@ -419,8 +425,9 @@ def test_masked_select_catalog_exposes_density_profiles_without_changing_other_o
 
 
 def test_masked_select_prepare_pair_reuses_vulkan_mask_for_same_seed():
-    import torch
     import pytorch_vulkan
+    import torch
+
     from tools.vulkan_operator_benchmark_cases import build_case
 
     case = build_case("aten::masked_select.default", "wide_half", seed=123)
@@ -438,8 +445,8 @@ def test_masked_select_prepare_pair_reuses_vulkan_mask_for_same_seed():
 
 
 def test_masked_select_zero_profile_runs_with_empty_parity_and_no_dispatch():
-    import torch
     import pytorch_vulkan
+
     from tools.vulkan_operator_benchmark_cases import build_case
 
     case = build_case("aten::masked_select.default", "zero", seed=1729)
@@ -456,6 +463,7 @@ def test_masked_select_zero_profile_runs_with_empty_parity_and_no_dispatch():
 
 
 def test_iter_cases_accounts_for_catalog_entries_and_backward_cases():
+    from tools.validate_vulkan_capabilities import _source_registration_inventory
     from tools.vulkan_operator_benchmark_cases import iter_cases, load_operator_cases
 
     catalog = load_operator_cases(ROOT)
@@ -466,11 +474,16 @@ def test_iter_cases_accounts_for_catalog_entries_and_backward_cases():
     }
     assert any(case.get("phase") == "backward" for case in cases)
     assert all(case.get("reason") for case in cases if case["status"] == "non_comparable")
-    add_scalar_inplace = next(
-        case for case in cases if case["schema"] == "aten::add_.Scalar"
-    )
-    assert add_scalar_inplace["status"] == "non_comparable"
-    assert "deferred" in add_scalar_inplace["reason"]
+    # In-place activation schemas were promoted to explicit rejection. Select
+    # a still-deferred registered overload from the current manifest instead.
+    deferred_registered = {
+        entry["schema"]
+        for entry in catalog["entries"]
+        if "deferred_before_vulkan" in entry["reason"]
+    } & _source_registration_inventory(ROOT)[0]
+    deferred_case = next(case for case in cases if case["schema"] in deferred_registered)
+    assert deferred_case["status"] == "non_comparable"
+    assert "deferred" in deferred_case["reason"]
 
 
 def test_backward_case_times_vulkan_backward_dispatches():
@@ -603,6 +616,7 @@ def test_large_rnn_benchmark_case_uses_a_numerically_stable_reference():
 
 def test_operator_catalog_covers_registered_aten_and_custom_schemas():
     from tools.validate_vulkan_capabilities import _source_registration_inventory
+    from tools.vulkan_capability_declarations import STOCK_COMPOSITE_ROUTES
     from tools.vulkan_operator_benchmark_cases import (
         _custom_registration_inventory,
         load_operator_cases,
@@ -610,11 +624,13 @@ def test_operator_catalog_covers_registered_aten_and_custom_schemas():
 
     catalog = load_operator_cases(ROOT)
     schemas = [entry["schema"] for entry in catalog["entries"]]
+    assert "aten::isfinite.out" not in schemas  # absent from this PyTorch dispatcher
     aten_registrations, _ = _source_registration_inventory(ROOT)
     custom_registrations = _custom_registration_inventory(ROOT)
 
     assert len(schemas) == len(set(schemas))
     assert aten_registrations <= set(schemas)
+    assert set(STOCK_COMPOSITE_ROUTES) <= set(schemas)
     assert custom_registrations <= set(schemas)
     assert {"pytorch_vulkan::rnn_sequence", "pytorch_vulkan::linear_relu"} <= custom_registrations
     assert catalog["schema_version"] == 1

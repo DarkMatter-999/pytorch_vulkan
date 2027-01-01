@@ -14,15 +14,42 @@
 
 namespace {
 
+at::Tensor allocate_vulkan_transfer_output(
+    const at::Tensor &input, const at::TensorOptions &options,
+    c10::optional<at::MemoryFormat> memory_format) {
+    const auto requested = memory_format.value_or(at::MemoryFormat::Preserve);
+    if (input.scalar_type() != at::kFloat) {
+        const bool preserve_channels_last =
+            input.dim() == 4 &&
+            input.suggest_memory_format() == at::MemoryFormat::ChannelsLast &&
+            (!memory_format || *memory_format == at::MemoryFormat::Preserve);
+        if (requested == at::MemoryFormat::ChannelsLast || preserve_channels_last)
+            return at::empty(input.sizes(), options, at::MemoryFormat::ChannelsLast);
+        return at::empty(input.sizes(), options);
+    }
+    if (requested == at::MemoryFormat::Preserve)
+        return at::empty_like(input, options, at::MemoryFormat::Preserve);
+    if (requested == at::MemoryFormat::ChannelsLast) {
+        TORCH_CHECK(input.dim() == 4,
+                    "channels_last memory format requires a 4D tensor");
+        return at::empty(input.sizes(), options, requested);
+    }
+    if (requested == at::MemoryFormat::ChannelsLast3d) {
+        TORCH_CHECK(input.dim() == 5,
+                    "channels_last_3d memory format requires a 5D tensor");
+        return at::empty(input.sizes(), options, requested);
+    }
+    if (requested == at::MemoryFormat::Contiguous)
+        return at::empty(input.sizes(), options, at::MemoryFormat::Contiguous);
+    TORCH_CHECK(false, "Vulkan _to_copy received an unsupported memory format");
+}
+
+// Labels are validated where the class count and ignore_index are known, at the NLL call
+// (see nll_loss.cpp). Upload keeps only the structural requirement; any int64 value may be
+// uploaded, because shaders guard every label read and never index with an unchecked label.
 void validate_cpu_nll_labels(const at::Tensor &input) {
     TORCH_CHECK(input.is_contiguous(),
                 "Vulkan label transfer requires contiguous CPU int64 labels");
-    const auto *labels = input.data_ptr<int64_t>();
-    for (int64_t index = 0; index < input.numel(); ++index) {
-        TORCH_CHECK(labels[index] == -100 || (labels[index] >= 0 && labels[index] < 3),
-                    "Vulkan nll_loss labels must be ignore_index or in [0, classes) "
-                    "(range validation failed)");
-    }
 }
 
 at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType> dtype,
@@ -32,15 +59,41 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
                          c10::optional<at::MemoryFormat> memory_format) {
     const auto output_device = device.value_or(input.device());
     const auto requested_dtype = dtype.value_or(input.scalar_type());
+    // CPU-origin entry learns its runtime only at actual inner admission. The
+    // deferred frame then owns that permit through copy/error/temporary tails,
+    // without eager initialization or a cache snapshot racing Closing/reopen.
+    auto* runtime = input.device().is_cpu()
+        ? nullptr
+        : pytorch_vulkan::allocation_runtime(input.storage().data_ptr());
+    return pytorch_vulkan::with_vulkan_operation(runtime, [&]() -> at::Tensor {
     if (output_device.is_cpu()) {
         TORCH_CHECK(input.device().type() != c10::DeviceType::PrivateUse1 ||
                         input.scalar_type() != at::kDouble,
                     "Vulkan formatter Double payload readback to CPU is unsupported");
         TORCH_CHECK(requested_dtype == input.scalar_type(),
                     "Vulkan _to_copy requested dtype does not match source dtype");
-        auto output =
-            at::empty(input.sizes(),
-                      input.options().dtype(requested_dtype).device(output_device));
+        at::Tensor output;
+        if (requested_dtype == at::kFloat) {
+            TORCH_CHECK(!layout || *layout == at::kStrided,
+                        "Vulkan _to_copy requires strided tensors");
+            // D4: a non_blocking readback of a strided Vulkan tensor allocates a
+            // Vulkan-pinned CPU result (CUDA pin_out analog). Like PyTorch 2.4's
+            // _to_copy, an explicit pin_memory=True for CPU output is accepted but
+            // does not itself pin (only pin_out does).
+            const bool pin_out = non_blocking && input.is_privateuseone() &&
+                                 input.layout() == at::kStrided;
+            output = allocate_vulkan_transfer_output(
+                input,
+                input.options()
+                    .dtype(requested_dtype)
+                    .device(output_device)
+                    .pinned_memory(pin_out),
+                memory_format);
+        } else {
+            output = at::empty(input.sizes(), input.options()
+                                                  .dtype(requested_dtype)
+                                                  .device(output_device));
+        }
         pytorch_vulkan::copy_tensor(output, input, non_blocking);
         return output;
     }
@@ -50,6 +103,12 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
                     "Vulkan Double");
         TORCH_CHECK(requested_dtype == input.scalar_type(),
                     "Vulkan _to_copy requested dtype does not match source dtype");
+        if (requested_dtype == at::kFloat) {
+            TORCH_CHECK(!layout || *layout == at::kStrided,
+                        "Vulkan _to_copy requires strided tensors");
+            TORCH_CHECK(!pin_memory || !*pin_memory,
+                        "Vulkan _to_copy does not support pinned memory");
+        }
         TORCH_CHECK(
             requested_dtype == at::kFloat || requested_dtype == at::kBool ||
                 requested_dtype == at::kLong || requested_dtype == at::kHalf,
@@ -59,9 +118,9 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
             validate_cpu_nll_labels(input);
             label_guard.emplace();
         }
-        auto output =
-            at::empty(input.sizes(),
-                      input.options().dtype(requested_dtype).device(output_device));
+        auto output = allocate_vulkan_transfer_output(
+            input, input.options().dtype(requested_dtype).device(output_device),
+            memory_format);
         pytorch_vulkan::copy_tensor(output, input, non_blocking);
         return output;
     }
@@ -76,17 +135,14 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
                     "Vulkan _to_copy requires strided tensors");
         TORCH_CHECK(!pin_memory || !*pin_memory,
                     "Vulkan _to_copy does not support pinned memory");
-        TORCH_CHECK(!memory_format || *memory_format == at::MemoryFormat::Contiguous,
-                    "Vulkan _to_copy requires contiguous output");
-        TORCH_CHECK(!non_blocking,
-                    "Vulkan _to_copy does not support non_blocking=True");
         TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1 &&
                         input.device().index() == 0,
                     "Vulkan _to_copy requires a Vulkan device index 0 input");
         TORCH_CHECK(output_device == input.device(),
                     "Vulkan _to_copy requires the same Vulkan device");
-        auto output = at::empty(input.sizes(), input.options().dtype(requested_dtype));
-        pytorch_vulkan::copy_tensor(output, input, false);
+        auto output = allocate_vulkan_transfer_output(
+            input, input.options().dtype(requested_dtype), memory_format);
+        pytorch_vulkan::copy_tensor(output, input, non_blocking);
         return output;
     }
     TORCH_CHECK(
@@ -149,6 +205,7 @@ at::Tensor f32_to_double(const at::Tensor &input, c10::optional<c10::ScalarType>
         static_cast<VkDeviceSize>(input_bytes), static_cast<VkDeviceSize>(output_bytes),
         static_cast<uint32_t>(count));
     return output;
+    });
 }
 
 } // namespace

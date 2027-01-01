@@ -53,8 +53,8 @@ def test_float32_reduction_matches_cpu_and_preserves_gradient(
     assert service_after["descriptor_pools"] <= service_after["descriptor_pool_limit"]
     torch.testing.assert_close(vk_result.cpu(), cpu_result, rtol=1e-6, atol=1e-6)
     torch.testing.assert_close(vk_input.grad.cpu(), cpu_input.grad, rtol=0, atol=0)
-    assert counters[0] == 2
-    assert counters[1] == 0
+    assert counters[0] == (1 if operation is torch.sum else 2)
+    assert counters[1] == (1 if operation is torch.sum else 0)
     assert counters[2] == 0
     assert counters[3] == 0
     pytorch_vulkan._C.synchronize()
@@ -185,7 +185,7 @@ def test_prod_empty_reduced_dimension_matches_cpu(vulkan_backend):
     )
 
 
-@pytest.mark.parametrize("operation", [torch.amax, torch.amin, torch.prod])
+@pytest.mark.parametrize("operation", [torch.amax, torch.amin])
 def test_extended_reduction_out_requires_contiguous_expected_float32_output(
     vulkan_backend, operation
 ):
@@ -193,6 +193,17 @@ def test_extended_reduction_out_requires_contiguous_expected_float32_output(
     out = torch.empty((3, 2), dtype=torch.float32, device=vulkan_backend).t()
     with pytest.raises(RuntimeError, match="contiguous|shape|metadata|out"):
         operation(input, dim=2, out=out)
+
+
+def test_prod_out_preserves_transposed_output(vulkan_backend):
+    cpu = torch.arange(1., 25.).reshape(2, 3, 4)
+    expected = torch.empty((3, 2)).t()
+    actual = torch.empty((3, 2), device=vulkan_backend).t()
+    assert torch.prod(cpu, dim=2, out=expected) is expected
+    assert torch.prod(cpu.to(vulkan_backend), dim=2, out=actual) is actual
+    pytorch_vulkan._C.synchronize()
+    assert actual.stride() == expected.stride()
+    torch.testing.assert_close(actual.cpu(), expected)
 
 
 @pytest.mark.parametrize("logarithmic", [False, True])
@@ -236,6 +247,38 @@ def test_softmax_wide_contiguous_rows_match_cpu_with_nonuniform_gradients(
         vk_input.grad.cpu(), cpu_input.grad, rtol=1e-5, atol=5e-6
     )
     assert pytorch_vulkan._C.fallback_count() == 0
+
+
+@pytest.mark.parametrize("operation", [torch.softmax, torch.log_softmax])
+def test_softmax_shared_reduction_reuse_matches_cpu_in_one_scope(
+    vulkan_backend, operation
+):
+    generator = torch.Generator().manual_seed(1730)
+    cpu_input = torch.full((512, 128), -10000.0)
+    cpu_input[:, 0] = torch.randn(512, generator=generator) * 0.1 + 1.0
+    cpu_input[:, 64] = torch.randn(512, generator=generator) * 0.1 + 2.0
+    expected = operation(cpu_input, dim=-1)
+    vk_input = cpu_input.to(vulkan_backend)
+    pytorch_vulkan._C.synchronize()
+
+    pytorch_vulkan._C.reset_execution_counters()
+    outputs = []
+    pytorch_vulkan._C.begin_training_step()
+    try:
+        for _ in range(8):
+            outputs.append(operation(vk_input, dim=-1))
+    except BaseException:
+        pytorch_vulkan._C.cancel_training_step()
+        raise
+    pytorch_vulkan._C.end_training_step()
+    pytorch_vulkan._C.synchronize()
+
+    counters = pytorch_vulkan._C.execution_counter_snapshot()
+    assert counters[0] == 8
+    assert pytorch_vulkan._C.fallback_count() == 0
+    assert pytorch_vulkan._C.explicit_transfer_count() == 0
+    for output in outputs:
+        torch.testing.assert_close(output.cpu(), expected, rtol=3e-3, atol=3e-3)
 
 
 @pytest.mark.parametrize("operation", [torch.softmax, torch.log_softmax])

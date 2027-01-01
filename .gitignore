@@ -3,3 +3,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 build/
+/vulkan_gemm_benchmark.json
+graphify-out/
+build-*
+/tmp/
+
+# Immutable previous-epoch archive (lineage evidence kept locally, not tracked)
+/docs/vulkan_epoch_archive/

@@ -6,10 +6,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import statistics
 import sys
 import time
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +29,11 @@ MODEL_PARITY_ABS_TOLERANCE = 3e-3
 
 
 def _requested_execution_mode():
-    return "async" if os.environ.get("PYTORCH_VULKAN_ASYNC_EXECUTION") == "1" else "sync"
+    # Report what the backend actually latched rather than re-deriving the
+    # selection rule from the environment, which would drift from it.
+    import pytorch_vulkan
+
+    return pytorch_vulkan._C.execution_mode()
 
 
 def _actual_execution_mode():
@@ -126,9 +130,13 @@ class _VanillaRNN(torch.nn.Module):
             for state in captured_states:
                 if state.requires_grad:
                     state.retain_grad()
+            state_refs = tuple(weakref.ref(state) for state in captured_states)
             if output.requires_grad:
                 def retain_state_grads(gradient):
-                    for index, state in enumerate(captured_states):
+                    for index, state_ref in enumerate(state_refs):
+                        state = state_ref()
+                        if state is None:
+                            continue
                         state_gradient = gradient.select(1, index).detach()
                         state.grad = (state.grad + state_gradient
                                       if state.grad is not None else state_gradient)

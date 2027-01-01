@@ -3,26 +3,32 @@ import re
 from pathlib import Path
 
 import pytest
-import torch
-
 import pytorch_vulkan
-from tools.validate_vulkan_capabilities import load_manifest
+import torch
 from vulkan_conformance import (
     ALL_CASES,
     DECLARED_OPERATION_MANIFEST,
+    PROMOTED_SCALAR_OUT_SCHEMAS,
+    REQUIRED_SCALAR_OUT_REJECTION_BOUNDARIES,
     ROADMAP_DEFERRED_REASON_BY_FAMILY,
     ROADMAP_DEFERRED_SCHEMAS,
     ROADMAP_OPERATION_FAMILIES,
-    PROMOTED_SCALAR_OUT_SCHEMAS,
-    REQUIRED_SCALAR_OUT_REJECTION_BOUNDARIES,
     SCALAR_OUT_CONTRACT_MATRIX,
 )
-
 
 from tools.validate_vulkan_capabilities import (
     _extract_privateuse1_blocks,
     _parse_m_impl_registrations,
+    load_manifest,
+)
+from tools.validate_vulkan_capabilities import (
     _source_registration_inventory as _shared_source_registration_inventory,
+)
+from tools.vulkan_capability_declarations import (
+    STOCK_COMPOSITE_ROUTE_CONTRACT,
+    STOCK_COMPOSITE_ROUTES,
+    STOCK_LINEAR_ROUTE_CONTRACT,
+    STOCK_LINEAR_ROUTE_CASES,
 )
 
 
@@ -40,7 +46,15 @@ def _source_registration_classifications(root=Path("src")):
 
 _MANIFEST = load_manifest(Path("docs/vulkan_capabilities.json"))
 EXPLICIT_REJECTED_SOURCE_SCHEMAS = frozenset(
-    entry["schema"] for entry in _MANIFEST["entries"] if entry["status"] == "rejected"
+    entry["schema"]
+    for entry in _MANIFEST["entries"]
+    if entry["status"] == "rejected"
+    # Rejected for a *source-side* decision: the schema exists and is
+    # registered, and we decline it. Entries rejected as
+    # schema_absent_from_pytorch_dispatcher are a different category -- they
+    # have no registration to be explicit about, so they must not appear in
+    # the set compared against the source inventory below.
+    and entry["reason"] != "schema_absent_from_pytorch_dispatcher"
 )
 DEFERRED_SOURCE_SCHEMAS = frozenset(
     entry["schema"] for entry in _MANIFEST["entries"] if entry["status"] == "deferred"
@@ -76,6 +90,65 @@ def test_declared_manifest_matches_source_registrations():
     assert ROADMAP_DEFERRED_SCHEMAS == DEFERRED_SOURCE_SCHEMAS
     assert source_explicit_rejected == EXPLICIT_REJECTED_SOURCE_SCHEMAS
     assert EXPLICIT_REJECTED_SOURCE_SCHEMAS
+    direct_supported = DECLARED_OPERATION_MANIFEST - set(STOCK_COMPOSITE_ROUTES)
+    assert direct_supported == source_inventory - DEFERRED_SOURCE_SCHEMAS - source_explicit_rejected
+    assert "aten::reshape.default" in STOCK_COMPOSITE_ROUTES
+    assert "aten::reshape.default" not in source_inventory
+
+
+def test_stock_composite_routes_are_an_explicit_source_owned_allowlist():
+    assert set(STOCK_COMPOSITE_ROUTES) == {
+        "aten::reshape.default",
+        "aten::linear.default",
+        "aten::matmul.default",
+    }
+    reshape_route = STOCK_COMPOSITE_ROUTES["aten::reshape.default"]
+    linear_route = STOCK_COMPOSITE_ROUTES["aten::linear.default"]
+    matmul_route = STOCK_COMPOSITE_ROUTES["aten::matmul.default"]
+    assert reshape_route == STOCK_COMPOSITE_ROUTE_CONTRACT
+    assert linear_route == STOCK_LINEAR_ROUTE_CONTRACT
+    assert matmul_route["reference"]["source"] == (
+        "aten/src/ATen/native/LinearAlgebra.cpp::_matmul_impl"
+    )
+    assert {item["schema"] for item in matmul_route["dependencies"]} == {
+        "aten::dot.default", "aten::mv.default", "aten::mm.default", "aten::bmm.default",
+        "aten::as_strided.default", "aten::_copy_from.default", "aten::sum.dim_IntList",
+    }
+    assert reshape_route["reference"] == {
+        "pytorch_version": "2.4.0",
+        "source": "aten/src/ATen/native/TensorShape.cpp::reshape_symint",
+        "routes": [
+            "view-compatible geometry -> _reshape_alias",
+            "otherwise -> clone(MemoryFormat::Contiguous) -> _unsafe_view",
+        ],
+    }
+    dependencies = {item["schema"]: item for item in reshape_route["dependencies"]}
+    assert dependencies["aten::clone.default"]["dispatch"] == "stock_generated_privateuse1"
+    assert dependencies["aten::clone.default"]["vulkan_leaf"] == "aten::copy_.default"
+    assert dependencies["aten::_unsafe_view.default"]["dispatch"] == "stock_generated_privateuse1"
+    assert dependencies["aten::_unsafe_view.default"]["vulkan_leaf"] == "aten::view.default"
+    source_inventory, _ = _source_registration_classifications()
+    assert "aten::clone.default" not in source_inventory
+    assert "aten::_unsafe_view.default" not in source_inventory
+    linear_dependencies = {
+        item["schema"] for item in linear_route["dependencies"]
+    }
+    assert linear_dependencies == {
+        "aten::matmul.default",
+        "aten::mm.default",
+        "aten::addmm.default",
+        "aten::bmm.default",
+        "aten::add_.Tensor",
+        "aten::clone.default",
+        "aten::reshape.default",
+        "aten::view.default",
+        "aten::as_strided.default",
+        "aten::expand.default",
+        "aten::_unsafe_view.default",
+        "aten::t.default",
+        "aten::sum_to_size.default",
+    }
+    assert linear_route["evidence_cases"] == [case["name"] for case in STOCK_LINEAR_ROUTE_CASES]
 def test_gemm_declarations_cover_supported_frontends_and_deferred_forms():
     assert {
         "aten::mm.default",
@@ -87,6 +160,27 @@ def test_gemm_declarations_cover_supported_frontends_and_deferred_forms():
         "aten::bmm.out",
         "aten::mm.out",
     } <= ROADMAP_DEFERRED_SCHEMAS
+
+
+def test_nll_out_declarations_have_ranked_witnesses_and_focused_tests():
+    selected = {"aten::nll_loss_forward.output", "aten::nll_loss_backward.grad_input"}
+    assert selected <= DECLARED_OPERATION_MANIFEST
+    assert not selected & ROADMAP_DEFERRED_SCHEMAS
+    entries = {entry["schema"]: entry for entry in _MANIFEST["entries"]}
+    for schema in selected:
+        entry = entries[schema]
+        assert entry["status"] == "supported"
+        assert entry["autograd"] == "not_applicable"
+        assert entry["out"] == "strided_out_supported"
+        assert entry["aliasing"] == "no_overlap"
+        assert entry["empty"] == "empty_output_supported"
+        assert entry["ranks"] == {"min": 1, "max": 2}
+        assert entry["witnesses"]["ranks"] == [1, 2]
+        assert "tests/python/test_vulkan_nll_loss_out.py" in entry["tests"]
+        direction = "forward" if schema.endswith(".output") else "backward"
+        assert {case["name"] for case in entry["test_cases"]} == {
+            f"classification.nll-{direction}-out.rank{rank}.{reduction}"
+            for rank in (1, 2) for reduction in ("none", "mean", "sum")}
 
 
 def test_scalar_out_contract_matrix_matches_selected_manifest_schemas():
@@ -162,15 +256,13 @@ def test_scalar_out_contract_matrix_has_named_case_and_counter_contracts():
 
 
 def test_scalar_out_promotions_have_positive_and_negative_conformance_coverage():
-    cases_by_schema = {
-        case.declaration_id: case for case in ALL_CASES if case.supported
-    }
-    assert PROMOTED_SCALAR_OUT_SCHEMAS <= cases_by_schema.keys()
+    cases_by_name = {case.name: case for case in ALL_CASES if case.supported}
     for schema in PROMOTED_SCALAR_OUT_SCHEMAS:
-        case = cases_by_schema[schema]
+        contract = SCALAR_OUT_CONTRACT_MATRIX[schema]
+        case = cases_by_name[contract.case_name]
+        assert case.declaration_id == schema
         assert callable(case.cpu_reference)
         assert case.execution_mode == "compute"
-        assert case.name == SCALAR_OUT_CONTRACT_MATRIX[schema].case_name
     assert all(
         contract.rejection_boundaries
         for contract in SCALAR_OUT_CONTRACT_MATRIX.values()
@@ -237,10 +329,14 @@ def test_source_registrations_cannot_be_supported_without_a_declaration():
     assert not _undeclared_source_registrations()
     source_inventory, explicit_rejected = _source_registration_classifications()
     source_supported = source_inventory - ROADMAP_DEFERRED_SCHEMAS - explicit_rejected
-    assert source_supported == DECLARED_OPERATION_MANIFEST
-    assert {
-        case.declaration_id for case in ALL_CASES if case.supported
-    } == source_supported
+    assert source_supported | set(STOCK_COMPOSITE_ROUTES) == DECLARED_OPERATION_MANIFEST
+    from vector_matmul_capability_evidence import VECTOR_MATMUL_CASES
+
+    source_owned_cases = {case["schema"] for case in VECTOR_MATMUL_CASES}
+    assert (
+        {case.declaration_id for case in ALL_CASES if case.supported}
+        | source_owned_cases
+    ) - set(STOCK_COMPOSITE_ROUTES) == source_supported
 
 
 def test_every_deferred_roadmap_schema_has_an_explicit_reason():
@@ -469,6 +565,91 @@ def test_binary_float32_gradient_contract(vulkan_backend, operation):
         assert vk_input.grad.dtype is torch.float32
         assert vk_input.grad.shape == vk_input.shape
         torch.testing.assert_close(vk_input.grad.cpu(), cpu_input.grad, rtol=0, atol=0)
+
+
+def test_sum_default_float32_reduction_contract(vulkan_backend):
+    cpu_input = torch.arange(1, 13, dtype=torch.float32).reshape(3, 4)
+    vk_input = cpu_input.to(vulkan_backend)
+
+    cpu_result = torch.sum(cpu_input)
+    vk_result = torch.sum(vk_input)
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(vk_result.cpu(), cpu_result, rtol=0, atol=0)
+
+    cpu_strided = cpu_input.t()
+    vk_strided = vk_input.t()
+    assert not vk_strided.is_contiguous()
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(
+        torch.sum(vk_strided).cpu(), torch.sum(cpu_strided), rtol=0, atol=0
+    )
+
+    cpu_empty = torch.empty((0, 3), dtype=torch.float32)
+    vk_empty_result = torch.sum(cpu_empty.to(vulkan_backend))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(vk_empty_result.cpu(), torch.sum(cpu_empty), rtol=0, atol=0)
+    assert vk_empty_result.item() == 0
+
+    cpu_grad_input = cpu_input.clone().requires_grad_()
+    vk_grad_input = cpu_input.to(vulkan_backend).requires_grad_()
+    cpu_sum = torch.sum(cpu_grad_input)
+    vk_sum = torch.sum(vk_grad_input)
+    cpu_sum.backward()
+    vk_sum.backward()
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(vk_grad_input.grad.cpu(), cpu_grad_input.grad, rtol=0, atol=0)
+
+
+def test_mean_default_float32_reduction_contract(vulkan_backend):
+    cpu_input = torch.arange(1, 13, dtype=torch.float32).reshape(3, 4)
+    vk_input = cpu_input.to(vulkan_backend)
+
+    cpu_result = torch.mean(cpu_input)
+    vk_result = torch.mean(vk_input)
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(vk_result.cpu(), cpu_result, rtol=1e-6, atol=1e-6)
+
+    cpu_strided = cpu_input.t()
+    vk_strided = vk_input.t()
+    assert not vk_strided.is_contiguous()
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(
+        torch.mean(vk_strided).cpu(), torch.mean(cpu_strided), rtol=1e-6, atol=1e-6
+    )
+
+    cpu_empty = torch.empty((0, 3), dtype=torch.float32)
+    vk_empty_result = torch.mean(cpu_empty.to(vulkan_backend))
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(
+        vk_empty_result.cpu(), torch.mean(cpu_empty), equal_nan=True
+    )
+    assert vk_empty_result.item() != vk_empty_result.item()
+
+
+def test_sum_intlist_out_float32_reduction_contract(vulkan_backend):
+    cpu_input = torch.arange(1, 13, dtype=torch.float32).reshape(3, 4)
+    vk_input = cpu_input.to(vulkan_backend)
+    cpu_out = torch.empty((), dtype=torch.float32)
+    vk_out = torch.empty((), dtype=torch.float32).to(vulkan_backend)
+    assert vk_out.is_contiguous()
+
+    torch.sum(cpu_input, dim=[0, 1], out=cpu_out)
+    torch.sum(vk_input, dim=[0, 1], out=vk_out)
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(vk_out.cpu(), cpu_out, rtol=0, atol=0)
+
+
+def test_mean_out_float32_reduction_contract(vulkan_backend):
+    cpu_input = torch.arange(1, 13, dtype=torch.float32).reshape(3, 4)
+    vk_input = cpu_input.to(vulkan_backend)
+    cpu_out = torch.empty((), dtype=torch.float32)
+    vk_out = torch.empty((), dtype=torch.float32).to(vulkan_backend)
+    assert vk_out.is_contiguous()
+
+    torch.mean(cpu_input, dim=[0, 1], out=cpu_out)
+    torch.mean(vk_input, dim=[0, 1], out=vk_out)
+    pytorch_vulkan._C.synchronize()
+    torch.testing.assert_close(vk_out.cpu(), cpu_out, rtol=1e-6, atol=1e-6)
 
 
 @pytest.mark.parametrize("operation", [torch.neg, torch.abs, torch.relu])
