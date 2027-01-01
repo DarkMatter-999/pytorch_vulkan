@@ -1,8 +1,8 @@
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
 #include "vulkan_execution.h"
-#include "vulkan_tensor_layout.h"
 #include "vulkan_platform.h"
+#include "vulkan_tensor_layout.h"
 
 #include <cstdint>
 #include <iostream>
@@ -102,9 +102,11 @@ void test_callback_waits_for_all_submissions(VulkanPlatform &platform) {
     context.begin();
     context.submit();
     context.wait();
-    expect(callback_count == 1, "callback did not execute exactly once after all submissions");
+    expect(callback_count == 1,
+           "callback did not execute exactly once after all submissions");
     context.wait();
-    expect(callback_count == 1, "callback executed more than once after all submissions");
+    expect(callback_count == 1,
+           "callback executed more than once after all submissions");
 }
 
 void test_abandoned_callback(VulkanPlatform &platform) {
@@ -164,8 +166,8 @@ void test_retained_descriptor_pool(VulkanPlatform &platform) {
     layout_info.bindingCount = 1;
     layout_info.pBindings = &binding;
     VkDescriptorSetLayout layout = VK_NULL_HANDLE;
-    expect(vkCreateDescriptorSetLayout(platform.device(), &layout_info, nullptr, &layout) ==
-               VK_SUCCESS,
+    expect(vkCreateDescriptorSetLayout(platform.device(), &layout_info, nullptr,
+                                       &layout) == VK_SUCCESS,
            "could not create retained descriptor layout");
     VkPipelineLayoutCreateInfo pipeline_layout_info{
         VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -180,9 +182,10 @@ void test_retained_descriptor_pool(VulkanPlatform &platform) {
                VK_SUCCESS,
            "could not create retained descriptor pool");
     auto buffer = std::make_shared<VulkanBuffer>(
-        platform, 64, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    VkDescriptorSetAllocateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        platform, 64,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VkDescriptorSetAllocateInfo set_info{
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     set_info.descriptorPool = pool;
     set_info.descriptorSetCount = 1;
     set_info.pSetLayouts = &layout;
@@ -222,7 +225,8 @@ void test_retained_descriptor_pool(VulkanPlatform &platform) {
     context.begin();
     vkCmdFillBuffer(context.command_buffer(), ring_buffer.buffer(), 0, 64, 0xfeedfaceU);
     context.submit();
-    expect(context.pending_count() == 2, "ring did not retain both bounded submissions");
+    expect(context.pending_count() == 2,
+           "ring did not retain both bounded submissions");
     context.begin();
     expect(context.pending_count() == 2,
            "ring reuse did not retire the reused submission before recording");
@@ -231,8 +235,8 @@ void test_retained_descriptor_pool(VulkanPlatform &platform) {
            "ring reuse lost the remaining submitted slot");
     context.wait();
     VkDescriptorPool replacement = VK_NULL_HANDLE;
-    expect(vkCreateDescriptorPool(platform.device(), &pool_info, nullptr, &replacement) ==
-               VK_SUCCESS,
+    expect(vkCreateDescriptorPool(platform.device(), &pool_info, nullptr,
+                                  &replacement) == VK_SUCCESS,
            "descriptor pool could not be reused after retirement");
     vkDestroyDescriptorPool(platform.device(), replacement, nullptr);
 }
@@ -247,9 +251,17 @@ void test_platform_pending_compute_count(VulkanPlatform &platform) {
     VulkanBuffer output(platform, 64,
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    const pytorch_vulkan::VulkanTensorLayout layout{
-        1, {16}, {1}, 0, sizeof(float), 0, 16, 0, 64, 64,
-        pytorch_vulkan::VulkanOverlap::No};
+    const pytorch_vulkan::VulkanTensorLayout layout{1,
+                                                    {16},
+                                                    {1},
+                                                    0,
+                                                    sizeof(float),
+                                                    0,
+                                                    16,
+                                                    0,
+                                                    64,
+                                                    64,
+                                                    pytorch_vulkan::VulkanOverlap::No};
     expect(platform.pending_compute_count() == 0,
            "platform reported pending compute work before training step");
     platform.compute().begin_training_step();
@@ -260,6 +272,72 @@ void test_platform_pending_compute_count(VulkanPlatform &platform) {
     platform.compute().end_training_step();
     expect(platform.pending_compute_count() == 0,
            "platform retained compute work after training step completion");
+}
+
+void test_descriptor_cache_rollover_and_cancellation(VulkanPlatform &platform) {
+    VulkanBuffer lhs(platform, 64,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VulkanBuffer rhs(platform, 64,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VulkanBuffer output(platform, 64,
+                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    const pytorch_vulkan::VulkanTensorLayout pointwise_layout{
+        1, {16}, {1}, 0, sizeof(float), 0, 16, 0, 64, 64,
+        pytorch_vulkan::VulkanOverlap::No};
+
+    platform.compute().reset_descriptor_resource_counters();
+    platform.compute().begin_training_step();
+    for (int i = 0; i < 65; ++i) {
+        platform.compute().add(lhs.buffer(), pointwise_layout, rhs.buffer(),
+                               pointwise_layout, output.buffer(), pointwise_layout);
+    }
+    platform.compute().cancel_training_step();
+    expect(platform.compute().descriptor_pool_creation_count() == 1,
+           "generic descriptor cache did not roll over at pool capacity");
+
+    platform.compute().reset_descriptor_resource_counters();
+    platform.compute().begin_training_step();
+    for (int i = 0; i < 64; ++i) {
+        platform.compute().add(lhs.buffer(), pointwise_layout, rhs.buffer(),
+                               pointwise_layout, output.buffer(), pointwise_layout);
+    }
+    platform.compute().cancel_training_step();
+    platform.compute().begin_training_step();
+    for (int i = 0; i < 64; ++i) {
+        platform.compute().add(lhs.buffer(), pointwise_layout, rhs.buffer(),
+                               pointwise_layout, output.buffer(), pointwise_layout);
+    }
+    platform.compute().cancel_training_step();
+    expect(platform.compute().descriptor_pool_creation_count() == 0,
+           "cancelled recording did not reset generic descriptor cursors");
+
+    VulkanBuffer a(platform, 4, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VulkanBuffer b(platform, 4, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VulkanBuffer c(platform, 4, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VulkanBuffer gemm_output(platform, 4,
+                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    const pytorch_vulkan::VulkanTensorLayout matrix_layout{
+        2, {1, 1}, {1, 1}, 6, sizeof(float), 0, 1, 0, 4, 4,
+        pytorch_vulkan::VulkanOverlap::No};
+
+    platform.compute().reset_descriptor_resource_counters();
+    platform.compute().begin_training_step();
+    for (int i = 0; i < 4097; ++i) {
+        platform.compute().gemm(a.buffer(), matrix_layout, b.buffer(), matrix_layout,
+                                c.buffer(), matrix_layout, gemm_output.buffer(),
+                                matrix_layout, VK_NULL_HANDLE, matrix_layout, 1, 1, 1,
+                                1.0F, 0.0F, false);
+    }
+    platform.compute().cancel_training_step();
+    expect(platform.compute().descriptor_pool_creation_count() == 2,
+           "GEMM descriptor cache did not roll over at pool capacity");
 }
 
 void test_execution_counters_and_timing(VulkanPlatform &platform) {
@@ -278,8 +356,9 @@ void test_execution_counters_and_timing(VulkanPlatform &platform) {
     const auto timing = platform.timing_snapshot();
     expect(timing.allocation > 0.0, "execution allocation timing was not recorded");
     expect(timing.recording > 0.0, "execution recording timing was not recorded");
-    expect(timing.submit_wait > 0.0, "execution submit/wait timing was not recorded");
-    expect(timing.compute > 0.0, "execution compute timing was not recorded");
+    expect(timing.submit > 0.0, "execution submit timing was not recorded");
+    expect(timing.host_fence_wait > 0.0,
+           "execution host fence-wait timing was not recorded");
 }
 
 void test_bounded_platform_lifetimes() {
@@ -312,6 +391,7 @@ int main() {
         test_fill(platform);
         test_retained_descriptor_pool(platform);
         test_platform_pending_compute_count(platform);
+        test_descriptor_cache_rollover_and_cancellation(platform);
         test_execution_counters_and_timing(platform);
         test_bounded_platform_lifetimes();
         std::cout << "Vulkan execution lifecycle tests passed\n";

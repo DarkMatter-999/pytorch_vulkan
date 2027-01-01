@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <vector>
 
 class VulkanPlatform;
 class VulkanBuffer;
@@ -104,6 +105,12 @@ class VulkanCompute final {
                 const VulkanTensorLayout &output_layout, uint32_t rows,
                 uint32_t features, uint32_t outputs, bool transposed_weight = false,
                 bool has_bias = true, uint32_t operation = 0) const;
+    void gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffer b,
+              const VulkanTensorLayout &b_layout, VkBuffer c,
+              const VulkanTensorLayout &c_layout, VkBuffer output,
+              const VulkanTensorLayout &output_layout, VkBuffer bias,
+              const VulkanTensorLayout &bias_layout, uint32_t m, uint32_t n, uint32_t k,
+              float alpha = 1.0F, float beta = 0.0F, bool has_bias = false) const;
     void linear_relu_backward_input(VkBuffer, VkBuffer, VkBuffer, VkBuffer,
                                     const VulkanTensorLayout &,
                                     const VulkanTensorLayout &,
@@ -161,6 +168,14 @@ class VulkanCompute final {
     void reset_dispatch_count() const;
     std::size_t submission_count() const;
     void reset_submission_count() const;
+    std::size_t descriptor_pool_creation_count() const;
+    std::size_t descriptor_set_allocation_count() const;
+    std::size_t descriptor_set_reuse_count() const;
+    std::size_t live_descriptor_pool_count() const;
+    std::size_t live_descriptor_set_count() const;
+    std::size_t pipeline_count() const;
+    std::size_t shader_module_count() const;
+    void reset_descriptor_resource_counters() const;
     void begin_training_step() const;
     void end_training_step() const;
     void cancel_training_step() const;
@@ -216,8 +231,23 @@ class VulkanCompute final {
                          VkPipelineLayout pipeline_layout,
                          VkDescriptorSetLayout descriptor_layout,
                          uint32_t descriptor_count) const;
-    void record_dispatch() const;
+    void record_dispatch(const char *scope = "operator") const;
     void finish_dispatch() const;
+    void cancel_recording() const;
+    void reset_gemm_descriptor_pool() const;
+    VkDescriptorSet acquire_descriptor_set(VkDescriptorSetLayout descriptor_layout,
+                                           uint32_t descriptor_count,
+                                           uint32_t pool_capacity = 64) const;
+    void reset_descriptor_pools() const;
+
+    struct DescriptorPoolCache {
+        VkDescriptorPool pool = VK_NULL_HANDLE;
+        VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+        uint32_t descriptor_count = 0;
+        uint32_t capacity = 0;
+        std::vector<VkDescriptorSet> sets;
+        std::size_t next_set = 0;
+    };
     const VulkanPlatform &platform_;
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
@@ -291,10 +321,20 @@ class VulkanCompute final {
     VkPipelineLayout formatter_double_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule formatter_double_shader_ = VK_NULL_HANDLE;
     VkPipeline formatter_double_pipeline_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout gemm_descriptor_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout gemm_pipeline_layout_ = VK_NULL_HANDLE;
+    VkShaderModule gemm_shader_ = VK_NULL_HANDLE;
+    VkPipeline gemm_pipeline_ = VK_NULL_HANDLE;
     VkDeviceSize max_storage_buffer_range_ = 0;
     uint32_t max_push_constants_size_ = 0;
     uint32_t max_compute_workgroup_count_x_ = 0;
+    uint32_t max_compute_workgroup_count_y_ = 0;
+    uint32_t max_compute_shared_memory_size_ = 0;
     mutable std::atomic<std::size_t> dispatch_count_{0};
     mutable std::atomic<std::size_t> submission_count_{0};
+    mutable std::atomic<std::size_t> descriptor_pool_creation_count_{0};
+    mutable std::atomic<std::size_t> descriptor_set_allocation_count_{0};
+    mutable std::atomic<std::size_t> descriptor_set_reuse_count_{0};
+    mutable std::vector<DescriptorPoolCache> descriptor_pools_;
     mutable bool training_step_ = false;
 };

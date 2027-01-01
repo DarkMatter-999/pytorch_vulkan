@@ -3,6 +3,7 @@
 #include "vulkan/shaders/generated/convolution_spv.h"
 #include "vulkan/shaders/generated/f32_to_double_spv.h"
 #include "vulkan/shaders/generated/formatter_double_spv.h"
+#include "vulkan/shaders/generated/gemm_spv.h"
 #include "vulkan/shaders/generated/linear_relu_backward_spv.h"
 #include "vulkan/shaders/generated/loss_spv.h"
 #include "vulkan/shaders/generated/masked_select_spv.h"
@@ -16,6 +17,7 @@
 #include "vulkan_platform.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
@@ -135,6 +137,32 @@ struct MaskedParams {
 struct PoolingParams {
     uint32_t batch, channels, height, width, operation;
 };
+struct GemmParams {
+    uint32_t m, n, k;
+    uint32_t stride_a, stride_b, stride_c, stride_d, stride_bias;
+    uint32_t matrix_stride;
+    float alpha, beta;
+    uint32_t has_bias;
+    uint32_t reserved[4];
+};
+static_assert(sizeof(GemmParams) == 64, "GEMM push-constant ABI size mismatch");
+static_assert(offsetof(GemmParams, m) == 0, "GEMM ABI m offset mismatch");
+static_assert(offsetof(GemmParams, n) == 4, "GEMM ABI n offset mismatch");
+static_assert(offsetof(GemmParams, k) == 8, "GEMM ABI k offset mismatch");
+static_assert(offsetof(GemmParams, stride_a) == 12, "GEMM ABI stride_a offset mismatch");
+static_assert(offsetof(GemmParams, stride_b) == 16, "GEMM ABI stride_b offset mismatch");
+static_assert(offsetof(GemmParams, stride_c) == 20, "GEMM ABI stride_c offset mismatch");
+static_assert(offsetof(GemmParams, stride_d) == 24, "GEMM ABI stride_d offset mismatch");
+static_assert(offsetof(GemmParams, stride_bias) == 28,
+              "GEMM ABI stride_bias offset mismatch");
+static_assert(offsetof(GemmParams, matrix_stride) == 32,
+              "GEMM ABI matrix_stride offset mismatch");
+static_assert(offsetof(GemmParams, alpha) == 36, "GEMM ABI alpha offset mismatch");
+static_assert(offsetof(GemmParams, beta) == 40, "GEMM ABI beta offset mismatch");
+static_assert(offsetof(GemmParams, has_bias) == 44,
+              "GEMM ABI has_bias offset mismatch");
+static_assert(offsetof(GemmParams, reserved) == 48,
+              "GEMM ABI reserved offset mismatch");
 struct F32ToDoubleParams {
     uint32_t element_count;
 };
@@ -147,6 +175,9 @@ struct FormatterDoubleParams {
 constexpr uint32_t kAdd = 0;
 constexpr uint32_t kWorkgroupSize = 256;
 constexpr uint32_t kMaxPointwiseRank = 8;
+constexpr uint32_t kGemmDescriptorPoolCapacity = 4096;
+// VulkanTensorLayout stores the ATen ScalarType as its stable integer value.
+constexpr int kFloatScalarType = 6;
 
 bool ranges_overlap(VkBuffer lhs_buffer, const VulkanTensorLayout &lhs,
                     VkBuffer rhs_buffer, const VulkanTensorLayout &rhs) {
@@ -244,6 +275,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         vkGetPhysicalDeviceProperties(platform.physical_device(), &properties);
         max_storage_buffer_range_ = properties.limits.maxStorageBufferRange;
         max_compute_workgroup_count_x_ = properties.limits.maxComputeWorkGroupCount[0];
+        max_compute_workgroup_count_y_ = properties.limits.maxComputeWorkGroupCount[1];
+        max_compute_shared_memory_size_ = properties.limits.maxComputeSharedMemorySize;
         max_push_constants_size_ = properties.limits.maxPushConstantsSize;
         if (properties.limits.maxPushConstantsSize < sizeof(Params))
             throw std::runtime_error(
@@ -756,6 +789,49 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
                       masked_compact_pipeline_layout_, masked_compact_pipeline_,
                       vulkan_masked_select_shader::kCompactCode,
                       vulkan_masked_select_shader::kCompactCodeSize, 4);
+
+        VkDescriptorSetLayoutBinding gemm_bindings[5]{};
+        for (uint32_t binding = 0; binding < 5; ++binding) {
+            gemm_bindings[binding] = {binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
+                                      VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        }
+        VkDescriptorSetLayoutCreateInfo gemm_layout{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        gemm_layout.bindingCount = 5;
+        gemm_layout.pBindings = gemm_bindings;
+        check_result(vkCreateDescriptorSetLayout(device_, &gemm_layout, nullptr,
+                                                 &gemm_descriptor_layout_),
+                     "could not create GEMM descriptor-set layout");
+        VkShaderModuleCreateInfo gemm_shader_info{
+            VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
+            vulkan_gemm_shader::kCodeSize, vulkan_gemm_shader::kCode};
+        check_result(
+            vkCreateShaderModule(device_, &gemm_shader_info, nullptr, &gemm_shader_),
+            "could not create GEMM shader module");
+        VkPushConstantRange gemm_push{VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                                      sizeof(GemmParams)};
+        VkPipelineLayoutCreateInfo gemm_pipeline_layout_info{
+            VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        gemm_pipeline_layout_info.setLayoutCount = 1;
+        gemm_pipeline_layout_info.pSetLayouts = &gemm_descriptor_layout_;
+        gemm_pipeline_layout_info.pushConstantRangeCount = 1;
+        gemm_pipeline_layout_info.pPushConstantRanges = &gemm_push;
+        check_result(vkCreatePipelineLayout(device_, &gemm_pipeline_layout_info,
+                                            nullptr, &gemm_pipeline_layout_),
+                     "could not create GEMM pipeline layout");
+        VkPipelineShaderStageCreateInfo gemm_stage{
+            VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        gemm_stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        gemm_stage.module = gemm_shader_;
+        gemm_stage.pName = "main";
+        VkComputePipelineCreateInfo gemm_pipeline_info{
+            VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        gemm_pipeline_info.stage = gemm_stage;
+        gemm_pipeline_info.layout = gemm_pipeline_layout_;
+        check_result(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1,
+                                              &gemm_pipeline_info, nullptr,
+                                              &gemm_pipeline_),
+                     "could not create GEMM compute pipeline");
     } catch (const std::exception &error) {
         for (auto pipeline : pipelines_) {
             if (pipeline != VK_NULL_HANDLE) {
@@ -788,6 +864,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyPipeline(device_, masked_count_pipeline_, nullptr);
         if (masked_compact_pipeline_ != VK_NULL_HANDLE)
             vkDestroyPipeline(device_, masked_compact_pipeline_, nullptr);
+        if (gemm_pipeline_ != VK_NULL_HANDLE)
+            vkDestroyPipeline(device_, gemm_pipeline_, nullptr);
         for (auto module : shader_modules_) {
             if (module != VK_NULL_HANDLE) {
                 vkDestroyShaderModule(device_, module, nullptr);
@@ -819,6 +897,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyShaderModule(device_, masked_count_shader_, nullptr);
         if (masked_compact_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, masked_compact_shader_, nullptr);
+        if (gemm_shader_ != VK_NULL_HANDLE)
+            vkDestroyShaderModule(device_, gemm_shader_, nullptr);
         if (normalization_shader_ != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, normalization_shader_, nullptr);
         if (classification_shader_ != VK_NULL_HANDLE)
@@ -859,6 +939,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
             vkDestroyPipelineLayout(device_, normalization_pipeline_layout_, nullptr);
         if (classification_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, classification_pipeline_layout_, nullptr);
+        if (gemm_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(device_, gemm_pipeline_layout_, nullptr);
         for (auto layout : descriptor_set_layouts_) {
             if (layout != VK_NULL_HANDLE) {
                 vkDestroyDescriptorSetLayout(device_, layout, nullptr);
@@ -902,6 +984,8 @@ VulkanCompute::VulkanCompute(const VulkanPlatform &platform)
         if (classification_descriptor_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, classification_descriptor_layout_,
                                          nullptr);
+        if (gemm_descriptor_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, gemm_descriptor_layout_, nullptr);
         throw contextual_error("initialization failed", error);
     }
 }
@@ -946,6 +1030,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipeline(device_, f32_to_double_pipeline_, nullptr);
     if (formatter_double_pipeline_ != VK_NULL_HANDLE)
         vkDestroyPipeline(device_, formatter_double_pipeline_, nullptr);
+    if (gemm_pipeline_ != VK_NULL_HANDLE)
+        vkDestroyPipeline(device_, gemm_pipeline_, nullptr);
     for (auto module : shader_modules_) {
         if (module != VK_NULL_HANDLE) {
             vkDestroyShaderModule(device_, module, nullptr);
@@ -985,6 +1071,12 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyShaderModule(device_, f32_to_double_shader_, nullptr);
     if (formatter_double_shader_ != VK_NULL_HANDLE)
         vkDestroyShaderModule(device_, formatter_double_shader_, nullptr);
+    if (gemm_shader_ != VK_NULL_HANDLE)
+        vkDestroyShaderModule(device_, gemm_shader_, nullptr);
+    for (auto &cache : descriptor_pools_) {
+        if (cache.pool != VK_NULL_HANDLE)
+            vkDestroyDescriptorPool(device_, cache.pool, nullptr);
+    }
     for (auto layout : pipeline_layouts_) {
         if (layout != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device_, layout, nullptr);
@@ -1024,6 +1116,8 @@ VulkanCompute::~VulkanCompute() {
         vkDestroyPipelineLayout(device_, f32_to_double_pipeline_layout_, nullptr);
     if (formatter_double_pipeline_layout_ != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(device_, formatter_double_pipeline_layout_, nullptr);
+    if (gemm_pipeline_layout_ != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(device_, gemm_pipeline_layout_, nullptr);
     for (auto layout : descriptor_set_layouts_) {
         if (layout != VK_NULL_HANDLE) {
             vkDestroyDescriptorSetLayout(device_, layout, nullptr);
@@ -1069,6 +1163,8 @@ VulkanCompute::~VulkanCompute() {
     if (formatter_double_descriptor_layout_ != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(device_, formatter_double_descriptor_layout_,
                                      nullptr);
+    if (gemm_descriptor_layout_ != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(device_, gemm_descriptor_layout_, nullptr);
 }
 
 void VulkanCompute::add(VkBuffer lhs, const VulkanTensorLayout &lhs_layout,
@@ -1367,6 +1463,165 @@ void VulkanCompute::linear(VkBuffer input, VkBuffer weight, VkBuffer bias,
                    VK_NULL_HANDLE, VK_NULL_HANDLE, &metadata, sizeof(metadata));
 }
 
+void VulkanCompute::gemm(VkBuffer a, const VulkanTensorLayout &a_layout, VkBuffer b,
+                         const VulkanTensorLayout &b_layout, VkBuffer c,
+                         const VulkanTensorLayout &c_layout, VkBuffer output,
+                         const VulkanTensorLayout &output_layout, VkBuffer bias,
+                         const VulkanTensorLayout &bias_layout, uint32_t m, uint32_t n,
+                         uint32_t k, float alpha, float beta, bool has_bias) const {
+    const auto validate_layout = [&](VkBuffer buffer, const VulkanTensorLayout &layout,
+                                     uint32_t rank, uint32_t rows, uint32_t columns,
+                                     const char *name) {
+        if (buffer == VK_NULL_HANDLE || layout.rank != rank ||
+            layout.scalar_type != kFloatScalarType ||
+            layout.element_bytes != sizeof(float) || layout.sizes.size() != rank ||
+            layout.strides.size() != rank || layout.storage_offset < 0 ||
+            layout.byte_range == 0 || layout.allocation_bytes == 0 ||
+            layout.byte_offset > layout.allocation_bytes ||
+            layout.byte_range > layout.allocation_bytes - layout.byte_offset ||
+            layout.internal_overlap != pytorch_vulkan::VulkanOverlap::No)
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " has an invalid layout");
+        if (layout.sizes[0] != rows || layout.sizes[1] != columns ||
+            layout.strides[0] < 0 || layout.strides[1] < 0 || layout.strides[1] != 1 ||
+            layout.strides[0] != columns ||
+            static_cast<uint64_t>(layout.storage_offset) >
+                std::numeric_limits<uint32_t>::max() ||
+            static_cast<uint64_t>(layout.strides[0]) >
+                std::numeric_limits<uint32_t>::max() ||
+            static_cast<uint64_t>(layout.strides[1]) >
+                std::numeric_limits<uint32_t>::max())
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " is not a representable contiguous matrix");
+        const uint64_t row_span =
+            static_cast<uint64_t>(rows - 1) * static_cast<uint64_t>(layout.strides[0]);
+        const uint64_t column_span = static_cast<uint64_t>(columns - 1) *
+                                     static_cast<uint64_t>(layout.strides[1]);
+        if (row_span > std::numeric_limits<uint64_t>::max() - column_span ||
+            row_span + column_span == std::numeric_limits<uint64_t>::max())
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " footprint overflows");
+        const uint64_t required_elements = row_span + column_span + 1;
+        if (required_elements >
+                std::numeric_limits<uint64_t>::max() / layout.element_bytes ||
+            layout.byte_range < required_elements * layout.element_bytes)
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " byte range is smaller than its footprint");
+        if (layout.byte_offset % sizeof(float) != 0 ||
+            layout.byte_range > max_storage_buffer_range_ ||
+            layout.byte_offset > max_storage_buffer_range_ - layout.byte_range)
+            throw std::invalid_argument(std::string("Vulkan GEMM ") + name +
+                                        " exceeds the storage-buffer limit");
+    };
+    const auto validate_bias = [&] {
+        if (bias == VK_NULL_HANDLE || bias_layout.rank != 1 ||
+            bias_layout.scalar_type != kFloatScalarType ||
+            bias_layout.element_bytes != sizeof(float) ||
+            bias_layout.sizes.size() != 1 || bias_layout.strides.size() != 1 ||
+            bias_layout.sizes[0] != n || bias_layout.strides[0] != 1 ||
+            bias_layout.storage_offset < 0 || bias_layout.byte_range == 0 ||
+            bias_layout.allocation_bytes == 0 ||
+            bias_layout.byte_offset > bias_layout.allocation_bytes ||
+            bias_layout.byte_range >
+                bias_layout.allocation_bytes - bias_layout.byte_offset ||
+            bias_layout.internal_overlap != pytorch_vulkan::VulkanOverlap::No ||
+            bias_layout.byte_offset % sizeof(float) != 0 ||
+            bias_layout.byte_range > max_storage_buffer_range_ ||
+            bias_layout.byte_offset >
+                max_storage_buffer_range_ - bias_layout.byte_range)
+            throw std::invalid_argument("Vulkan GEMM bias has an invalid layout");
+        const uint64_t required_elements =
+            static_cast<uint64_t>(bias_layout.sizes[0] - 1) *
+                static_cast<uint64_t>(bias_layout.strides[0]) +
+            1;
+        if (required_elements >
+                std::numeric_limits<uint64_t>::max() / bias_layout.element_bytes ||
+            bias_layout.byte_range < required_elements * bias_layout.element_bytes)
+            throw std::invalid_argument(
+                "Vulkan GEMM bias byte range is smaller than its footprint");
+    };
+    const uint64_t m_groups = (static_cast<uint64_t>(m) + 15) / 16;
+    const uint64_t n_groups = (static_cast<uint64_t>(n) + 15) / 16;
+    if (m == 0 || n == 0 || k == 0 || sizeof(GemmParams) > max_push_constants_size_ ||
+        m_groups > max_compute_workgroup_count_y_ ||
+        n_groups > max_compute_workgroup_count_x_ ||
+        2U * 16U * 16U * sizeof(float) > max_compute_shared_memory_size_)
+        throw std::invalid_argument("Vulkan GEMM exceeds device limits");
+    validate_layout(a, a_layout, 2, m, k, "A");
+    validate_layout(b, b_layout, 2, k, n, "B");
+    validate_layout(output, output_layout, 2, m, n, "output");
+    if (c != VK_NULL_HANDLE)
+        validate_layout(c, c_layout, 2, m, n, "C");
+    else if (beta != 0.0F)
+        throw std::invalid_argument("Vulkan GEMM requires C when beta is nonzero");
+    if (bias != VK_NULL_HANDLE)
+        validate_bias();
+    else if (has_bias)
+        throw std::invalid_argument("Vulkan GEMM requires bias when enabled");
+    if (ranges_overlap(output, output_layout, a, a_layout) ||
+        ranges_overlap(output, output_layout, b, b_layout) ||
+        (c != VK_NULL_HANDLE && ranges_overlap(output, output_layout, c, c_layout)) ||
+        (bias != VK_NULL_HANDLE &&
+         ranges_overlap(output, output_layout, bias, bias_layout)))
+        throw std::invalid_argument("Vulkan GEMM output overlaps an input");
+
+    const VkBuffer ignored_c = c == VK_NULL_HANDLE ? output : c;
+    const VkBuffer ignored_bias = bias == VK_NULL_HANDLE ? output : bias;
+    const VulkanTensorLayout &effective_c =
+        c == VK_NULL_HANDLE ? output_layout : c_layout;
+    const VulkanTensorLayout &effective_bias =
+        bias == VK_NULL_HANDLE ? output_layout : bias_layout;
+    std::scoped_lock lock(platform_.queue_mutex());
+    try {
+        record_dispatch("gemm");
+        VkCommandBuffer cmd = platform_.execution_context().command_buffer();
+        const VkDescriptorSet set =
+            acquire_descriptor_set(gemm_descriptor_layout_, 5,
+                                   kGemmDescriptorPoolCapacity);
+        const VkDescriptorBufferInfo buffers[] = {
+            {a, a_layout.byte_offset, a_layout.byte_range},
+            {b, b_layout.byte_offset, b_layout.byte_range},
+            {ignored_c, effective_c.byte_offset, effective_c.byte_range},
+            {output, output_layout.byte_offset, output_layout.byte_range},
+            {ignored_bias, effective_bias.byte_offset, effective_bias.byte_range}};
+        VkWriteDescriptorSet writes[5]{};
+        for (uint32_t binding = 0; binding < 5; ++binding) {
+            writes[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[binding].dstSet = set;
+            writes[binding].dstBinding = binding;
+            writes[binding].descriptorCount = 1;
+            writes[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[binding].pBufferInfo = &buffers[binding];
+        }
+        vkUpdateDescriptorSets(device_, 5, writes, 0, nullptr);
+        const GemmParams params{m,
+                                n,
+                                k,
+                                static_cast<uint32_t>(a_layout.strides[0]),
+                                static_cast<uint32_t>(b_layout.strides[0]),
+                                static_cast<uint32_t>(effective_c.strides[0]),
+                                static_cast<uint32_t>(output_layout.strides[0]),
+                                1,
+                                1,
+                                alpha,
+                                beta,
+                                has_bias ? 1U : 0U,
+                                {0, 0, 0, 0}};
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, gemm_pipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                gemm_pipeline_layout_, 0, 1, &set, 0, nullptr);
+        vkCmdPushConstants(cmd, gemm_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                           sizeof(params), &params);
+        vkCmdDispatch(cmd, static_cast<uint32_t>(n_groups),
+                      static_cast<uint32_t>(m_groups), 1);
+        finish_dispatch();
+        dispatch_count_.fetch_add(1, std::memory_order_relaxed);
+    } catch (const std::exception &error) {
+        cancel_recording();
+        throw contextual_error("GEMM dispatch failed", error);
+    }
+}
+
 void VulkanCompute::linear_relu_backward_input(
     VkBuffer grad_output, VkBuffer weight, VkBuffer activation, VkBuffer output,
     const VulkanTensorLayout &go, const VulkanTensorLayout &w,
@@ -1569,14 +1824,8 @@ void VulkanCompute::dispatch_model(
         metadata_size > max_storage_buffer_range_)
         throw std::invalid_argument("Vulkan model compute has invalid metadata");
     std::scoped_lock lock(platform_.queue_mutex());
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet set = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     std::shared_ptr<VulkanBuffer> metadata_holder;
-    const auto cleanup = [&] {
-        if (pool)
-            vkDestroyDescriptorPool(device_, pool, nullptr);
-    };
     try {
         record_dispatch();
         cmd = platform_.execution_context().command_buffer();
@@ -1587,22 +1836,8 @@ void VulkanCompute::dispatch_model(
                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         }
         const uint32_t descriptor_count = 5;
-        VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                       descriptor_count};
-        VkDescriptorPoolCreateInfo pool_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool_info.maxSets = 1;
-        pool_info.poolSizeCount = 1;
-        pool_info.pPoolSizes = &pool_size;
-        check_result(vkCreateDescriptorPool(device_, &pool_info, nullptr, &pool),
-                     "could not create model descriptor pool");
-        VkDescriptorSetAllocateInfo set_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        set_info.descriptorPool = pool;
-        set_info.descriptorSetCount = 1;
-        set_info.pSetLayouts = &descriptor_layout;
-        check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
-                     "could not allocate model descriptor set");
+        const VkDescriptorSet set =
+            acquire_descriptor_set(descriptor_layout, descriptor_count);
         if (metadata)
             metadata_holder->write(metadata, metadata_size);
         VkDescriptorBufferInfo infos[] = {
@@ -1628,14 +1863,10 @@ void VulkanCompute::dispatch_model(
                            params_size, params);
         vkCmdDispatch(cmd, static_cast<uint32_t>(dispatch_groups), 1, 1);
         platform_.execution_context().defer_destruction([metadata_holder] {});
-        platform_.execution_context().retain(pool);
-        pool = VK_NULL_HANDLE;
         finish_dispatch();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
-        if (platform_.execution_context().recording())
-            platform_.execution_context().cancel();
-        cleanup();
+        cancel_recording();
         throw contextual_error("model dispatch failed", error);
     }
 }
@@ -1696,13 +1927,7 @@ void VulkanCompute::dispatch_multi_output(
             "Vulkan multi-output backward dispatch count overflows");
 
     std::scoped_lock lock(platform_.queue_mutex());
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet set = VK_NULL_HANDLE;
     std::shared_ptr<VulkanBuffer> metadata_holder;
-    const auto cleanup = [&] {
-        if (pool != VK_NULL_HANDLE)
-            vkDestroyDescriptorPool(device_, pool, nullptr);
-    };
     try {
         record_dispatch();
         VkCommandBuffer cmd = platform_.execution_context().command_buffer();
@@ -1714,23 +1939,8 @@ void VulkanCompute::dispatch_multi_output(
         }
         const uint32_t descriptor_count =
             input_count + output_count + (metadata ? 1u : 0u);
-        const VkDescriptorPoolSize pool_size{
-            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            std::max(descriptor_count, descriptor_capacity)};
-        VkDescriptorPoolCreateInfo pool_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool_info.maxSets = 1;
-        pool_info.poolSizeCount = 1;
-        pool_info.pPoolSizes = &pool_size;
-        check_result(vkCreateDescriptorPool(device_, &pool_info, nullptr, &pool),
-                     "could not create multi-output descriptor pool");
-        VkDescriptorSetAllocateInfo set_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        set_info.descriptorPool = pool;
-        set_info.descriptorSetCount = 1;
-        set_info.pSetLayouts = &descriptor_layout;
-        check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
-                     "could not allocate multi-output descriptor set");
+        const VkDescriptorSet set = acquire_descriptor_set(
+            descriptor_layout, std::max(descriptor_count, descriptor_capacity));
         if (metadata)
             metadata_holder->write(metadata, metadata_size);
         VkDescriptorBufferInfo infos[descriptor_count]{};
@@ -1759,14 +1969,10 @@ void VulkanCompute::dispatch_multi_output(
                            params_size, params);
         vkCmdDispatch(cmd, static_cast<uint32_t>(dispatch_groups), 1, 1);
         platform_.execution_context().defer_destruction([metadata_holder] {});
-        platform_.execution_context().retain(pool);
-        pool = VK_NULL_HANDLE;
         finish_dispatch();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
-        if (platform_.execution_context().recording())
-            platform_.execution_context().cancel();
-        cleanup();
+        cancel_recording();
         throw contextual_error("multi-output dispatch failed", error);
     }
 }
@@ -1808,14 +2014,8 @@ void VulkanCompute::dispatch_extra(
         (metadata_size && metadata_size > max_storage_buffer_range_))
         throw std::invalid_argument("Vulkan compute metadata is invalid");
     std::scoped_lock lock(platform_.queue_mutex());
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet set = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     std::shared_ptr<VulkanBuffer> metadata_holder;
-    const auto cleanup = [&] {
-        if (pool != VK_NULL_HANDLE)
-            vkDestroyDescriptorPool(device_, pool, nullptr);
-    };
     try {
         record_dispatch();
         cmd = platform_.execution_context().command_buffer();
@@ -1826,22 +2026,8 @@ void VulkanCompute::dispatch_extra(
                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         }
         const uint32_t descriptor_count = metadata ? 3 : 2;
-        VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                       descriptor_count};
-        VkDescriptorPoolCreateInfo pool_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool_info.maxSets = 1;
-        pool_info.poolSizeCount = 1;
-        pool_info.pPoolSizes = &pool_size;
-        check_result(vkCreateDescriptorPool(device_, &pool_info, nullptr, &pool),
-                     "could not create reduction descriptor pool");
-        VkDescriptorSetAllocateInfo set_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        set_info.descriptorPool = pool;
-        set_info.descriptorSetCount = 1;
-        set_info.pSetLayouts = &descriptor_layout;
-        check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
-                     "could not allocate reduction descriptor set");
+        const VkDescriptorSet set =
+            acquire_descriptor_set(descriptor_layout, descriptor_count);
         if (metadata)
             metadata_holder->write(metadata, metadata_size);
         VkDescriptorBufferInfo buffers[] = {
@@ -1866,14 +2052,10 @@ void VulkanCompute::dispatch_extra(
                            params_size, params);
         vkCmdDispatch(cmd, static_cast<uint32_t>(dispatch_groups), 1, 1);
         platform_.execution_context().defer_destruction([metadata_holder] {});
-        platform_.execution_context().retain(pool);
-        pool = VK_NULL_HANDLE;
         finish_dispatch();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
-        if (platform_.execution_context().recording())
-            platform_.execution_context().cancel();
-        cleanup();
+        cancel_recording();
         throw contextual_error("reduction dispatch failed", error);
     }
 }
@@ -1950,8 +2132,7 @@ void VulkanCompute::dispatch_formatter(VkBuffer input, VkBuffer rhs, VkBuffer ou
         platform_.execution_context().wait();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
-        if (platform_.execution_context().recording())
-            platform_.execution_context().cancel();
+        cancel_recording();
         cleanup();
         throw contextual_error("formatter dispatch failed", error);
     }
@@ -2035,8 +2216,7 @@ void VulkanCompute::dispatch_masked(VkBuffer input, VkBuffer mask, VkBuffer outp
         platform_.execution_context().wait();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
-        if (platform_.execution_context().recording())
-            platform_.execution_context().cancel();
+        cancel_recording();
         cleanup();
         throw contextual_error("masked-select dispatch failed", error);
     }
@@ -2104,15 +2284,8 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
         throw std::invalid_argument("Vulkan compute pointwise exceeds workgroup limit");
 
     std::scoped_lock lock(platform_.queue_mutex());
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet set = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     std::shared_ptr<VulkanBuffer> metadata_holder;
-    const auto cleanup = [&] {
-        if (pool != VK_NULL_HANDLE) {
-            vkDestroyDescriptorPool(device_, pool, nullptr);
-        }
-    };
     try {
         record_dispatch();
         cmd = platform_.execution_context().command_buffer();
@@ -2124,22 +2297,9 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
                                            ? (mode == 0 ? 7U : (mode == 1 ? 5U : 6U))
                                            : mode + (bool_dtype ? 4 : 0);
         const uint32_t descriptor_count = 4;
-        VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                       descriptor_count};
-        VkDescriptorPoolCreateInfo pool_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool_info.maxSets = 1;
-        pool_info.poolSizeCount = 1;
-        pool_info.pPoolSizes = &pool_size;
-        check_result(vkCreateDescriptorPool(device_, &pool_info, nullptr, &pool),
-                     "could not create pointwise descriptor pool");
-        VkDescriptorSetAllocateInfo set_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        set_info.descriptorPool = pool;
-        set_info.descriptorSetCount = 1;
-        set_info.pSetLayouts = &descriptor_set_layouts_[pipeline_mode];
-        check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
-                     "could not allocate pointwise descriptor set");
+        const VkDescriptorSet set =
+            acquire_descriptor_set(descriptor_set_layouts_[pipeline_mode],
+                                   descriptor_count);
         VkDescriptorBufferInfo buffers[] = {
             {lhs, 0, lhs_layout ? lhs_layout->allocation_bytes : 0},
             {rhs, 0, rhs_layout ? rhs_layout->allocation_bytes : 0},
@@ -2170,14 +2330,10 @@ void VulkanCompute::dispatch(uint32_t mode, VkBuffer lhs,
                            VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
         vkCmdDispatch(cmd, groups, 1, 1);
         platform_.execution_context().defer_destruction([metadata_holder] {});
-        platform_.execution_context().retain(pool);
-        pool = VK_NULL_HANDLE;
         finish_dispatch();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
-        if (platform_.execution_context().recording())
-            platform_.execution_context().cancel();
-        cleanup();
+        cancel_recording();
         throw contextual_error("dispatch failed", error);
     }
 }
@@ -2229,34 +2385,15 @@ void VulkanCompute::dispatch_compound(
         throw std::invalid_argument("Vulkan compute compound exceeds workgroup limit");
 
     std::scoped_lock lock(platform_.queue_mutex());
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet set = VK_NULL_HANDLE;
     auto metadata_holder = std::make_shared<VulkanBuffer>(
         platform_, sizeof(metadata),
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     metadata_holder->write(&metadata, sizeof(metadata));
-    const auto cleanup = [&] {
-        if (pool != VK_NULL_HANDLE)
-            vkDestroyDescriptorPool(device_, pool, nullptr);
-    };
     try {
         record_dispatch();
         VkCommandBuffer cmd = platform_.execution_context().command_buffer();
-        VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5};
-        VkDescriptorPoolCreateInfo pool_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool_info.maxSets = 1;
-        pool_info.poolSizeCount = 1;
-        pool_info.pPoolSizes = &pool_size;
-        check_result(vkCreateDescriptorPool(device_, &pool_info, nullptr, &pool),
-                     "could not create compound descriptor pool");
-        VkDescriptorSetAllocateInfo set_info{
-            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        set_info.descriptorPool = pool;
-        set_info.descriptorSetCount = 1;
-        set_info.pSetLayouts = &compound_descriptor_layouts_[operation];
-        check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
-                     "could not allocate compound descriptor set");
+        const VkDescriptorSet set =
+            acquire_descriptor_set(compound_descriptor_layouts_[operation], 5);
         VkDescriptorBufferInfo buffers[] = {
             {self, 0, self_layout.allocation_bytes},
             {tensor1, 0, tensor1_layout.allocation_bytes},
@@ -2283,14 +2420,10 @@ void VulkanCompute::dispatch_compound(
                            VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
         vkCmdDispatch(cmd, groups, 1, 1);
         platform_.execution_context().defer_destruction([metadata_holder] {});
-        platform_.execution_context().retain(pool);
-        pool = VK_NULL_HANDLE;
         finish_dispatch();
         dispatch_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (const std::exception &error) {
-        if (platform_.execution_context().recording())
-            platform_.execution_context().cancel();
-        cleanup();
+        cancel_recording();
         throw contextual_error("compound dispatch failed", error);
     }
 }
@@ -2299,7 +2432,7 @@ void VulkanCompute::begin_training_step() const {
     std::scoped_lock lock(platform_.queue_mutex());
     if (training_step_)
         throw std::logic_error("Vulkan training step is already recording");
-    platform_.execution_context().begin();
+    platform_.execution_context().begin("training");
     const VkMemoryBarrier barrier{
         VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
@@ -2328,9 +2461,11 @@ void VulkanCompute::end_training_step() const {
                              nullptr, 0, nullptr);
         platform_.execution_context().submit();
         platform_.execution_context().wait();
+        reset_gemm_descriptor_pool();
         submission_count_.fetch_add(1, std::memory_order_relaxed);
     } catch (...) {
         training_step_ = false;
+        cancel_recording();
         throw;
     }
     training_step_ = false;
@@ -2341,15 +2476,16 @@ void VulkanCompute::cancel_training_step() const {
     if (!training_step_)
         return;
     training_step_ = false;
-    platform_.execution_context().cancel();
+    cancel_recording();
 }
 
 bool VulkanCompute::training_step_active() const { return training_step_; }
 
-void VulkanCompute::record_dispatch() const {
+void VulkanCompute::record_dispatch(const char *scope) const {
     VulkanExecutionContext &context = platform_.execution_context();
+    platform_.throw_if_device_lost();
     if (!context.recording()) {
-        context.begin();
+        context.begin(scope);
         return;
     }
     const VkMemoryBarrier barrier{
@@ -2360,13 +2496,105 @@ void VulkanCompute::record_dispatch() const {
                          nullptr, 0, nullptr);
 }
 
+void VulkanCompute::cancel_recording() const {
+    VulkanExecutionContext &context = platform_.execution_context();
+    if (context.recording())
+        context.cancel();
+    if (context.pending_count() == 0)
+        reset_gemm_descriptor_pool();
+}
+
 void VulkanCompute::finish_dispatch() const {
     if (training_step_)
         return;
     VulkanExecutionContext &context = platform_.execution_context();
     context.submit();
     context.wait();
+    reset_gemm_descriptor_pool();
     submission_count_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void VulkanCompute::reset_gemm_descriptor_pool() const { reset_descriptor_pools(); }
+
+VkDescriptorSet VulkanCompute::acquire_descriptor_set(
+    VkDescriptorSetLayout descriptor_layout, uint32_t descriptor_count,
+    uint32_t pool_capacity) const {
+    if (descriptor_layout == VK_NULL_HANDLE || descriptor_count == 0)
+        throw std::invalid_argument("Vulkan compute descriptor cache has invalid layout");
+    if (pool_capacity == 0 ||
+        static_cast<uint64_t>(descriptor_count) * pool_capacity >
+            std::numeric_limits<uint32_t>::max())
+        throw std::invalid_argument("Vulkan compute descriptor cache has invalid capacity");
+
+    for (auto &cache : descriptor_pools_) {
+        if (cache.layout != descriptor_layout || cache.descriptor_count < descriptor_count ||
+            cache.capacity != pool_capacity)
+            continue;
+        if (cache.next_set < cache.sets.size()) {
+            descriptor_set_reuse_count_.fetch_add(1, std::memory_order_relaxed);
+            return cache.sets[cache.next_set++];
+        }
+        if (cache.sets.size() < cache.capacity) {
+            VkDescriptorSet set = VK_NULL_HANDLE;
+            VkDescriptorSetAllocateInfo set_info{
+                VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+            set_info.descriptorPool = cache.pool;
+            set_info.descriptorSetCount = 1;
+            set_info.pSetLayouts = &cache.layout;
+            check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
+                         "could not allocate reusable descriptor set");
+            cache.sets.push_back(set);
+            ++cache.next_set;
+            descriptor_set_allocation_count_.fetch_add(1, std::memory_order_relaxed);
+            return set;
+        }
+    }
+
+    DescriptorPoolCache cache;
+    cache.layout = descriptor_layout;
+    cache.descriptor_count = descriptor_count;
+    cache.capacity = pool_capacity;
+    const VkDescriptorPoolSize pool_size{
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptor_count * pool_capacity};
+    VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pool_info.maxSets = pool_capacity;
+    pool_info.poolSizeCount = 1;
+    pool_info.pPoolSizes = &pool_size;
+    check_result(vkCreateDescriptorPool(device_, &pool_info, nullptr, &cache.pool),
+                 "could not create reusable descriptor pool");
+    descriptor_pool_creation_count_.fetch_add(1, std::memory_order_relaxed);
+    bool inserted = false;
+    try {
+        descriptor_pools_.push_back(std::move(cache));
+        inserted = true;
+        auto &stored = descriptor_pools_.back();
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        VkDescriptorSetAllocateInfo set_info{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        set_info.descriptorPool = stored.pool;
+        set_info.descriptorSetCount = 1;
+        set_info.pSetLayouts = &stored.layout;
+        check_result(vkAllocateDescriptorSets(device_, &set_info, &set),
+                     "could not allocate reusable descriptor set");
+        stored.sets.push_back(set);
+        stored.next_set = 1;
+        descriptor_set_allocation_count_.fetch_add(1, std::memory_order_relaxed);
+        return set;
+    } catch (...) {
+        if (inserted) {
+            vkDestroyDescriptorPool(device_, descriptor_pools_.back().pool, nullptr);
+            descriptor_pools_.pop_back();
+        } else
+            vkDestroyDescriptorPool(device_, cache.pool, nullptr);
+        throw;
+    }
+}
+
+void VulkanCompute::reset_descriptor_pools() const {
+    if (platform_.device_lost())
+        return;
+    for (auto &cache : descriptor_pools_)
+        cache.next_set = 0;
 }
 
 std::size_t VulkanCompute::dispatch_count() const {
@@ -2383,4 +2611,83 @@ std::size_t VulkanCompute::submission_count() const {
 
 void VulkanCompute::reset_submission_count() const {
     submission_count_.store(0, std::memory_order_relaxed);
+}
+
+std::size_t VulkanCompute::descriptor_pool_creation_count() const {
+    return descriptor_pool_creation_count_.load(std::memory_order_relaxed);
+}
+
+std::size_t VulkanCompute::descriptor_set_allocation_count() const {
+    return descriptor_set_allocation_count_.load(std::memory_order_relaxed);
+}
+
+std::size_t VulkanCompute::descriptor_set_reuse_count() const {
+    return descriptor_set_reuse_count_.load(std::memory_order_relaxed);
+}
+
+std::size_t VulkanCompute::live_descriptor_pool_count() const {
+    return descriptor_pools_.size();
+}
+
+std::size_t VulkanCompute::live_descriptor_set_count() const {
+    std::size_t count = 0;
+    for (const auto &cache : descriptor_pools_)
+        count += cache.sets.size();
+    return count;
+}
+
+std::size_t VulkanCompute::pipeline_count() const {
+    std::size_t count = 0;
+    for (const auto pipeline : pipelines_)
+        count += pipeline != VK_NULL_HANDLE;
+    for (const auto pipeline : compound_pipelines_)
+        count += pipeline != VK_NULL_HANDLE;
+    count += reduction_pipeline_ != VK_NULL_HANDLE;
+    count += reduction_backward_pipeline_ != VK_NULL_HANDLE;
+    count += loss_pipeline_ != VK_NULL_HANDLE;
+    count += indexing_pipeline_ != VK_NULL_HANDLE;
+    count += broadcast_pipeline_ != VK_NULL_HANDLE;
+    count += model_pipeline_ != VK_NULL_HANDLE;
+    count += backward_pipeline_ != VK_NULL_HANDLE;
+    count += convolution_pipeline_ != VK_NULL_HANDLE;
+    count += pooling_pipeline_ != VK_NULL_HANDLE;
+    count += normalization_pipeline_ != VK_NULL_HANDLE;
+    count += classification_pipeline_ != VK_NULL_HANDLE;
+    count += masked_count_pipeline_ != VK_NULL_HANDLE;
+    count += masked_compact_pipeline_ != VK_NULL_HANDLE;
+    count += f32_to_double_pipeline_ != VK_NULL_HANDLE;
+    count += formatter_double_pipeline_ != VK_NULL_HANDLE;
+    count += gemm_pipeline_ != VK_NULL_HANDLE;
+    return count;
+}
+
+std::size_t VulkanCompute::shader_module_count() const {
+    std::size_t count = 0;
+    for (const auto module : shader_modules_)
+        count += module != VK_NULL_HANDLE;
+    for (const auto module : compound_shader_modules_)
+        count += module != VK_NULL_HANDLE;
+    count += reduction_shader_ != VK_NULL_HANDLE;
+    count += reduction_backward_shader_ != VK_NULL_HANDLE;
+    count += loss_shader_ != VK_NULL_HANDLE;
+    count += indexing_shader_ != VK_NULL_HANDLE;
+    count += broadcast_shader_ != VK_NULL_HANDLE;
+    count += model_shader_ != VK_NULL_HANDLE;
+    count += backward_shader_ != VK_NULL_HANDLE;
+    count += convolution_shader_ != VK_NULL_HANDLE;
+    count += pooling_shader_ != VK_NULL_HANDLE;
+    count += normalization_shader_ != VK_NULL_HANDLE;
+    count += classification_shader_ != VK_NULL_HANDLE;
+    count += masked_count_shader_ != VK_NULL_HANDLE;
+    count += masked_compact_shader_ != VK_NULL_HANDLE;
+    count += f32_to_double_shader_ != VK_NULL_HANDLE;
+    count += formatter_double_shader_ != VK_NULL_HANDLE;
+    count += gemm_shader_ != VK_NULL_HANDLE;
+    return count;
+}
+
+void VulkanCompute::reset_descriptor_resource_counters() const {
+    descriptor_pool_creation_count_.store(0, std::memory_order_relaxed);
+    descriptor_set_allocation_count_.store(0, std::memory_order_relaxed);
+    descriptor_set_reuse_count_.store(0, std::memory_order_relaxed);
 }

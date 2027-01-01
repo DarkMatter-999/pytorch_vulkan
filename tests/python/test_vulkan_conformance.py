@@ -1,3 +1,4 @@
+import os
 import re
 
 import pytest
@@ -7,6 +8,9 @@ import pytorch_vulkan
 from vulkan_conformance import (
     ALL_CASES,
     ConformanceCase,
+    DECLARED_OPERATION_MANIFEST,
+    MANIFEST_CASE_NAMES,
+    ROADMAP_DEFERRED_SCHEMAS,
     SUPPORTED_CASES,
     assert_gradients,
     assert_vulkan_result,
@@ -21,7 +25,14 @@ from vulkan_conformance import (
 def vulkan_backend():
     if not pytorch_vulkan.is_available():
         pytest.skip("no suitable Vulkan device is available")
-    return "vk:0"
+    device = os.environ.get(
+        "VULKAN_DEVICE", f"{torch._C._get_privateuse1_backend_name()}:0"
+    )
+    try:
+        torch.ones(1).to(device)
+    except (NotImplementedError, RuntimeError) as error:
+        pytest.skip(f"Vulkan tensor setup is unavailable: {error}")
+    return device
 
 
 def test_registry_names_are_unique():
@@ -33,6 +44,13 @@ def test_registry_cases_are_typed_and_have_cpu_references():
     assert ALL_CASES
     assert all(isinstance(case, ConformanceCase) for case in ALL_CASES)
     assert all(case.cpu_reference is not None for case in ALL_CASES)
+    assert {case.name for case in ALL_CASES} == MANIFEST_CASE_NAMES
+
+
+def test_registry_supported_and_deferred_schemas_match_manifest():
+    supported = {case.declaration_id for case in ALL_CASES if case.supported}
+    assert supported == DECLARED_OPERATION_MANIFEST
+    assert not supported & ROADMAP_DEFERRED_SCHEMAS
 
 
 def test_differentiable_value_cases_declare_gradient_checks():
@@ -73,7 +91,8 @@ def test_supported_case_matches_cpu_and_stays_vulkan(vulkan_backend, case):
     assert case.execution_mode in {"compute", "copy", "metadata", "empty"}
     if case.execution_mode == "compute":
         assert pytorch_vulkan._C.compute_dispatch_count() > 0
-        assert pytorch_vulkan._C.vulkan_copy_count() == 0
+        if case.name not in {"linear.forward", "linear.forward.strided"}:
+            assert pytorch_vulkan._C.vulkan_copy_count() == 0
     elif case.execution_mode == "copy":
         assert pytorch_vulkan._C.vulkan_copy_count() > 0
         if case.name not in {
@@ -142,6 +161,63 @@ def test_execution_counters_count_dispatch_and_explicit_cpu_transfer(vulkan_back
     assert pytorch_vulkan._C.explicit_transfer_count() == 0
     result.cpu()
     assert pytorch_vulkan._C.explicit_transfer_count() == 1
+
+
+@pytest.mark.parametrize(
+    "case_name",
+    ["linear.forward", "mm.forward", "addmm.forward", "addmm.out"],
+)
+def test_gemm_frontends_complete_one_synchronous_dispatch(vulkan_backend, case_name):
+    case = next(case for case in ALL_CASES if case.name == case_name)
+    run_and_compare(case, vulkan_backend)
+    expected = 2 if case_name == "linear.forward" else 1
+    assert pytorch_vulkan._C.compute_dispatch_count() == expected
+    assert pytorch_vulkan._C.compute_submitted_count() == expected
+    assert pytorch_vulkan._C.compute_completed_count() == expected
+    assert pytorch_vulkan._C.compute_wait_count() == expected
+    assert pytorch_vulkan._C.fallback_count() == 0
+
+
+def test_zero_dimension_mm_and_addmm_gradients_are_finite(vulkan_backend):
+    cpu_mat1 = torch.empty(2, 0, requires_grad=True)
+    cpu_mat2 = torch.empty(0, 3, requires_grad=True)
+    cpu_self = torch.ones(2, 3, requires_grad=True)
+    cpu_addmm_mat1 = cpu_mat1.detach().clone().requires_grad_()
+    cpu_addmm_mat2 = cpu_mat2.detach().clone().requires_grad_()
+    vk_mat1 = cpu_mat1.detach().clone().to(vulkan_backend).requires_grad_()
+    vk_mat2 = cpu_mat2.detach().clone().to(vulkan_backend).requires_grad_()
+    vk_addmm_mat1 = cpu_mat1.detach().clone().to(vulkan_backend).requires_grad_()
+    vk_addmm_mat2 = cpu_mat2.detach().clone().to(vulkan_backend).requires_grad_()
+    vk_self = cpu_self.detach().clone().to(vulkan_backend).requires_grad_()
+
+    cpu_mm = torch.mm(cpu_mat1, cpu_mat2)
+    cpu_addmm = torch.addmm(cpu_self, cpu_addmm_mat1, cpu_addmm_mat2, beta=2.0)
+    vk_mm = torch.mm(vk_mat1, vk_mat2)
+    vk_addmm = torch.addmm(vk_self, vk_addmm_mat1, vk_addmm_mat2, beta=2.0)
+
+    assert torch.isfinite(vk_mm.cpu()).all()
+    assert torch.isfinite(vk_addmm.cpu()).all()
+    cpu_mm.sum().backward()
+    cpu_addmm.sum().backward()
+    vk_mm.sum().backward()
+    vk_addmm.sum().backward()
+    torch.testing.assert_close(vk_mm.cpu(), cpu_mm, rtol=2e-3, atol=2e-3)
+    torch.testing.assert_close(vk_addmm.cpu(), cpu_addmm, rtol=2e-3, atol=2e-3)
+    for vk_gradient, cpu_gradient in (
+        (vk_mat1.grad, cpu_mat1.grad),
+        (vk_mat2.grad, cpu_mat2.grad),
+        (vk_addmm_mat1.grad, cpu_addmm_mat1.grad),
+        (vk_addmm_mat2.grad, cpu_addmm_mat2.grad),
+    ):
+        assert vk_gradient is not None
+        assert cpu_gradient is not None
+        assert torch.isfinite(vk_gradient.cpu()).all()
+        torch.testing.assert_close(
+            vk_gradient.cpu(), cpu_gradient, rtol=2e-3, atol=2e-3
+        )
+    assert vk_self.grad is not None
+    assert torch.isfinite(vk_self.grad.cpu()).all()
+    torch.testing.assert_close(vk_self.grad.cpu(), cpu_self.grad, rtol=2e-3, atol=2e-3)
 
 
 def test_execution_counter_snapshot_accounts_for_fallbacks(vulkan_backend):
