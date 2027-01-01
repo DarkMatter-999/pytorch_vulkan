@@ -5,6 +5,8 @@
 #include "vulkan_layout.h"
 #include "vulkan_platform.h"
 #include <ATen/MemoryOverlap.h>
+#include <ATen/WrapDimUtils.h>
+#include <ATen/native/Resize.h>
 #include <torch/library.h>
 #include <limits>
 #include "half.h"
@@ -140,9 +142,27 @@ at::Tensor &reduction_masked_fill_tensor_(at::Tensor &self, const at::Tensor &ma
             allocation_buffer(data).buffer(), output_layout);
     return self;
 }
+
+at::Tensor &isneginf_out(const at::Tensor &self, at::Tensor &out) {
+    at::native::resize_output(out, self.sizes());
+    out.copy_(self.eq(-std::numeric_limits<double>::infinity()));
+    return out;
+}
+
+at::Tensor &index_fill_scalar(at::Tensor &self, int64_t dim, const at::Tensor &index,
+                              const at::Scalar &value) {
+    c10::List<c10::optional<at::Tensor>> indices;
+    for (int64_t axis = 0; axis < at::maybe_wrap_dim(dim, self.dim()); ++axis)
+        indices.push_back(c10::nullopt);
+    indices.push_back(index);
+    if (self.dim() == 0) return self.fill_(value);
+    return self.index_put_(indices, at::scalar_tensor(value, self.options()));
+}
 }
 
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
+    m.impl("isneginf.out", &pytorch_vulkan::isneginf_out);
+    m.impl("index_fill_.int_Scalar", &pytorch_vulkan::index_fill_scalar);
     m.impl("isnan", &pytorch_vulkan::reduction_isnan);
     m.impl("masked_fill_.Tensor", pytorch_vulkan::half::promoting<&pytorch_vulkan::reduction_masked_fill_tensor_>);
 }

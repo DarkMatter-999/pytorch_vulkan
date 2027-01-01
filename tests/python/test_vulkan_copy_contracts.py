@@ -122,7 +122,8 @@ class TestPinnedHost:
         raw = (ctypes.c_float * pinned.numel()).from_address(pinned.data_ptr())
         foreign = torch.from_numpy(__import__("numpy").ctypeslib.as_array(raw))
         assert torch.equal(foreign, pinned)
-        assert foreign.is_pinned(device="vk") is False
+        # PyTorch asks about the address, as for CUDA, not about which storage owns it.
+        assert foreign.is_pinned(device="vk") is True
 
         zero = torch.empty((0,), dtype=torch.float32).pin_memory(device="vk")
         assert zero.untyped_storage().nbytes() == 0
@@ -132,8 +133,8 @@ class TestPinnedHost:
 
     def test_public_defaults_and_global_pinned_factories(self):
         cpu = torch.arange(4, dtype=torch.float32)
-        with pytest.raises(NotImplementedError):
-            cpu.pin_memory()
+        # With no device, PyTorch pins for the current accelerator.
+        assert cpu.pin_memory().is_pinned() is True
         assert cpu.is_pinned() is False
         assert cpu.is_pinned(device="cpu") is False
         with pytest.raises(RuntimeError):
@@ -406,20 +407,6 @@ def test_resize_offset_view_preserves_storage_and_prefix(vk):
     assert view.untyped_storage()._cdata == storage_id
     pytorch_vulkan._C.synchronize()
     torch.testing.assert_close(base[:12].cpu(), torch.arange(12, dtype=torch.float32))
-
-
-def test_named_resize_matches_native_noop_and_rejections(vk):
-    for device in ("cpu", vk):
-        named = torch.empty((2,), dtype=torch.float32, device=device, names=("N",))
-        assert named.resize_((2,)) is named
-        assert named.names == ("N",)
-        with pytest.raises(RuntimeError, match="Cannot resize named tensor"):
-            named.resize_((3,))
-        assert named.shape == (2,)
-        with pytest.raises(RuntimeError, match="Unsupported memory format for named tensor resize"):
-            named.resize_((2,), memory_format=torch.contiguous_format)
-        assert named.shape == (2,)
-    pytorch_vulkan._C.synchronize()
 
 
 def test_resize_deterministic_fill_matches_cpu_tail(vk):

@@ -78,7 +78,7 @@ def _torch() -> dict[str, object]:
         return {
             "status": "unavailable",
             "error": f"{type(exc).__name__}: {exc}",
-            "supported_2_4": None,
+            "supported": None,
         }
 
     version = str(torch.__version__)
@@ -86,13 +86,13 @@ def _torch() -> dict[str, object]:
     return {
         "status": "available",
         "version": version,
-        "supported_2_4": supported,
+        "supported": supported,
         "cuda": getattr(torch.version, "cuda", None),
     }
 
 
 def _supported_torch_version(version: str) -> bool:
-    return version.split("+", 1)[0] == "2.4.0"
+    return version.split("+", 1)[0] == "2.16.0"
 
 
 def record(extra_commands: list[str]) -> dict[str, object]:

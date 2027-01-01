@@ -7,7 +7,9 @@
 #include <c10/core/Device.h>
 
 #include <cstring>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 
 namespace {
@@ -19,8 +21,24 @@ struct VulkanPinnedHostHandle {
     std::shared_ptr<VulkanPinnedHostOwner> core;
 };
 
+// Mapped ranges by base address, for PyTorch's pointer-only isPinnedPtr hook.
+// Never destroyed: allocations can be released during process teardown.
+struct PinnedRanges {
+    std::mutex mutex;
+    std::map<std::uintptr_t, size_t> bytes;
+};
+PinnedRanges &pinned_ranges() {
+    static auto *ranges = new PinnedRanges;
+    return *ranges;
+}
+
 void destroy_pinned_host_core(VulkanPinnedHostOwner *owner) noexcept {
     if (owner == nullptr || pytorch_vulkan::inherited_fork_state()) return;
+    {
+        auto &ranges = pinned_ranges();
+        std::lock_guard<std::mutex> lock(ranges.mutex);
+        ranges.bytes.erase(reinterpret_cast<std::uintptr_t>(owner->mapped_base));
+    }
     pytorch_vulkan::detail::destroy_pinned_host_core(owner);
 }
 
@@ -69,11 +87,26 @@ at::DataPtr VulkanPinnedHostAllocator::allocate(size_t nbytes) {
     owner->counted = true;
 
     auto *data = owner->mapped_base;
+    {
+        auto &ranges = pinned_ranges();
+        std::lock_guard<std::mutex> lock(ranges.mutex);
+        ranges.bytes[reinterpret_cast<std::uintptr_t>(data)] = nbytes;
+    }
     auto core = std::shared_ptr<VulkanPinnedHostOwner>(owner.release(), destroy_pinned_host_core);
     auto *context = new VulkanPinnedHostHandle{std::move(core)};
     return at::DataPtr(data, context, &delete_pinned_host_owner,
                        c10::Device(c10::DeviceType::CPU));
     });
+}
+
+bool is_vulkan_pinned_pointer(const void *data) {
+    const auto address = reinterpret_cast<std::uintptr_t>(data);
+    auto &ranges = pinned_ranges();
+    std::lock_guard<std::mutex> lock(ranges.mutex);
+    auto next = ranges.bytes.upper_bound(address);
+    if (next == ranges.bytes.begin()) return false;
+    --next;
+    return address - next->first < next->second;
 }
 
 bool vulkan_pinned_host_range(const c10::Storage &storage, const void *data,

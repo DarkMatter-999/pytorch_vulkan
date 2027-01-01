@@ -1,7 +1,7 @@
 # Development Build
 
 This is the canonical Linux source-build procedure for the active Vulkan
-backend. It qualifies PyTorch 2.4.0, F32 workloads on `vk:0`; it does not claim
+backend. It targets PyTorch 2.16.0, F32 workloads on `vk:0`; it does not claim
 wheel/package distribution or general Vulkan device support.
 
 The supported extension verification configuration is Linux with
@@ -16,14 +16,14 @@ Only the active Vulkan backend is maintained by this repository.
 Install `uv`, Python 3.12, a C++17 compiler, CMake, the Vulkan loader and
 Vulkan headers,
 and the Vulkan validation layer. The supported Python environment uses
-PyTorch **2.4.0**, `pybind11==2.13.6`, `numpy`, and `pytest`; use the CPU
+PyTorch **2.16.0**, `pybind11==2.13.6`, `numpy`, and `pytest`; use the CPU
 PyTorch wheel for the host Python environment. Create it with:
 
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python \
   --index-url https://download.pytorch.org/whl/cpu \
-  torch==2.4.0
+  torch==2.16.0
 uv pip install --python .venv/bin/python numpy pytest pybind11==2.13.6
 ```
 
@@ -177,7 +177,8 @@ advanced operators remain deferred.
 
 ## Fixed model slices
 
-The accepted Phase 6 model gate covers PyTorch 2.4.0's fixed F32 workloads:
+The accepted Phase 6 model gate was recorded on PyTorch 2.4.0 and has not been
+recaptured on 2.16.0. It covers these fixed F32 workloads:
 
 - MLP: two `aten::linear` layers with ReLU, shapes `(2, 8) -> (2, 16) -> (2, 4)`.
 - CNN: fixed `aten::convolution`, ReLU, and global
@@ -186,7 +187,7 @@ The accepted Phase 6 model gate covers PyTorch 2.4.0's fixed F32 workloads:
 Every intermediate, output, and first-order gradient is contiguous F32 on
 `vk:0`. The implementation dispatches directly through Vulkan and does not
 use CPU fallback or payload readback. CPU transfers in model
-tests are explicit comparison boundaries only. Fixed variants use PyTorch 2.4.0
+tests are explicit comparison boundaries only. Fixed variants use PyTorch 2.16.0
 semantics and compare with the existing floating-point test tolerances.
 
 The fixed MLP training contract runs the forward pass, squared-error loss,
@@ -380,16 +381,17 @@ documented Python-number forms are supported.
 ## Vulkan basic optimizers
 
 The basic optimizer contract covers scalar, non-capturable `torch.optim.SGD`
-and `torch.optim.Adam` over contiguous F32 parameters and gradients on `vk:0`.
+and `torch.optim.Adam` over non-overlapping strided F32 parameters and gradients
+on `vk:0`, including sliced and transposed views.
 SGD's `momentum_buffer` and Adam's `exp_avg` and `exp_avg_sq` remain Vulkan
 resident. Adam's non-capturable scalar `step` metadata remains host-resident.
 The contract rejects Nesterov, AMSGrad, maximize, fused, foreach,
-differentiable, capturable, non-F32, non-`vk:0`, unsupported layouts, and
-mixed-device or non-contiguous optimizer tensors before Vulkan dispatch. No
+differentiable, capturable, non-F32, non-`vk:0`, non-strided, self-overlapping,
+and mixed-device optimizer tensors before Vulkan dispatch. No
 implicit CPU payload transfer or fallback is used by an optimizer update.
 
-The exact supported baseline is PyTorch 2.4.0 scalar, non-capturable SGD and
-Adam with contiguous `float32` parameters and gradients on `vk:0`. Supported
+The exact supported baseline is PyTorch 2.16.0 scalar, non-capturable SGD and
+Adam with strided `float32` parameters and gradients on `vk:0`. Supported
 SGD options are the scalar defaults used by `torch.optim.SGD` plus momentum,
 dampening, and coupled weight decay with `nesterov=False`, `maximize=False`,
 `foreach=False`, and `differentiable=False`. Supported Adam options are the

@@ -128,6 +128,22 @@ float floor_divide_(float x, float y) {
   return result;
 }
 
+// CPU truncates the rounded quotient. Vulkan division is not precise enough to
+// reproduce that next to an integer, so start from the exact remainder.
+float trunc_divide_(float x, float y) {
+  float estimate = x / y;
+  if (isinf(x) || isinf(y) || y == 0.0 || !(abs(estimate) < 8388608.0))
+    return trunc(estimate);
+  float m = fmod_(x, y);
+  if (isnan(m)) return not_a_number();
+  float n = floor(abs((x - m) / y) + 0.5);
+  int exponent;
+  frexp(n + 0.5, exponent);
+  // Within half a float spacing below the next integer, the quotient rounds up.
+  if ((abs(y) - abs(m)) / abs(y) <= ldexp(1.0, exponent - 25)) n += 1.0;
+  return with_sign(n, estimate);
+}
+
 float atan2_(float y, float x) {
   const float PI = 3.14159265358979323846;
   if (isnan(x) || isnan(y)) return not_a_number();
@@ -162,7 +178,7 @@ float binary(float x, float y) {
     return m != 0.0 && (y < 0.0) != (m < 0.0) ? m + y : m;
   }
   case 36u: return floor_divide_(x, y);
-  default: return trunc(x / y);
+  default: return trunc_divide_(x, y);
   }
 }
 
@@ -238,7 +254,7 @@ float apply(float x) {
   case 18u: return a * x > b ? 1.0 : sigmoid(a * x);
   case 19u:                                             // hardswish
     return x < -3.0 ? 0.0 : (x > 3.0 ? x : x * (x + 3.0) / 6.0);
-  case 20u: return x < -3.0 ? 0.0 : (x <= 3.0 ? x / 3.0 + 0.5 : 1.0);
+  case 20u: return x <= -3.0 ? 0.0 : (x < 3.0 ? x / 3.0 + 0.5 : 1.0);
   case 21u: {                                           // clamp / hardtanh(a, b)
     float low = x < a ? a : x;
     return low > b ? b : low;

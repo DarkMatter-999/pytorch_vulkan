@@ -3,6 +3,7 @@
 #include "out.h"
 
 #include "capability.h"
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -168,7 +169,7 @@ at::MemOverlapStatus classify_overlap(const at::Tensor &input, const at::Tensor 
     TORCH_CHECK(pytorch_vulkan::inspect_vulkan_tensor_layout(out, name).internal_overlap ==
                     pytorch_vulkan::VulkanOverlap::No,
                 "Vulkan ", name, " output has internal overlap");
-    return at::get_overlap_status(input, out);
+    return pytorch_vulkan::overlap_status(input, out);
 }
 
 void validate_overlap_status(at::MemOverlapStatus overlap, const at::Tensor &input,
@@ -201,16 +202,21 @@ float scalar_to_float(const at::Scalar &scalar, const char *name,
     return result;
 }
 
+// Every buffer must cover its own tensor: a strided operand spans more bytes than
+// the dense result computed from it.
+void validate_extent(const at::Tensor &tensor, const char *name, const char *label) {
+    const auto layout = pytorch_vulkan::inspect_vulkan_tensor_layout(tensor, name);
+    pytorch_vulkan::validate_allocation(tensor.storage().data_ptr(),
+                                        layout.allocation_bytes, label);
+}
+
 const VulkanPlatform &validate_allocations(const at::Tensor *first,
                                            const at::Tensor *second,
-                                           const at::Tensor &out, std::size_t bytes,
-                                           const char *name,
-                                           std::size_t second_bytes = 0) {
-    const VkDeviceSize size = static_cast<VkDeviceSize>(bytes);
+                                           const at::Tensor &out, const char *name) {
     const at::DataPtr &out_data = out.storage().data_ptr();
-    pytorch_vulkan::validate_allocation(out_data, size, "output");
+    validate_extent(out, name, "output");
     const at::DataPtr &first_data = first->storage().data_ptr();
-    pytorch_vulkan::validate_allocation(first_data, size, "input");
+    validate_extent(*first, name, "input");
     const VulkanPlatform &platform = pytorch_vulkan::allocation_platform(first_data);
     TORCH_CHECK(platform.device() != VK_NULL_HANDLE, "Vulkan ", name,
                 " requires an initialized Vulkan device");
@@ -221,9 +227,7 @@ const VulkanPlatform &validate_allocations(const at::Tensor *first,
                 " requires all tensors to use the same Vulkan platform/device");
     if (second) {
         const at::DataPtr &second_data = second->storage().data_ptr();
-        const VkDeviceSize required_second_bytes =
-            static_cast<VkDeviceSize>(second_bytes == 0 ? bytes : second_bytes);
-        pytorch_vulkan::validate_allocation(second_data, required_second_bytes, "input");
+        validate_extent(*second, name, "input");
         const VulkanPlatform &second_platform =
             pytorch_vulkan::allocation_platform(second_data);
         TORCH_CHECK(&platform == &second_platform &&
@@ -255,8 +259,7 @@ at::Tensor &dispatch_unary_out(const at::Tensor &input, at::Tensor &out,
         validate_zero_allocation(out, name);
         return out;
     }
-    const VulkanPlatform &platform = validate_allocations(
-        &input, nullptr, out, static_cast<std::size_t>(input_layout.byte_range), name);
+    const VulkanPlatform &platform = validate_allocations(&input, nullptr, out, name);
     const auto input_buffer = allocation_buffer(input.storage().data_ptr()).buffer();
     const auto output_buffer = allocation_buffer(out.storage().data_ptr()).buffer();
     if (classify_overlap(input, out, name) == at::MemOverlapStatus::Full) {
@@ -332,8 +335,7 @@ at::Tensor &dispatch_tensor_tensor_out(const at::Tensor &lhs, const at::Tensor &
         validate_zero_allocation(out, name);
         return out;
     }
-    const VulkanPlatform &platform = validate_allocations(
-        &lhs, &rhs, out, static_cast<std::size_t>(lhs_layout.byte_range), name);
+    const VulkanPlatform &platform = validate_allocations(&lhs, &rhs, out, name);
     const auto lhs_buffer = allocation_buffer(lhs.storage().data_ptr()).buffer();
     const auto rhs_buffer = allocation_buffer(rhs.storage().data_ptr()).buffer();
     const auto output_buffer = allocation_buffer(out.storage().data_ptr()).buffer();
@@ -384,8 +386,7 @@ at::Tensor &dispatch_tensor_scalar_out(const at::Tensor &tensor,
         return out;
     }
     const VulkanPlatform &platform =
-        validate_allocations(&tensor, nullptr, out,
-                             static_cast<std::size_t>(tensor_layout.byte_range), name);
+        validate_allocations(&tensor, nullptr, out, name);
     const auto tensor_buffer = allocation_buffer(tensor.storage().data_ptr()).buffer();
     const auto output_buffer = allocation_buffer(out.storage().data_ptr()).buffer();
     if (classify_overlap(tensor, out, name) == at::MemOverlapStatus::Full) {
@@ -453,7 +454,7 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
     const float scale = scalar_to_float(alpha, name);
     const bool same_storage =
         other.storage().is_alias_of(self.storage());
-    const auto overlap = same_storage ? at::get_overlap_status(other, self)
+    const auto overlap = same_storage ? pytorch_vulkan::overlap_status(other, self)
                                       : at::MemOverlapStatus::No;
     const bool exact_alias =
         self.sizes().equals(other.sizes()) &&
@@ -484,8 +485,7 @@ at::Tensor &dispatch_tensor_tensor_alias(at::Tensor &self, const at::Tensor &oth
     }
     const auto bytes = static_cast<std::size_t>(self_layout.byte_range);
     const VulkanPlatform &platform =
-        validate_allocations(&self, &other, self, bytes, name,
-                             static_cast<std::size_t>(other_layout.byte_range));
+        validate_allocations(&self, &other, self, name);
     platform.compute().tensor_tensor_alias(
         allocation_buffer(self.storage().data_ptr()).buffer(), self_layout,
         allocation_buffer(other.storage().data_ptr()).buffer(), other_layout,
@@ -506,8 +506,7 @@ at::Tensor &dispatch_tensor_scalar_alias(at::Tensor &self, const at::Scalar &sca
         validate_zero_allocation(self, name);
         return self;
     }
-    const VulkanPlatform &platform = validate_allocations(
-        &self, nullptr, self, static_cast<std::size_t>(layout.byte_range), name);
+    const VulkanPlatform &platform = validate_allocations(&self, nullptr, self, name);
     platform.compute().tensor_scalar_alias(
         allocation_buffer(self.storage().data_ptr()).buffer(), layout,
         allocation_buffer(self.storage().data_ptr()).buffer(), layout, value,
@@ -536,8 +535,7 @@ at::Tensor &dispatch_fill_impl(at::Tensor &self, const at::Scalar &value,
         validate_zero_allocation(self, name);
         return self;
     }
-    const VulkanPlatform &platform = validate_allocations(
-        &self, nullptr, self, static_cast<std::size_t>(layout.byte_range), name);
+    const VulkanPlatform &platform = validate_allocations(&self, nullptr, self, name);
     platform.compute().fill_alias(
         allocation_buffer(self.storage().data_ptr()).buffer(), layout,
         allocation_buffer(self.storage().data_ptr()).buffer(), layout, scalar);

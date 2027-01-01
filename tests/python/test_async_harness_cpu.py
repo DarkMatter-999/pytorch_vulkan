@@ -225,12 +225,6 @@ def test_async_transfer_witness_module_uses_only_existing_native_seams():
     assert used <= defined, sorted(used - defined)
 
 
-def test_non_f32_non_blocking_rejection_tests_are_untouched():
-    for name in ("tests/python/test_vulkan_bool_transfer.py", "tests/python/test_vulkan_dtypes.py"):
-        text = _read(name)
-        assert 'match="non_blocking"' in text or '"non_blocking"' in text, name
-
-
 # The backend registers empty/empty_strided/fill_/zero_/copy_ but no arange, linspace,
 # rand*, eye, ... kernels (b1 failed with NotImplementedError 'aten::arange.start_out'
 # on 'vk'). Device-side factories are limited to ones with passing committed uses on

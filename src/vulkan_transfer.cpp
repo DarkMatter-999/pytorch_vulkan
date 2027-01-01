@@ -946,6 +946,17 @@ at::Tensor &async_copy_tensor(at::Tensor &destination, const at::Tensor &source,
 
 } // namespace pytorch_vulkan
 
+namespace {
+// Tensor.copy_: non_blocking is a hint, and only float32 transfers can honour it.
+at::Tensor &copy_kernel(at::Tensor &destination, const at::Tensor &source,
+                        bool non_blocking) {
+    return pytorch_vulkan::copy_tensor(destination, source,
+                                       non_blocking &&
+                                           destination.scalar_type() == at::kFloat &&
+                                           source.scalar_type() == at::kFloat);
+}
+} // namespace
+
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
-    m.impl("copy_", &pytorch_vulkan::copy_tensor);
+    m.impl("copy_", &copy_kernel);
 }

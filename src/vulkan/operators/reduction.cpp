@@ -1,7 +1,9 @@
 #include "integer.h"
+#include "autograd.h"
 #include "reduction.h"
 #include "reduction_support.h"
 #include "capability.h"
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -14,7 +16,6 @@
 #include <torch/autograd.h>
 #include <torch/library.h>
 #include <ATen/MemoryOverlap.h>
-#include <ATen/NamedTensorUtils.h>
 #include <ATen/native/Resize.h>
 
 #include <algorithm>
@@ -73,6 +74,7 @@ class ReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order(Mean ? "mean" : "sum");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -274,16 +276,18 @@ at::Tensor dispatch(const at::Tensor &input, c10::OptionalArrayRef<int64_t> dims
     });
 }
 
-at::Tensor reduction_backward_dispatch(const at::Tensor &input,
-                                       const at::Tensor &forward,
+at::Tensor reduction_backward_dispatch(const at::Tensor &input_view,
+                                       const at::Tensor &forward_view,
                                        const at::Tensor &grad_output, int64_t dim,
                                        uint32_t operation, bool keepdim) {
-    TORCH_CHECK(input.scalar_type() == at::kFloat && input.is_contiguous() &&
-                    forward.is_contiguous(),
+    TORCH_CHECK(input_view.scalar_type() == at::kFloat && input_view.is_contiguous() &&
+                    forward_view.is_contiguous(),
                 "Vulkan reduction backward requires contiguous float32 input and forward tensors");
-    return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
-    auto readable_grad = grad_output.is_contiguous() ? grad_output
-                                                     : grad_output.contiguous();
+    return pytorch_vulkan::with_vulkan_operation(pytorch_vulkan::allocation_runtime(input_view.storage().data_ptr()), [&]() -> at::Tensor {
+    // The shader applies the input offset to every buffer, so none may have one.
+    const auto input = pytorch_vulkan::zero_offset(input_view);
+    const auto forward = pytorch_vulkan::zero_offset(forward_view);
+    const auto readable_grad = pytorch_vulkan::zero_offset(grad_output);
     TORCH_CHECK(readable_grad.scalar_type() == at::kFloat &&
                     readable_grad.is_contiguous(),
                 "Vulkan reduction backward requires a contiguous float32 grad tensor");
@@ -355,6 +359,7 @@ class ExtendedReductionAutograd final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order("amax, amin and prod");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -391,6 +396,7 @@ class SoftmaxAutograd final : public torch::autograd::Function<SoftmaxAutograd> 
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order("softmax");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -519,7 +525,6 @@ at::Tensor prod_dim_tensor(const at::Tensor &input, int64_t dim, bool keepdim,
     TORCH_CHECK(!dtype || *dtype == at::kFloat,
                 "Vulkan prod supports only float32 output");
     auto result = dispatch(input, c10::ArrayRef<int64_t>(&dim, 1), keepdim, 4u, "prod");
-    at::namedinference::propagate_names_for_reduction(result, input, {dim}, keepdim);
     return result;
 }
 
@@ -542,7 +547,7 @@ at::Tensor &prod_int_out(const at::Tensor &input, int64_t dim, bool keepdim,
     TORCH_CHECK(out_layout.internal_overlap == VulkanOverlap::No,
                 "Vulkan prod rejects overlapping output views");
     if (input.is_alias_of(out)) {
-        const auto overlap = at::get_overlap_status(input, out);
+        const auto overlap = pytorch_vulkan::overlap_status(input, out);
         // CPU's integer reduction initializes out to the identity before
         // reading aliases (even scalar/exact aliases can produce 1). That is
         // not a qualified device ordering contract. Only proven disjoint
@@ -553,22 +558,6 @@ at::Tensor &prod_int_out(const at::Tensor &input, int64_t dim, bool keepdim,
     }
     const auto shape = input.dim() == 0 ? std::vector<int64_t>{}
                                       : output_sizes(input, {dim}, keepdim);
-    // Infer and validate names on a metadata-only tensor before device work or
-    // destination mutation. In particular named resize must not be hidden by a
-    // NoNamesGuard. Upstream facilities own wildcard matching and diagnostics.
-    // The pinned runtime forbids names on Meta tensors. A zero-stride CPU
-    // proxy uses at most one scalar of storage regardless of logical shape;
-    // only named metadata is inspected, never any tensor payload.
-    auto name_probe = at::empty_strided(
-        shape, std::vector<int64_t>(shape.size(), 0),
-        input.options().device(at::kCPU));
-    if (out.has_names()) {
-        // This upstream check is a no-op for equal shapes and throws before
-        // mutation otherwise. Do not duplicate its named-resize policy.
-        at::native::resize_named_tensor_(out, shape, c10::nullopt);
-        at::namedinference::propagate_names(name_probe, out);
-    }
-    at::namedinference::propagate_names_for_reduction(name_probe, input, {dim}, keepdim);
     // Validate the future dense destination geometry (including byte/count
     // overflow) before evaluating the reduction. resize_ itself preserves a
     // view's storage offset and grows its shared storage through the F32 hook.
@@ -596,21 +585,14 @@ at::Tensor &prod_int_out(const at::Tensor &input, int64_t dim, bool keepdim,
         TORCH_CHECK(required_bytes <= in_layout.byte_offset || input_end <= future_begin,
                     "Vulkan prod out resized destination rejects unqualified input/output overlap");
     }
-    auto result = [&]() {
-        at::NoNamesGuard guard;
-        return input.dim() == 0 ? prod_default(input, dtype)
-                               : dispatch(input, c10::ArrayRef<int64_t>(&dim, 1),
-                                          keepdim, 4u, "prod");
-    }();
+    auto result = input.dim() == 0 ? prod_default(input, dtype)
+                                   : dispatch(input, c10::ArrayRef<int64_t>(&dim, 1),
+                                              keepdim, 4u, "prod");
     // Always reduce into fresh dense storage: the legacy reduction shader's
     // output walk is dense and does not honor arbitrary destination offsets.
     // Copy honors the destination's validated strides and storage offset.
     at::native::resize_output(out, shape);
-    {
-        at::NoNamesGuard guard;
-        out.copy_(result);
-    }
-    at::namedinference::propagate_names(out, name_probe);
+    out.copy_(result);
     return out;
 }
 
@@ -626,7 +608,8 @@ at::Tensor softmax_tensor(const at::Tensor &input, int64_t dim, bool half_to_flo
     TORCH_CHECK(dims.size() == 1 && input.size(dims[0]) > 0,
                 "Vulkan softmax requires a non-empty dimension");
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
-    auto output = at::empty_like(input);
+    // The shader writes rows densely; empty_like would copy a transposed layout.
+    auto output = at::empty(input.sizes(), input.options());
     if (input.numel() == 0)
         return output;
     auto in_layout = inspect_vulkan_tensor_layout(input, "softmax");
@@ -687,7 +670,8 @@ at::Tensor log_softmax_tensor(const at::Tensor &input, int64_t dim,
     TORCH_CHECK(input.size(dim) > 0,
                 "Vulkan log_softmax requires a non-empty dimension");
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
-    auto output = at::empty_like(input);
+    // The shader writes rows densely; empty_like would copy a transposed layout.
+    auto output = at::empty(input.sizes(), input.options());
     if (input.numel() == 0)
         return output;
     auto in_layout = inspect_vulkan_tensor_layout(input, "log_softmax");
@@ -787,9 +771,6 @@ at::Tensor autograd_prod_dim(const at::Tensor &input, int64_t dim, bool keepdim,
                 "Vulkan prod supports only float32 output");
     auto result = ExtendedReductionAutograd<4>::apply(
         input, c10::ArrayRef<int64_t>(&dim, 1), keepdim);
-    // The custom integer-dimension autograd wrapper returns fresh unnamed
-    // storage; restore the stock named-reduction metadata outside its guard.
-    at::namedinference::propagate_names_for_reduction(result, input, {dim}, keepdim);
     return result;
 }
 at::Tensor autograd_softmax(const at::Tensor &input, int64_t dim, bool half_to_float) {
@@ -807,7 +788,8 @@ at::Tensor &softmax_backward_out(const at::Tensor &grad_output,
                 "Vulkan softmax backward supports only float32");
     return with_vulkan_operation(allocation_runtime(output.storage().data_ptr()), [&]() -> at::Tensor& {
     auto result =
-        reduction_backward_dispatch(output, output, grad_output, dim, 3u, true);
+        reduction_backward_dispatch(output, output, grad_output,
+                                    at::maybe_wrap_dim(dim, output.dim()), 3u, true);
     grad_input.copy_(result);
     return grad_input;
     });
@@ -819,7 +801,8 @@ at::Tensor &log_softmax_backward_out(const at::Tensor &grad_output,
                 "Vulkan log_softmax backward supports only float32");
     return with_vulkan_operation(allocation_runtime(output.storage().data_ptr()), [&]() -> at::Tensor& {
     auto result =
-        reduction_backward_dispatch(output, output, grad_output, dim, 4u, true);
+        reduction_backward_dispatch(output, output, grad_output,
+                                    at::maybe_wrap_dim(dim, output.dim()), 4u, true);
     out.copy_(result);
     return out;
     });

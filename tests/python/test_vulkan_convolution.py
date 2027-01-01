@@ -1714,7 +1714,8 @@ def test_transposed_output_descriptor_size_rejects_before_allocation(vulkan_back
     pytorch_vulkan._C.reset_execution_counters()
     before_live = pytorch_vulkan._C.live_resource_snapshot()[6]
     before_creations = pytorch_vulkan._C.timing_breakdown()["buffer_creations"]
-    with pytest.raises(ValueError, match="convolution has an invalid descriptor range"):
+    # The native check throws std::invalid_argument, which PyTorch reports as RuntimeError.
+    with pytest.raises(RuntimeError, match="convolution has an invalid descriptor range"):
         torch.ops.aten.convolution.default(
             x, weight, None, [1, 1073741823], [0, 0], [1, 1], True, [0, 0], 1,
         )
@@ -1801,42 +1802,34 @@ def test_convolution_backward_rejects_geometry_outside_shader_int_range(vulkan_b
 
 
 @pytest.mark.parametrize("operand", ["input", "weight", "grad_output"])
-def test_convolution_rejects_channels_last_before_output_allocation(
-    vulkan_backend, operand
-):
-    cpu_input = torch.randn((2, 2, 5, 6), dtype=torch.float32)
-    cpu_weight = torch.randn((3, 2, 3, 2), dtype=torch.float32)
-    cpu_bias = torch.randn((3,), dtype=torch.float32)
-    cpu_output = torch.nn.functional.conv2d(cpu_input, cpu_weight, cpu_bias)
-    input = cpu_input.to(vulkan_backend)
-    weight = cpu_weight.to(vulkan_backend)
-    bias = cpu_bias.to(vulkan_backend)
-    grad = torch.randn_like(cpu_output).to(vulkan_backend)
-    if operand == "input":
-        input = cpu_input.contiguous(memory_format=torch.channels_last).to(vulkan_backend)
-    elif operand == "weight":
-        weight = cpu_weight.contiguous(memory_format=torch.channels_last).to(vulkan_backend)
-    else:
-        grad = cpu_output.contiguous(memory_format=torch.channels_last).to(vulkan_backend)
-    pytorch_vulkan._C.synchronize()
-    pytorch_vulkan._C.reset_execution_counters()
-    before_live = pytorch_vulkan._C.live_resource_snapshot()[6]
-    before_creations = pytorch_vulkan._C.timing_breakdown()["buffer_creations"]
-    with pytest.raises(RuntimeError, match="channels.last|canonical|layout"):
+def test_convolution_reads_channels_last_operands(vulkan_backend, operand):
+    generator = torch.Generator().manual_seed(812)
+    values = {
+        "input": torch.randn((2, 2, 5, 6), generator=generator),
+        "weight": torch.randn((3, 2, 3, 2), generator=generator),
+        "grad_output": torch.randn((2, 3, 3, 5), generator=generator),
+    }
+    bias = torch.randn(3, generator=generator)
+    results = []
+    for device in ("cpu", vulkan_backend):
+        placed = {
+            name: (value.contiguous(memory_format=torch.channels_last)
+                   if name == operand else value).to(device)
+            for name, value in values.items()
+        }
         if operand == "grad_output":
-            torch.ops.aten.convolution_backward.default(
-                grad, input, weight, [3], [1, 1], [0, 0], [1, 1], False,
-                [0, 0], 1, [True, True, True]
+            outputs = torch.ops.aten.convolution_backward.default(
+                placed["grad_output"], placed["input"], placed["weight"], [3],
+                [1, 1], [0, 0], [1, 1], False, [0, 0], 1, [True, True, True]
             )
         else:
-            torch.ops.aten.convolution.default(
-                input, weight, bias, [1, 1], [0, 0], [1, 1], False, [0, 0], 1
-            )
-    pytorch_vulkan._C.synchronize()
-    counters = pytorch_vulkan._C.execution_counter_snapshot()
-    assert counters == (0, 0, 0, 0)
-    assert pytorch_vulkan._C.live_resource_snapshot()[6] == before_live
-    assert pytorch_vulkan._C.timing_breakdown()["buffer_creations"] == before_creations
+            outputs = (torch.ops.aten.convolution.default(
+                placed["input"], placed["weight"], bias.to(device),
+                [1, 1], [0, 0], [1, 1], False, [0, 0], 1
+            ),)
+        results.append([output.cpu() for output in outputs])
+
+    torch.testing.assert_close(results[1], results[0])
 
 
 @pytest.mark.parametrize(

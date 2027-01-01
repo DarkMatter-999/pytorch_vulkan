@@ -104,6 +104,18 @@ def _materialize_optimizer_parameters(parameters):
     return parameters
 
 
+def _has_internal_overlap(tensor):
+    """Whether two elements share memory. ATen only answers "maybe" for a stepped view."""
+    extent = 1
+    for stride, size in sorted(
+        (stride, size) for stride, size in zip(tensor.stride(), tensor.shape) if size > 1
+    ):
+        if stride < extent:
+            return True
+        extent = stride * size
+    return False
+
+
 def validate_basic_optimizer(parameters, options=None, require_vulkan=False, unsupported=()):
     parameters = _materialize_optimizer_parameters(parameters)
     normalized = tuple(
@@ -127,12 +139,10 @@ def validate_basic_optimizer(parameters, options=None, require_vulkan=False, uns
             raise RuntimeError("Vulkan basic optimizer supports only vk:0 parameters")
         if parameter.dtype != torch.float32:
             raise RuntimeError("Vulkan basic optimizer supports only float32 parameters")
-        if torch._debug_has_internal_overlap(parameter) != 0:
+        if _has_internal_overlap(parameter):
             raise RuntimeError("Vulkan basic optimizer rejects overlapping parameters")
-        if parameter.layout != torch.strided or not parameter.is_contiguous():
-            raise RuntimeError("Vulkan basic optimizer requires contiguous strided parameters")
-        if parameter.storage_offset() != 0:
-            raise RuntimeError("Vulkan basic optimizer requires zero-offset parameters")
+        if parameter.layout != torch.strided:
+            raise RuntimeError("Vulkan basic optimizer requires strided parameters")
     return parameters
 
 

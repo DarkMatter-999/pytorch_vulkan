@@ -1,5 +1,6 @@
 #include "optimizer.h"
 
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -55,7 +56,7 @@ pytorch_vulkan::VulkanTensorLayout validate_tensor(const at::Tensor &tensor,
 
 void validate_overlap(const at::Tensor &input, const at::Tensor &self,
                       const char *name) {
-    const auto overlap = at::get_overlap_status(input, self);
+    const auto overlap = pytorch_vulkan::overlap_status(input, self);
     TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
                     overlap != at::MemOverlapStatus::TooHard,
                 "Vulkan ", name, " tensors partially overlap");
@@ -64,6 +65,20 @@ void validate_overlap(const at::Tensor &input, const at::Tensor &self,
 at::Tensor &dispatch_compound(at::Tensor &self, const at::Tensor &tensor1,
                               const at::Tensor &tensor2, const at::Scalar &value,
                               uint32_t operation, const char *name) {
+    // The shader takes dense operands: work on copies of strided ones.
+    if (is_vulkan_device(self.device()) &&
+        !(self.is_contiguous() && tensor1.is_contiguous() && tensor2.is_contiguous()) &&
+        pytorch_vulkan::inspect_vulkan_tensor_layout(self, name).internal_overlap ==
+            pytorch_vulkan::VulkanOverlap::No) {
+        validate_overlap(tensor1, self, name);
+        validate_overlap(tensor2, self, name);
+        at::Tensor dense = self.contiguous();
+        dispatch_compound(dense, tensor1.contiguous(), tensor2.contiguous(), value,
+                          operation, name);
+        if (!dense.is_same(self))
+            self.copy_(dense);
+        return self;
+    }
     const auto self_layout = validate_tensor(self, name);
     const auto tensor1_layout = validate_tensor(tensor1, name);
     const auto tensor2_layout = validate_tensor(tensor2, name);

@@ -93,7 +93,7 @@ def test_zero_grad_boundary_observes_reference_reset_contract():
     assert len(none_run["steps"]) == len(zero_run["steps"]) == 3
     assert [step["loss"]["values"][0] for step in none_run["steps"]] == [
         1.0897274017333984,
-        1.0827380418777466,
+        1.082737922668457,
         1.0696792602539062,
     ]
     assert none_run["reset_observations"][1]["all_grad_none"] is True

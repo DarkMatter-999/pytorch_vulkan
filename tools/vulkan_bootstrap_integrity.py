@@ -570,7 +570,8 @@ def _epoch_inventories_v1(root):
     _version(ledger["schema_version"], 1, "version-1 inventory ledger")
     inventories = {
         mode: {family: (sorted(GRAPH_MODE_CASES) if family == "graph_modes" else
-                        family_names(ledger, family, "async" if family == "reductions" else mode))
+                        family_names(ledger, family, "async" if family == "reductions" else mode,
+                                     include_retired=True))
                for family in MODE_FAMILIES[mode]}
         for mode in MODES
     }

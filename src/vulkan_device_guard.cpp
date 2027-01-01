@@ -48,6 +48,14 @@ class VulkanPrivateUse1Hooks final : public at::PrivateUse1HooksInterface {
         return vulkan_pinned_host_allocator_instance();
     }
 
+    bool isBuilt() const override { return true; }
+
+    bool isAvailable() const override { return hasPrimaryContext(0); }
+
+    bool isPinnedPtr(const void *data) const override {
+        return is_vulkan_pinned_pointer(data);
+    }
+
     bool hasPrimaryContext(c10::DeviceIndex device_index) const override {
         if (device_index != 0) {
             return false;

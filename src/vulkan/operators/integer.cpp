@@ -56,7 +56,7 @@ struct Operand {
 // One dispatch. Tensor operands must be contiguous; `output` must not alias them.
 void dispatch(Op op, const Operand &a, const Operand &b, const std::optional<at::Tensor> &c,
               at::Tensor &output, int64_t count, int64_t invocations, uint32_t flags = 0,
-              int64_t length = 0, int64_t inner = 0) {
+              int64_t length = 0, int64_t inner = 0, int64_t width = 0) {
     TORCH_CHECK(count >= 0 && count <= std::numeric_limits<uint32_t>::max(),
                 "Vulkan integer element count exceeds the supported range");
     if (count == 0 || invocations == 0)
@@ -90,6 +90,8 @@ void dispatch(Op op, const Operand &a, const Operand &b, const std::optional<at:
     };
     words(a.scalar.value_or(0), params.a_low, params.a_high);
     words(b.scalar.value_or(0), params.b_low, params.b_high);
+    if (width != 0)
+        params.a_low = static_cast<uint32_t>(width); // merge passes have no scalar
 
     std::vector<VulkanTensorLayout> layouts;
     const VulkanBuffer *buffers[3];
@@ -233,7 +235,27 @@ at::Tensor reduce_line(Op op, const at::Tensor &self, int64_t dim, bool keepdim)
     });
 }
 
-// Whole-line operations that write every element: cumsum and sort positions.
+// The positions that stably sort each line, one merge pass per dispatch.
+at::Tensor sort_positions(const at::Tensor &self, int64_t dim, uint32_t flags) {
+    return in_operation(self, [&]() -> at::Tensor {
+        const at::Tensor source = self.contiguous();
+        const Lines shape = lines(source, dim);
+        at::Tensor output = allocate(self.sizes(), self, at::kLong);
+        at::Tensor scratch = allocate(self.sizes(), self, at::kLong);
+        const int64_t count = source.numel();
+        std::optional<at::Tensor> runs; // the first pass merges single elements
+        for (int64_t width = 1;; width *= 2) {
+            dispatch(Op::Sort, source, runs ? Operand(*runs) : Operand(), {}, output, count,
+                     count, flags, shape.length, shape.inner, width);
+            if (width * 2 >= shape.length)
+                return output;
+            runs = output;
+            std::swap(output, scratch);
+        }
+    });
+}
+
+// Whole-line operations that write every element: cumsum.
 at::Tensor whole_lines(Op op, const at::Tensor &self, int64_t dim, uint32_t flags) {
     return in_operation(self, [&]() -> at::Tensor {
         const at::Tensor source = self.contiguous();
@@ -557,12 +579,12 @@ std::tuple<at::Tensor, at::Tensor> sorted(const at::Tensor &self, int64_t dim,
                                           bool descending) {
     const at::Tensor source = ranked(self).contiguous();
     dim = at::maybe_wrap_dim(dim, source.dim());
-    at::Tensor indices = whole_lines(Op::Sort, source, dim, descending ? 4U : 0U);
+    at::Tensor indices = sort_positions(source, dim, descending ? 4U : 0U);
     at::Tensor values = source.numel() ? gather_values(source, dim, indices, false)
                                        : source.clone();
     if (self.dim() == 0) {
-        values = values.view({});
-        indices = indices.view({});
+        values = values.view(at::IntArrayRef{});
+        indices = indices.view(at::IntArrayRef{});
     }
     return {values, indices};
 }
@@ -646,6 +668,11 @@ at::Tensor binary(Op op, const at::Tensor &self, const at::Tensor &other) {
     const auto type = promoted(self, other);
     if (at::isFloatingType(type))
         return float_fallback(op, self, other);
+    // Like CPU for divisors known on the host. A tensor divisor is not read back.
+    const bool divides = op == Op::FloorDiv || op == Op::Remainder || op == Op::Fmod ||
+                         op == Op::TruncDiv;
+    TORCH_CHECK(!divides || !on_cpu_scalar(other) || other.item<int64_t>() != 0,
+                "ZeroDivisionError");
     return elementwise(op, self, other, comparison(op) ? at::kBool : type);
 }
 
@@ -773,6 +800,25 @@ at::Tensor cumsum(const at::Tensor &self, int64_t dim) {
     return whole_lines(Op::Cumsum, self, at::maybe_wrap_dim(dim, self.dim()), 0);
 }
 
+at::Tensor arg_extreme(const at::Tensor &self, c10::optional<int64_t> dim, bool keepdim,
+                       bool largest) {
+    TORCH_CHECK(self.scalar_type() != at::kBool, largest ? "argmax" : "argmin",
+                "(): does not support bool input");
+    const at::Tensor &source = self;
+    const Op op = largest ? Op::ArgMax : Op::ArgMin;
+    if (!dim) {
+        const at::Tensor flat = source.contiguous().view({-1});
+        const at::Tensor result = reduce_line(op, flat, 0, false);
+        if (!keepdim)
+            return result;
+        return result.view(std::vector<int64_t>(self.dim(), 1));
+    }
+    const at::Tensor lined = ranked(source);
+    const int64_t axis = at::maybe_wrap_dim(*dim, lined.dim());
+    const at::Tensor result = reduce_line(op, lined, axis, keepdim);
+    return self.dim() == 0 ? result.view(at::IntArrayRef{}) : result;
+}
+
 at::Tensor extreme(const at::Tensor &self, bool largest) {
     TORCH_CHECK(self.numel() != 0, "max()/min() of an empty tensor has no identity");
     const at::Tensor flat = self.contiguous().view({-1});
@@ -788,7 +834,7 @@ at::Tensor index_select(const at::Tensor &self, int64_t dim, const at::Tensor &i
         along[axis] = shape[axis] = checked.numel();
         const at::Tensor expanded = checked.contiguous().view(along).expand(shape);
         at::Tensor result = gather_values(source, axis, expanded.contiguous(), false);
-        return self.dim() == 0 ? result.view({}) : result;
+        return self.dim() == 0 ? result.view(at::IntArrayRef{}) : result;
     });
 }
 

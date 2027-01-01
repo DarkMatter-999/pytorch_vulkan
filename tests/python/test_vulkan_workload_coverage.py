@@ -87,8 +87,8 @@ def valid_document():
     scenarios = tuple(workload.SCENARIOS)
     return {
         "schema_version": 1,
-        "torch_version": "2.4.0+cpu",
-        "torch_git_revision": "e4ee3be4063b7c430974252fdf7db42273388d86",
+        "torch_version": "2.16.0+cpu",
+        "torch_git_revision": "3136e671b6655d0fc6b0ac390914ce030fdb473c",
         "records": [
             _synthetic_record(scenario, mode)
             for scenario in scenarios
@@ -381,8 +381,8 @@ def test_parity_rejects_values_outside_torch_assert_close_boundary(valid_documen
 
 @pytest.mark.parametrize(
     ("version", "revision"),
-    [("0.0.0-test", "e4ee3be4063b7c430974252fdf7db42273388d86"),
-     ("2.4.0+cpu", "bad-revision")],
+    [("0.0.0-test", "3136e671b6655d0fc6b0ac390914ce030fdb473c"),
+     ("2.16.0+cpu", "bad-revision")],
 )
 def test_document_validation_requires_actual_supported_torch_build(valid_document, monkeypatch, version, revision):
     monkeypatch.setattr(torch, "__version__", version)

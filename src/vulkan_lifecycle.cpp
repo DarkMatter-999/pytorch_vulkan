@@ -22,6 +22,8 @@ auto find_permit(VulkanRuntimeLifecycle* runtime) noexcept {
 }
 constexpr auto host_close_budget = std::chrono::seconds(20);
 constexpr auto owner_retry_interval = std::chrono::milliseconds(1);
+// How long interpreter exit waits for another thread to drop its last reference.
+constexpr auto python_owner_grace = std::chrono::milliseconds(100);
 } // namespace
 VulkanHostWaitHookScope::VulkanHostWaitHookScope(const VulkanHostWaitHooks& hooks) noexcept
     : previous_(host_wait_hooks) { host_wait_hooks = &hooks; }
@@ -649,17 +651,30 @@ void VulkanLifecycleCoordinator::close(VulkanCloseBoundary boundary) {
             // owner. The temporary Python barrier does NOT seal observation.
             box_->terminal_observation_closed = true;
         }
+        // PyTorch does not destroy every tensor before the interpreter exits
+        // (2.16 keeps any base that has a view). Those tensors own their root,
+        // so at the Python boundary the runtime is leaked instead of destroyed.
+        // Device work has already been waited for above.
+        bool leaking = false;
         const auto reconcile_owners = [&] {
+            if (leaking) return;
+            const auto patience = boundary == VulkanCloseBoundary::PythonNative
+                ? std::min(deadline, clock_.now(clock_.cookie) + python_owner_grace)
+                : deadline;
             const auto exclusive = [&] {
                 return std::all_of(locals.begin(), locals.end(),
                     [](const std::shared_ptr<void>& p) { return !p || p.use_count() == 2; });
             };
             for (;;) {
                 if (exclusive()) return;
-                if (clock_.now(clock_.cookie) >= deadline) {
+                if (clock_.now(clock_.cookie) >= patience) {
                     // Recheck after sampling time: an owner may have dropped
                     // between the first predicate and the deadline observation.
                     if (exclusive()) return;
+                    if (boundary == VulkanCloseBoundary::PythonNative) {
+                        leaking = true;
+                        return;
+                    }
                     terminal_fault("unknown terminal root owner at close deadline");
                 }
                 // Accounting may have left while its necessary local keepalive
@@ -682,6 +697,7 @@ void VulkanLifecycleCoordinator::close(VulkanCloseBoundary boundary) {
         box_->each([&](Entry& e) {
             auto& r = e.root;
             auto& local = locals[index++];
+            if (leaking) return;
             r.destroy_native_services(local.get());
             r.runtime->wait_idle_until(deadline, mode);
             if (!r.snapshot(local.get()).healthy_empty())
@@ -700,9 +716,12 @@ void VulkanLifecycleCoordinator::close(VulkanCloseBoundary boundary) {
             auto& local = locals[index++];
             std::weak_ptr<void> weak = local;
             reconcile_owners();
+            // Never destroyed, so a tensor released later by a static
+            // destructor still finds a live device.
+            if (leaking && local) static_cast<void>(new std::shared_ptr<void>(local));
             e.root.owner.reset();
             local.reset(); // Outside every lifecycle/queue lock.
-            if (!weak.expired()) terminal_fault("terminal root did not expire");
+            if (!leaking && !weak.expired()) terminal_fault("terminal root did not expire");
         });
         std::lock_guard<std::mutex> lock(box_->mutex);
         box_->cached.reset();

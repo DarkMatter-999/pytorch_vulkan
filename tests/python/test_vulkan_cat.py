@@ -279,7 +279,7 @@ def test_functional_cat_errors_dtype_and_empty_rules():
     mismatch_b = torch.ones(4, 3).to("vk:0")
     pytorch_vulkan._C.synchronize()
     pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ValueError, match="non-empty list"):
         torch.cat([])
     with pytest.raises(RuntimeError):
         torch.cat([torch.ones(())])

@@ -214,7 +214,6 @@ ENTRY_ORDER = (
     'aten::set_.source_Tensor',
     'aten::sgn.out',
     'aten::sigmoid.out',
-    'aten::sigmoid_.default',
     'aten::silu.out',
     'aten::silu_backward.grad_input',
     'aten::sub_.Scalar',
@@ -230,7 +229,6 @@ ENTRY_ORDER = (
     'aten::upsample_nearest2d.out',
     'aten::upsample_nearest2d_backward.grad_input',
     'aten::abs_.default',
-    'aten::neg_.default',
     'aten::relu_.default',
     'aten::ceil_.default',
     'aten::gelu_.default',
@@ -253,6 +251,8 @@ ENTRY_ORDER += UNQUALIFIED_PORTED_SCHEMAS
 # stock-composite routes or changing any historical validation gate.
 from tools.vulkan_capability_declarations import REDUCTION_PENDING_PUBLICATION
 ENTRY_ORDER += tuple(schema for schema in REDUCTION_PENDING_PUBLICATION if schema not in ENTRY_ORDER)
+from tools.vulkan_capability_declarations import RETIRED_SCHEMAS
+ENTRY_ORDER += tuple(schema for schema in RETIRED_SCHEMAS if schema not in ENTRY_ORDER)
 
 
 def _case_index() -> dict[str, dict[str, object]]:

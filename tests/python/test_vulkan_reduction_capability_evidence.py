@@ -122,7 +122,7 @@ def recorded_records():
 
 def test_recorded_reduction_payloads_pass_strict_cpu_replay():
     records = recorded_records()
-    assert len(records) == 94
+    assert len(records) == 92
     validate_reduction_evidence(records, scope='family', cases=vc.REDUCTION_QUALIFICATION_CASES)
 
 

@@ -43,6 +43,9 @@ at::Tensor full(const at::Tensor &like, const at::Scalar &value);
 at::Tensor sum(const at::Tensor &self, at::OptionalIntArrayRef dims, bool keepdim);
 at::Tensor cumsum(const at::Tensor &self, int64_t dim);
 at::Tensor extreme(const at::Tensor &self, bool largest); // over all elements
+// argmax/argmin for any dtype; without dim, over the flattened tensor.
+at::Tensor arg_extreme(const at::Tensor &self, c10::optional<int64_t> dim, bool keepdim,
+                       bool largest);
 at::Tensor index_select(const at::Tensor &self, int64_t dim, const at::Tensor &index);
 
 // Copies result into out, which may be an empty placeholder of any shape.

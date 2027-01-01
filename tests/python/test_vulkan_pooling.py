@@ -164,11 +164,10 @@ def test_adaptive_avg_pool2d_accumulated_leaf_and_higher_order_are_limited(
 
     value = _pool_input(vulkan_backend, requires_grad=True)
     output = torch.nn.functional.adaptive_avg_pool2d(value, (1, 1))
-    higher_order = torch.autograd.grad(
-        output,
-        value,
-        torch.ones_like(output.cpu()).to(vulkan_backend),
-        create_graph=True,
-    )[0]
-    assert higher_order.device == torch.device("vk:0")
-    assert not higher_order.requires_grad
+    with pytest.raises(RuntimeError, match="higher-order"):
+        torch.autograd.grad(
+            output,
+            value,
+            torch.ones_like(output.cpu()).to(vulkan_backend),
+            create_graph=True,
+        )

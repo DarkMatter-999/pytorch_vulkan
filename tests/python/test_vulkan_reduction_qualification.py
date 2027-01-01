@@ -15,24 +15,33 @@ from tools.vulkan_reduction_publication import PUBLISHED_REDUCTION_SCHEMAS
 def test_pending_declarations_do_not_promote_unchecked_support():
     pending = {schema: route for schema, route in declarations.REDUCTION_PENDING_PUBLICATION.items()
                if schema not in PUBLISHED_REDUCTION_SCHEMAS}
-    assert {"aten::prod.out", "aten::prod.dim_Dimname",
-            "aten::prod.Dimname_out", "aten::nonzero.default"} <= set(pending)
+    assert {"aten::prod.out", "aten::nonzero.default"} <= set(pending)
     for schema, route in pending.items():
         assert declarations.DECLARATIONS[schema]["status"] == "deferred"
         name, overload = schema.rsplit(".", 1)
         actual = str(torch._C._dispatch_find_schema_or_throw(
             name, "" if overload == "default" else overload).schema())
         assert route["schema_signature"] == actual
-    for schema in ("aten::prod.out", "aten::prod.dim_Dimname", "aten::prod.Dimname_out"):
-        assert pending[schema]["dispatch"].startswith("Composite")
-        assert not torch._C._dispatch_has_kernel_for_dispatch_key(schema, "PrivateUse1")
+    assert pending["aten::prod.out"]["dispatch"].startswith("Composite")
+    assert not torch._C._dispatch_has_kernel_for_dispatch_key("aten::prod.out", "PrivateUse1")
+
+
+def test_removed_named_product_overloads_are_listed_as_retired():
+    for schema in declarations.RETIRED_SCHEMAS:
+        name, overload = schema.rsplit(".", 1)
+        with pytest.raises(RuntimeError, match="Could not find schema"):
+            torch._C._dispatch_find_schema_or_throw(name, overload)
+        assert schema not in declarations.REDUCTION_PENDING_PUBLICATION
+        declaration = declarations.DECLARATIONS[schema]
+        assert declaration["status"] == "rejected"
+        assert declaration["reason"] == "schema_absent_from_pytorch_dispatcher"
 
 
 def test_current_qualification_registry_is_not_published_support():
     cases = vc.REDUCTION_QUALIFICATION_CASES
     assert cases and len({c.name for c in cases}) == len(cases)
     assert not {c.name for c in cases} & {c.name for c in vc.ALL_CASES}
-    assert len(cases) == 94
+    assert len(cases) == 92
     assert len(vc.REDUCTION_PUBLICATION_CASES) == 48
     assert {c.name for c in cases if c.declaration_id not in PUBLISHED_REDUCTION_SCHEMAS}.isdisjoint(
         vc.PUBLICATION_MANIFEST_CASE_NAMES)
@@ -60,20 +69,6 @@ def test_pending_runtime_registrations_are_not_benchmark_promotions():
 def test_new_qualification_requires_recording():
     with pytest.raises(RuntimeError, match="coverage_recording"):
         vc.run_reduction_qualification_case(vc.REDUCTION_QUALIFICATION_CASES[0])
-
-
-@pytest.mark.parametrize("keepdim", [False, True])
-@pytest.mark.parametrize("no_grad", [False, True])
-def test_allocating_named_product_preserves_reference_names(keepdim, no_grad):
-    x = torch.tensor([[2., 3.], [4., 5.]], names=('row', 'column'))
-    xv = x.to('vk:0')
-    with torch.set_grad_enabled(not no_grad):
-        for dim in ('column', -1):
-            expected = torch.prod(x, dim=dim, keepdim=keepdim)
-            result = torch.prod(xv, dim=dim, keepdim=keepdim)
-            assert result.names == expected.names
-            pytorch_vulkan._C.synchronize()
-            torch.testing.assert_close(result.rename(None).cpu(), expected.rename(None))
 
 
 def test_current_reduction_qualification_and_immutable_history():
@@ -105,7 +100,15 @@ def test_current_reduction_qualification_and_immutable_history():
     before, after = member_bytes(old_text), member_bytes(current_text)
     assert len(before) == len(old)
     assert all(after[k] == before[k] for k in old)
-    assert all(current[k] == record for k, record in records.items())
+    # The historic records name the PyTorch they were made against; live ones
+    # name the current reference. Everything else must still agree.
+    for name, record in records.items():
+        historic = json.loads(json.dumps(current[name]))
+        if "stock_composite_route" in record:
+            assert historic["stock_composite_route"]["reference"].startswith("PyTorch 2.4.0 ")
+            assert record["stock_composite_route"]["reference"].startswith("PyTorch 2.16.0 ")
+            historic["stock_composite_route"]["reference"] = record["stock_composite_route"]["reference"]
+        assert historic == record, name
 
 
 @pytest.mark.parametrize("reduction", [torch.max, torch.min, torch.prod])
@@ -128,3 +131,15 @@ def test_ordinary_module_backward(reduction):
     assert actual.device.type == torch._C._get_privateuse1_backend_name()
     torch.testing.assert_close(actual.cpu(), expected)
     torch.testing.assert_close(vk.weight.grad.cpu(), cpu.weight.grad)
+
+
+def test_retired_cases_stay_in_history_but_not_in_new_evidence():
+    from tools import vulkan_evidence_ledger as ledger_tool
+    ledger = ledger_tool.load_ledger()
+    history = set(ledger["groups"]["reductions@coverage"]["records"])
+    retired = set(ledger_tool.RETIRED_CASES)
+    assert retired == {"reductions-expansion.prod-named", "reductions-expansion.prod-named-out"}
+    assert retired <= history
+    inventory = set(ledger_tool.family_names(ledger, "reductions", "async"))
+    assert inventory == history - retired
+    assert inventory == {case.name for case in vc.REDUCTION_QUALIFICATION_CASES}

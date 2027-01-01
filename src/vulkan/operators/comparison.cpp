@@ -2,6 +2,7 @@
 #include "comparison.h"
 #include "half.h"
 
+#include "layout_util.h"
 #include "vulkan_allocator.h"
 #include "vulkan_buffer.h"
 #include "vulkan_compute.h"
@@ -10,6 +11,7 @@
 
 #include <ATen/MemoryOverlap.h>
 #include <ATen/ExpandUtils.h>
+#include <ATen/ops/nonzero.h>
 #include <c10/core/DeviceType.h>
 #include <c10/util/Exception.h>
 #include <torch/library.h>
@@ -45,7 +47,7 @@ void validate_output(const at::Tensor &input, at::Tensor &out, const char *name)
                 " output has internal overlap");
     // ATen returns TooHard for non-dense views even with distinct storage.
     const auto overlap = input.is_alias_of(out)
-                             ? at::get_overlap_status(input, out)
+                             ? pytorch_vulkan::overlap_status(input, out)
                              : at::MemOverlapStatus::No;
     TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
                     overlap != at::MemOverlapStatus::TooHard,
@@ -168,10 +170,10 @@ at::Tensor &eq_tensor_out(const at::Tensor &self, const at::Tensor &other,
     TORCH_CHECK(at::has_internal_overlap(out) == at::MemOverlap::No,
                 "Vulkan eq.Tensor_out output has internal overlap");
     const auto lhs_overlap = self.is_alias_of(out)
-                                 ? at::get_overlap_status(self, out)
+                                 ? pytorch_vulkan::overlap_status(self, out)
                                  : at::MemOverlapStatus::No;
     const auto rhs_overlap = other.is_alias_of(out)
-                                 ? at::get_overlap_status(other, out)
+                                 ? pytorch_vulkan::overlap_status(other, out)
                                  : at::MemOverlapStatus::No;
     TORCH_CHECK(lhs_overlap == at::MemOverlapStatus::No &&
                     rhs_overlap == at::MemOverlapStatus::No,
@@ -226,7 +228,7 @@ at::Tensor &bitwise_and_tensor_out(const at::Tensor &self, const at::Tensor &oth
     TORCH_CHECK(at::has_internal_overlap(out) == at::MemOverlap::No,
                 "Vulkan bitwise_and.Tensor_out output has internal overlap");
     for (const auto *input : {&self, &other}) {
-        const auto overlap = at::get_overlap_status(*input, out);
+        const auto overlap = pytorch_vulkan::overlap_status(*input, out);
         TORCH_CHECK(overlap != at::MemOverlapStatus::Partial &&
                         overlap != at::MemOverlapStatus::TooHard,
                     "Vulkan bitwise_and.Tensor_out output partially overlaps an input");
@@ -254,6 +256,13 @@ at::Tensor &bitwise_and_tensor_out(const at::Tensor &self, const at::Tensor &oth
 }
 
 at::Tensor masked_select(const at::Tensor &self, const at::Tensor &mask) {
+    // The compaction shader reads floats; integers are gathered by position.
+    if (integer::is_integer(self.scalar_type())) {
+        const at::DimVector shape = at::infer_size_dimvector(self.sizes(), mask.sizes());
+        const at::Tensor picked =
+            at::nonzero(mask.expand(shape).contiguous().view({-1})).view({-1});
+        return integer::index_select(self.expand(shape).contiguous().view({-1}), 0, picked);
+    }
     validate_input(self, "masked_select");
     TORCH_CHECK(mask.device() == self.device(),
                 "Vulkan masked_select requires mask and input on the same vk:0 device");

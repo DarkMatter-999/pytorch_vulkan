@@ -50,7 +50,7 @@ def test_epoch_selection_and_basis_share_policy(selection_epoch):
         previous_names = names
         assert len(set(eligible) & set(reductions)) == 48
         assert set(diagnostic) & set(reductions) == set(reductions)
-        assert len(set(diagnostic) & set(reductions)) == 94
+        assert len(set(diagnostic) & set(reductions)) == 92
         assert not set(reductions) & set(vulkan_epoch.eligible_records(ROOT, mode="sync"))
         for name in sorted(expected):
             basis, modes = vulkan_epoch.evidence_basis(ROOT, [name])
@@ -74,7 +74,7 @@ def test_pending_basis_citation_is_rejected(selection_epoch):
         vulkan_epoch.evidence_basis(ROOT, ["reductions-expansion.prod-out.rank0"])
     reductions = selection_epoch["modes"]["async"]["families"]["reductions"]["records"]
     pending = set(reductions) - set(expected_publication_schemas())
-    assert len(pending) == 46
+    assert len(pending) == 44
     for name in sorted(pending):
         with pytest.raises(vulkan_epoch.EpochError, match=name):
             vulkan_epoch.evidence_basis(ROOT, [name])
@@ -125,7 +125,7 @@ def test_basis_accepts_consistent_unit_epoch(current_controls_epoch, monkeypatch
 
 def test_projection_is_exact_and_disjoint():
     selected = publication_cases(vc.REDUCTION_QUALIFICATION_CASES)
-    assert len(vc.REDUCTION_QUALIFICATION_CASES) == 94
+    assert len(vc.REDUCTION_QUALIFICATION_CASES) == 92
     assert len(selected) == 48
     assert {c.name for c in selected} == set(expected_publication_schemas())
     assert not {c.name for c in selected} & {c.name for c in vc.ALL_CASES}

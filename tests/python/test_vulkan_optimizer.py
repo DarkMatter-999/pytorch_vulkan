@@ -399,12 +399,6 @@ def test_unsupported_vulkan_group_options_reject_before_dispatch(
             lambda device: torch.empty(2, dtype=torch.float64, device=device),
             "float32",
         ),
-        (make_sgd, lambda device: torch.empty((2, 2), device=device).t(), "contiguous"),
-        (
-            make_adam,
-            lambda device: torch.empty((2, 2), device=device).t(),
-            "contiguous",
-        ),
         (make_sgd, lambda device: torch.ones(2), "vk:0"),
         (make_adam, lambda device: torch.ones(2), "vk:0"),
     ],
@@ -423,23 +417,6 @@ def test_invalid_optimizer_parameters_reject_before_dispatch(
             optimizer_factory([parameter])
     assert pytorch_vulkan._C.compute_dispatch_count() == 0
     assert pytorch_vulkan._C.explicit_transfer_count() == 0
-
-
-@pytest.mark.parametrize("optimizer_factory", [make_sgd, make_adam])
-def test_nonzero_offset_optimizer_parameter_rejects_without_side_effects(
-    optimizer_factory, vulkan_backend
-):
-    base = torch.ones(3, device=vulkan_backend, requires_grad=True)
-    parameter = base[1:]
-    before = parameter.detach().cpu().clone()
-    version = parameter._version
-    pytorch_vulkan._C.reset_execution_counters()
-    with pytest.raises(RuntimeError, match="zero-offset"):
-        optimizer_factory([parameter])
-    assert parameter._version == version
-    assert pytorch_vulkan._C.compute_dispatch_count() == 0
-    assert pytorch_vulkan._C.explicit_transfer_count() == 0
-    torch.testing.assert_close(parameter.cpu(), before)
 
 
 @pytest.mark.parametrize("optimizer_factory", [make_sgd, make_adam])
@@ -471,14 +448,6 @@ def test_overlapping_optimizer_parameter_rejects_without_side_effects(
             lambda device: torch.empty(2, dtype=torch.float64, device=device),
             "float32",
         ),
-        (make_sgd, lambda device: torch.empty((2, 2), device=device).t(), "contiguous"),
-        (
-            make_adam,
-            lambda device: torch.empty((2, 2), device=device).t(),
-            "contiguous",
-        ),
-        (make_sgd, lambda device: torch.empty(3, device=device)[1:], "zero-offset"),
-        (make_adam, lambda device: torch.empty(3, device=device)[1:], "zero-offset"),
         (
             make_sgd,
             lambda device: torch.as_strided(torch.empty(2, device=device), (2,), (0,)),
@@ -494,8 +463,7 @@ def test_overlapping_optimizer_parameter_rejects_without_side_effects(
 def test_invalid_vulkan_optimizer_state_rejects_before_dispatch(
     optimizer_factory, state_factory, message, vulkan_backend
 ):
-    parameter_shape = (2, 2) if message == "contiguous" else (2,)
-    parameter = torch.ones(parameter_shape, device=vulkan_backend, requires_grad=True)
+    parameter = torch.ones(2, device=vulkan_backend, requires_grad=True)
     optimizer = optimizer_factory([parameter])
     parameter.grad = torch.ones_like(parameter)
     optimizer.step()
@@ -551,10 +519,6 @@ def _install_malformed_gradient(parameter, kind):
         parameter.grad.data = torch.empty(2, dtype=torch.float64, device="vk")
     elif kind == "device":
         parameter.grad = torch.ones(2)
-    elif kind == "layout":
-        parameter.grad.data = torch.empty((2, 2), device="vk").t()
-    elif kind == "offset":
-        parameter.grad.data = torch.empty(3, device="vk")[1:]
     elif kind == "overlap":
         parameter.grad.data = torch.as_strided(torch.empty(2, device="vk"), (2,), (0,))
     elif kind == "shape":
@@ -569,8 +533,6 @@ def _install_malformed_gradient(parameter, kind):
     [
         ("dtype", "float32"),
         ("device", "device"),
-        ("layout", "contiguous"),
-        ("offset", "zero-offset"),
         ("overlap", "overlapping"),
         ("shape", "size|shape"),
     ],
@@ -578,7 +540,7 @@ def _install_malformed_gradient(parameter, kind):
 def test_malformed_vulkan_gradient_rejects_before_dispatch(
     optimizer_factory, kind, message, vulkan_backend
 ):
-    parameter_shape = (2, 2) if kind == "layout" else (2,)
+    parameter_shape = (2,)
     parameter = torch.ones(parameter_shape, device=vulkan_backend, requires_grad=True)
     optimizer = optimizer_factory([parameter])
     parameter.grad = torch.ones_like(parameter)
@@ -604,6 +566,41 @@ def test_malformed_vulkan_gradient_rejects_before_dispatch(
     torch.testing.assert_close(parameter.cpu(), before)
     _assert_state_snapshot(optimizer, parameter, vk_state)
     _assert_state_snapshot(cpu_optimizer, cpu_parameter, cpu_state)
+
+
+def _transposed(value):
+    return value.t().contiguous().t()
+
+
+def _offset(value):
+    return torch.cat([torch.full((2, 3), 9.0, device=value.device), value])[2:]
+
+
+@pytest.mark.parametrize("layout", [_transposed, _offset], ids=["transposed", "offset"])
+@pytest.mark.parametrize("target", ["gradient", "state"])
+@pytest.mark.parametrize("optimizer_factory", [make_sgd, make_adam])
+def test_optimizer_reads_and_writes_strided_and_offset_tensors(
+    optimizer_factory, target, layout, vulkan_backend
+):
+    state_name = "momentum_buffer" if optimizer_factory is make_sgd else "exp_avg"
+    generator = torch.Generator().manual_seed(11)
+    start, gradient = (torch.randn(2, 3, generator=generator) for _ in range(2))
+    results = []
+    for device in ("cpu", vulkan_backend):
+        parameter = start.to(device, copy=True).requires_grad_()
+        optimizer = optimizer_factory([parameter])
+        parameter.grad = gradient.to(device)
+        optimizer.step()
+        state = optimizer.state[parameter]
+        if target == "gradient":
+            parameter.grad = layout(gradient.to(device))
+        else:
+            state[state_name] = layout(state[state_name])
+        optimizer.step()
+        optimizer.step()
+        results.append((parameter.detach().cpu(), state[state_name].cpu()))
+
+    torch.testing.assert_close(results[1], results[0])
 
 
 @pytest.mark.parametrize("optimizer_factory", [make_sgd, make_adam])
@@ -829,23 +826,18 @@ def test_compound_update_rejects_non_float32_without_side_effects(vulkan_backend
 
 
 @pytest.mark.parametrize("name", ["addcmul_", "addcdiv_"])
-def test_compound_update_rejects_noncontiguous_without_side_effects(
-    vulkan_backend, name
-):
-    self_vk = torch.ones(3, device=vulkan_backend)
-    tensor1 = torch.ones(6, device=vulkan_backend)[::2]
-    tensor2 = torch.ones(3, device=vulkan_backend)
-    before = self_vk.cpu()
-    version = self_vk._version
-    pytorch_vulkan._C.reset_execution_counters()
+@pytest.mark.parametrize("aliased", [False, True], ids=["separate", "self_as_operand"])
+def test_compound_update_on_strided_views_matches_cpu(vulkan_backend, name, aliased):
+    results = []
+    for device in ("cpu", vulkan_backend):
+        base = torch.arange(1.0, 7.0, device=device)
+        view = base[::2]
+        tensor1 = view if aliased else torch.arange(2.0, 8.0, device=device)[1::2]
+        tensor2 = torch.as_strided(torch.arange(3.0, 9.0, device=device), (3,), (2,))
+        assert getattr(view, name)(tensor1, tensor2, value=0.25) is view
+        results.append(base.cpu())
 
-    with pytest.raises(RuntimeError, match="contiguous"):
-        getattr(self_vk, name)(tensor1, tensor2)
-
-    assert self_vk._version == version
-    assert pytorch_vulkan._C.compute_dispatch_count() == 0
-    assert pytorch_vulkan._C.explicit_transfer_count() == 0
-    torch.testing.assert_close(self_vk.cpu(), before)
+    torch.testing.assert_close(results[1], results[0])
 
 
 @pytest.mark.parametrize("name", ["addcmul_", "addcdiv_"])
@@ -867,26 +859,6 @@ def test_compound_update_rejects_partial_overlap_without_side_effects(
     assert pytorch_vulkan._C.compute_dispatch_count() == 0
     assert pytorch_vulkan._C.explicit_transfer_count() == 0
     torch.testing.assert_close(base.cpu(), before)
-
-
-@pytest.mark.parametrize("name", ["addcmul_", "addcdiv_"])
-def test_compound_update_rejects_uncertain_overlap_without_side_effects(
-    vulkan_backend, name
-):
-    self_vk = torch.ones(3, device=vulkan_backend)
-    tensor1 = torch.as_strided(torch.ones(6, device=vulkan_backend), (3,), (2,))
-    tensor2 = torch.ones(3, device=vulkan_backend)
-    before = self_vk.cpu()
-    version = self_vk._version
-    pytorch_vulkan._C.reset_execution_counters()
-
-    with pytest.raises(RuntimeError, match="contiguous|overlap"):
-        getattr(self_vk, name)(tensor1, tensor2)
-
-    assert self_vk._version == version
-    assert pytorch_vulkan._C.compute_dispatch_count() == 0
-    assert pytorch_vulkan._C.explicit_transfer_count() == 0
-    torch.testing.assert_close(self_vk.cpu(), before)
 
 
 @pytest.mark.parametrize("name", ["addcmul_", "addcdiv_"])

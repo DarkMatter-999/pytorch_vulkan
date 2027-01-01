@@ -187,6 +187,16 @@ at::Tensor pointwise_tensor_operands(const at::Tensor &lhs, const at::Tensor &rh
                                      const char *operation_name) {
     if (integer::handles(lhs, rhs))
         return integer::pointwise(operation, lhs, rhs, alpha);
+    // A bool mask counts as 0 or 1 next to a float; CPU rejects only subtraction.
+    // Scalar operands keep the narrower scalar contract.
+    if (operation != PointwiseOperation::Sub && lhs.dim() > 0 && rhs.dim() > 0) {
+        if (lhs.scalar_type() == at::kBool && rhs.is_floating_point())
+            return pointwise_tensor_operands(integer::convert(lhs, rhs.scalar_type()), rhs,
+                                             alpha, operation, operation_name);
+        if (rhs.scalar_type() == at::kBool && lhs.is_floating_point())
+            return pointwise_tensor_operands(lhs, integer::convert(rhs, lhs.scalar_type()),
+                                             alpha, operation, operation_name);
+    }
     const bool lhs_wrapped_number = lhs.device().is_cpu() && lhs.dim() == 0 &&
                                     lhs.unsafeGetTensorImpl()->is_wrapped_number();
     const bool rhs_wrapped_number = rhs.device().is_cpu() && rhs.dim() == 0 &&
@@ -346,7 +356,8 @@ at::Tensor &add_inplace_tensor(at::Tensor &self, const at::Tensor &other,
     // nn.BatchNorm counts its batches in an int64 buffer: `counter.add_(1)`
     // arrives here with the number wrapped in a tensor.
     if (self.scalar_type() == at::kLong && other.unsafeGetTensorImpl()->is_wrapped_number() &&
-        other.is_floating_point() == false && alpha.toDouble() == 1.0)
+        other.is_floating_point() == false && alpha.toDouble() == 1.0 &&
+        self.numel() == 1 && self.storage_offset() == 0)
         return pytorch_vulkan::add_to_int64_counter(self, other.item<int64_t>());
     return pytorch_vulkan::dispatch_tensor_tensor_alias(
         self, other, alpha, pytorch_vulkan::PointwiseOperation::Add, "add_", true);

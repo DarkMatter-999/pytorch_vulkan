@@ -40,6 +40,7 @@ class LinearReluAutogradFunction final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order("linear with relu");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -69,6 +70,7 @@ class AdaptiveAvgPoolAutogradFunction final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list incoming_grads) {
+        pytorch_vulkan::reject_higher_order("adaptive average pooling");
         if (!incoming_grads[0].defined())
             return {at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -139,6 +141,7 @@ class StackAutogradFunction final
     static torch::autograd::variable_list
     backward(torch::autograd::AutogradContext *ctx,
              torch::autograd::variable_list grads) {
+        pytorch_vulkan::reject_higher_order("stack");
         if (!grads[0].defined())
             return {at::Tensor(), at::Tensor()};
         const auto saved = ctx->get_saved_variables();
@@ -363,7 +366,7 @@ class GeluAutogradFunction final
     : public torch::autograd::Function<GeluAutogradFunction> {
   public:
     static at::Tensor forward(torch::autograd::AutogradContext *ctx,
-                              const at::Tensor &input, c10::string_view approximate) {
+                              const at::Tensor &input, std::string_view approximate) {
         at::AutoDispatchBelowAutograd guard;
         ctx->saved_data["exact"] = approximate == "none";
         return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
@@ -390,7 +393,7 @@ class GeluAutogradFunction final
 };
 } // namespace
 
-at::Tensor autograd_gelu(const at::Tensor &input, c10::string_view approximate) {
+at::Tensor autograd_gelu(const at::Tensor &input, std::string_view approximate) {
     return with_vulkan_operation(allocation_runtime(input.storage().data_ptr()), [&]() -> at::Tensor {
         return GeluAutogradFunction::apply(input, approximate);
     });
