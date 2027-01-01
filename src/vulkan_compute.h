@@ -6,6 +6,7 @@
 #include <cstddef>
 
 class VulkanPlatform;
+class VulkanBuffer;
 #include "vulkan_tensor_layout.h"
 
 using pytorch_vulkan::VulkanTensorLayout;
@@ -21,11 +22,10 @@ class VulkanCompute final {
     void add(VkBuffer lhs, const VulkanTensorLayout &lhs_layout, VkBuffer rhs,
              const VulkanTensorLayout &rhs_layout, VkBuffer output,
              const VulkanTensorLayout &output_layout) const;
-    void tensor_tensor(VkBuffer lhs, const VulkanTensorLayout &lhs_layout,
-                       VkBuffer rhs, const VulkanTensorLayout &rhs_layout,
-                       VkBuffer output, const VulkanTensorLayout &output_layout,
-                       uint32_t operation = 0, bool bool_dtype = false,
-                       float alpha = 1.0F) const;
+    void tensor_tensor(VkBuffer lhs, const VulkanTensorLayout &lhs_layout, VkBuffer rhs,
+                       const VulkanTensorLayout &rhs_layout, VkBuffer output,
+                       const VulkanTensorLayout &output_layout, uint32_t operation = 0,
+                       bool bool_dtype = false, float alpha = 1.0F) const;
     void tensor_scalar(VkBuffer tensor, const VulkanTensorLayout &tensor_layout,
                        VkBuffer output, const VulkanTensorLayout &output_layout,
                        float scalar, uint32_t operation = 0,
@@ -43,7 +43,7 @@ class VulkanCompute final {
                bool bool_dtype = false) const;
     void unary_alias(VkBuffer input, const VulkanTensorLayout &input_layout,
                      VkBuffer output, const VulkanTensorLayout &output_layout,
-                      uint32_t operation, bool bool_dtype = false) const;
+                     uint32_t operation, bool bool_dtype = false) const;
     void fill_alias(VkBuffer input, const VulkanTensorLayout &input_layout,
                     VkBuffer output, const VulkanTensorLayout &output_layout,
                     float scalar) const;
@@ -68,8 +68,8 @@ class VulkanCompute final {
                              float alpha = 1.0F) const;
     void tensor_scalar_alias(VkBuffer tensor, const VulkanTensorLayout &tensor_layout,
                              VkBuffer output, const VulkanTensorLayout &output_layout,
-                              float scalar, uint32_t operation = 0,
-                              bool bool_dtype = false) const;
+                             float scalar, uint32_t operation = 0,
+                             bool bool_dtype = false) const;
     void compound_tensor_tensor_alias(
         VkBuffer self, const VulkanTensorLayout &self_layout, VkBuffer tensor1,
         const VulkanTensorLayout &tensor1_layout, VkBuffer tensor2,
@@ -77,11 +77,11 @@ class VulkanCompute final {
         const VulkanTensorLayout &output_layout, float value, uint32_t operation) const;
     void reduction(VkBuffer input, const VulkanTensorLayout &input_layout,
                    VkBuffer output, const VulkanTensorLayout &output_layout,
-                   uint32_t reduce_mask, uint32_t reduce_numel,
-                   uint32_t output_numel, bool mean) const;
-    void argmax(VkBuffer input, const VulkanTensorLayout &input_layout,
-                VkBuffer output, const VulkanTensorLayout &output_layout,
-                uint32_t dim, uint32_t reduce_size, uint32_t output_numel) const;
+                   uint32_t reduce_mask, uint32_t reduce_numel, uint32_t output_numel,
+                   bool mean) const;
+    void argmax(VkBuffer input, const VulkanTensorLayout &input_layout, VkBuffer output,
+                const VulkanTensorLayout &output_layout, uint32_t dim,
+                uint32_t reduce_size, uint32_t output_numel) const;
     void broadcast(VkBuffer input, const VulkanTensorLayout &input_layout,
                    VkBuffer output, const VulkanTensorLayout &output_layout,
                    uint32_t output_numel, float scale) const;
@@ -89,10 +89,31 @@ class VulkanCompute final {
                 const VulkanTensorLayout &input_layout,
                 const VulkanTensorLayout &weight_layout,
                 const VulkanTensorLayout &bias_layout,
-                const VulkanTensorLayout &output_layout,
-                uint32_t rows, uint32_t features, uint32_t outputs,
-                bool transposed_weight = false, bool has_bias = true,
-                uint32_t operation = 0) const;
+                 const VulkanTensorLayout &output_layout, uint32_t rows,
+                 uint32_t features, uint32_t outputs, bool transposed_weight = false,
+                 bool has_bias = true, uint32_t operation = 0) const;
+    void linear_relu_backward_input(VkBuffer, VkBuffer, VkBuffer, VkBuffer,
+                                    const VulkanTensorLayout &, const VulkanTensorLayout &,
+                                    const VulkanTensorLayout &, const VulkanTensorLayout &,
+                                    uint32_t, uint32_t, uint32_t) const;
+    void linear_relu_backward_weight(VkBuffer, VkBuffer, VkBuffer, VkBuffer,
+                                     const VulkanTensorLayout &, const VulkanTensorLayout &,
+                                     const VulkanTensorLayout &, const VulkanTensorLayout &,
+                                     uint32_t, uint32_t, uint32_t) const;
+    void linear_relu_backward_bias(VkBuffer, VkBuffer, VkBuffer,
+                                   const VulkanTensorLayout &, const VulkanTensorLayout &,
+                                   const VulkanTensorLayout &, uint32_t, uint32_t) const;
+    // Records the shared multi-output backward invocation.  The shader and
+    // operator integration are intentionally supplied by a later task.
+    void linear_relu_backward(
+        const VulkanBuffer *grad_output, const VulkanTensorLayout &grad_output_layout,
+        const VulkanBuffer *input, const VulkanTensorLayout &input_layout,
+        const VulkanBuffer *weight, const VulkanTensorLayout &weight_layout,
+        const VulkanBuffer *activation, const VulkanTensorLayout &activation_layout,
+        const VulkanBuffer *d_input, const VulkanTensorLayout &d_input_layout,
+        const VulkanBuffer *d_weight, const VulkanTensorLayout &d_weight_layout,
+        const VulkanBuffer *d_bias, const VulkanTensorLayout &d_bias_layout,
+        uint32_t rows, uint32_t features, uint32_t outputs) const;
     void convolution(VkBuffer input, VkBuffer weight, VkBuffer bias, VkBuffer output,
                      const VulkanTensorLayout &input_layout,
                      const VulkanTensorLayout &weight_layout,
@@ -101,9 +122,9 @@ class VulkanCompute final {
                      uint32_t operation = 0) const;
     void pooling(VkBuffer input, VkBuffer output,
                  const VulkanTensorLayout &input_layout,
-                 const VulkanTensorLayout &output_layout,
-                 uint32_t batch, uint32_t channels,
-                 uint32_t height, uint32_t width, uint32_t operation = 0) const;
+                 const VulkanTensorLayout &output_layout, uint32_t batch,
+                 uint32_t channels, uint32_t height, uint32_t width,
+                 uint32_t operation = 0) const;
     void f32_to_double(VkBuffer input, VkBuffer output, VkDeviceSize input_bytes,
                        VkDeviceSize output_bytes, uint32_t element_count) const;
     void formatter_double(VkBuffer input, VkBuffer rhs, VkBuffer output,
@@ -113,14 +134,20 @@ class VulkanCompute final {
                           bool bool_output = false) const;
     std::size_t dispatch_count() const;
     void reset_dispatch_count() const;
+    std::size_t submission_count() const;
+    void reset_submission_count() const;
+    void begin_training_step() const;
+    void end_training_step() const;
+    void cancel_training_step() const;
+    bool training_step_active() const;
 
   private:
     void dispatch(uint32_t mode, VkBuffer lhs, const VulkanTensorLayout *lhs_layout,
                   VkBuffer rhs, const VulkanTensorLayout *rhs_layout, VkBuffer output,
                   const VulkanTensorLayout &output_layout, float scalar,
-                  uint32_t operation,
-                  bool exact_alias, bool bool_dtype, bool bool_output = false,
-                   VkDeviceSize lhs_offset = 0, VkDeviceSize output_offset = 0) const;
+                  uint32_t operation, bool exact_alias, bool bool_dtype,
+                  bool bool_output = false, VkDeviceSize lhs_offset = 0,
+                  VkDeviceSize output_offset = 0) const;
     void dispatch_compound(VkBuffer self, const VulkanTensorLayout &self_layout,
                            VkBuffer tensor1, const VulkanTensorLayout &tensor1_layout,
                            VkBuffer tensor2, const VulkanTensorLayout &tensor2_layout,
@@ -128,10 +155,11 @@ class VulkanCompute final {
                            float value, uint32_t operation) const;
     void dispatch_extra(VkBuffer input, VkBuffer output, VkDeviceSize input_bytes,
                         VkDeviceSize output_bytes, VkPipeline pipeline,
-                         VkPipelineLayout pipeline_layout,
-                         VkDescriptorSetLayout descriptor_layout, const void *params,
-                         uint32_t params_size, uint32_t output_numel,
-                         const void *metadata = nullptr, VkDeviceSize metadata_size = 0) const;
+                        VkPipelineLayout pipeline_layout,
+                        VkDescriptorSetLayout descriptor_layout, const void *params,
+                        uint32_t params_size, uint32_t output_numel,
+                        const void *metadata = nullptr,
+                        VkDeviceSize metadata_size = 0) const;
     void dispatch_formatter(VkBuffer input, VkBuffer rhs, VkBuffer output,
                             VkDeviceSize input_bytes, VkDeviceSize rhs_bytes,
                             VkDeviceSize output_bytes, const void *params,
@@ -144,13 +172,25 @@ class VulkanCompute final {
                         VkPipeline pipeline = VK_NULL_HANDLE,
                         VkPipelineLayout pipeline_layout = VK_NULL_HANDLE,
                         VkDescriptorSetLayout descriptor_layout = VK_NULL_HANDLE,
-                        const void *metadata = nullptr, VkDeviceSize metadata_size = 0) const;
+                         const void *metadata = nullptr,
+                         VkDeviceSize metadata_size = 0) const;
+    void dispatch_multi_output(
+        const VulkanBuffer *const *inputs,
+        const VulkanTensorLayout *const *input_layouts,
+        const VulkanBuffer *const *outputs,
+        const VulkanTensorLayout *const *output_layouts,
+        const void *params, uint32_t params_size, const void *metadata,
+        VkDeviceSize metadata_size, VkPipeline pipeline,
+        VkPipelineLayout pipeline_layout, VkDescriptorSetLayout descriptor_layout,
+        uint32_t invocation_count) const;
     void dispatch_masked(VkBuffer input, VkBuffer mask, VkBuffer output,
                          VkBuffer counter, uint32_t element_count,
-                          VkDeviceSize output_bytes, VkPipeline pipeline,
-                          VkPipelineLayout pipeline_layout,
-                          VkDescriptorSetLayout descriptor_layout,
-                          uint32_t descriptor_count) const;
+                         VkDeviceSize output_bytes, VkPipeline pipeline,
+                         VkPipelineLayout pipeline_layout,
+                         VkDescriptorSetLayout descriptor_layout,
+                         uint32_t descriptor_count) const;
+    void record_dispatch() const;
+    void finish_dispatch() const;
     const VulkanPlatform &platform_;
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
@@ -179,6 +219,11 @@ class VulkanCompute final {
     VkPipelineLayout model_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule model_shader_ = VK_NULL_HANDLE;
     VkPipeline model_pipeline_ = VK_NULL_HANDLE;
+    // Kept separate from model_* to preserve the existing five-binding ABI.
+    VkDescriptorSetLayout backward_descriptor_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout backward_pipeline_layout_ = VK_NULL_HANDLE;
+    VkShaderModule backward_shader_ = VK_NULL_HANDLE;
+    VkPipeline backward_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout convolution_descriptor_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout convolution_pipeline_layout_ = VK_NULL_HANDLE;
     VkShaderModule convolution_shader_ = VK_NULL_HANDLE;
@@ -204,6 +249,9 @@ class VulkanCompute final {
     VkShaderModule formatter_double_shader_ = VK_NULL_HANDLE;
     VkPipeline formatter_double_pipeline_ = VK_NULL_HANDLE;
     VkDeviceSize max_storage_buffer_range_ = 0;
+    uint32_t max_push_constants_size_ = 0;
     uint32_t max_compute_workgroup_count_x_ = 0;
     mutable std::atomic<std::size_t> dispatch_count_{0};
+    mutable std::atomic<std::size_t> submission_count_{0};
+    mutable bool training_step_ = false;
 };

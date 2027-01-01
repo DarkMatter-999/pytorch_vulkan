@@ -9,9 +9,22 @@
 
 #include <torch/library.h>
 
+#include <cstdlib>
+#include <cstring>
+
 namespace pytorch_vulkan {
 
 namespace {
+bool disable_multi_output_backward() {
+    const char *value = std::getenv("PYTORCH_VULKAN_DISABLE_MULTI_OUTPUT_BACKWARD");
+    return value != nullptr && std::strcmp(value, "1") == 0;
+}
+
+bool supports_multi_output_backward(const at::Tensor &tensor) {
+    return tensor.scalar_type() == at::kFloat && tensor.dim() == 2 &&
+           tensor.is_contiguous();
+}
+
 class ConvolutionAutogradFunction final
     : public torch::autograd::Function<ConvolutionAutogradFunction> {
   public:
@@ -76,6 +89,36 @@ class LinearAutogradFunction final
                                                      : at::Tensor()};
     }
 };
+class LinearReluAutogradFunction final
+    : public torch::autograd::Function<LinearReluAutogradFunction> {
+  public:
+    static at::Tensor forward(torch::autograd::AutogradContext *ctx,
+                              const at::Tensor &input, const at::Tensor &weight,
+                              const at::Tensor &bias) {
+        at::AutoDispatchBelowAutograd guard;
+        auto output = pytorch_vulkan::linear_relu(input, weight, bias);
+        ctx->save_for_backward({input, weight, output});
+        return output;
+    }
+    static torch::autograd::variable_list backward(
+        torch::autograd::AutogradContext *ctx,
+        torch::autograd::variable_list grads) {
+        at::AutoDispatchBelowAutograd guard;
+        if (!grads[0].defined()) return {at::Tensor(), at::Tensor(), at::Tensor()};
+        auto saved = ctx->get_saved_variables();
+        if (disable_multi_output_backward() ||
+            !supports_multi_output_backward(grads[0]) ||
+            !supports_multi_output_backward(saved[0]) ||
+            !supports_multi_output_backward(saved[1]) ||
+            !supports_multi_output_backward(saved[2]))
+            return {linear_relu_backward_input(grads[0], saved[1], saved[2]),
+                    linear_relu_backward_weight(grads[0], saved[0], saved[2]),
+                    linear_relu_backward_bias(grads[0], saved[2])};
+        auto gradients = linear_relu_backward(grads[0], saved[0], saved[1], saved[2]);
+        return {std::get<0>(gradients), std::get<1>(gradients),
+                std::get<2>(gradients)};
+    }
+};
 class AdaptiveAvgPoolAutogradFunction final
     : public torch::autograd::Function<AdaptiveAvgPoolAutogradFunction> {
   public:
@@ -101,6 +144,11 @@ class AdaptiveAvgPoolAutogradFunction final
 at::Tensor autograd_linear(const at::Tensor &input, const at::Tensor &weight,
                            const c10::optional<at::Tensor> &bias) {
     return LinearAutogradFunction::apply(input, weight, bias);
+}
+
+at::Tensor autograd_linear_relu(const at::Tensor &input, const at::Tensor &weight,
+                                const at::Tensor &bias) {
+    return LinearReluAutogradFunction::apply(input, weight, bias);
 }
 
 at::Tensor autograd_convolution(const at::Tensor &input, const at::Tensor &weight,

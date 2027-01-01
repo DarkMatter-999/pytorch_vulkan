@@ -48,6 +48,31 @@ def _checked_layout_values(dtype, layout, sizes, strides, offset,
         reachable = offset + sum((size - 1) * stride for size, stride in zip(sizes, strides))
         if reachable >= storage_elements:
             raise ValueError(f"{label}: view reaches outside the serialized storage")
+        dimensions = sorted((stride, size) for size, stride in zip(sizes, strides)
+                            if size > 1)
+        span = 0
+        for stride, size in dimensions:
+            if stride <= span:
+                if any(stride == 0 for stride, _ in dimensions):
+                    raise ValueError(f"{label}: overlapping view metadata is unsupported")
+                element_count = 1
+                for value in sizes:
+                    element_count *= value
+                if element_count > 1 << 20:
+                    raise ValueError(f"{label}: overlap classification is unsupported")
+                addresses = set()
+                for linear in range(element_count):
+                    remaining = linear
+                    address = 0
+                    for size, item_stride in reversed(tuple(zip(sizes, strides))):
+                        coordinate = remaining % size
+                        remaining //= size
+                        address += coordinate * item_stride
+                    if address in addresses:
+                        raise ValueError(f"{label}: overlapping view metadata is unsupported")
+                    addresses.add(address)
+                break
+            span += (size - 1) * stride
     return tuple(sizes), tuple(strides), offset
 
 
@@ -55,6 +80,15 @@ def _checked_layout(tensor, storage_elements, label):
     return _checked_layout_values(
         tensor.dtype, tensor.layout, tensor.size(), tensor.stride(),
         tensor.storage_offset(), storage_elements, label)
+
+
+def _validate_vulkan_tensor_metadata(tensor, label):
+    if not _is_vk(tensor):
+        raise ValueError(f"{label}: expected a vk:0 tensor, got {tensor.device}")
+    if tensor.device.index not in (None, 0):
+        raise ValueError(f"{label}: Vulkan serialization supports only vk:0, got {tensor.device}")
+    storage_elements = int(tensor.untyped_storage().nbytes()) // tensor.element_size()
+    return _checked_layout(tensor, storage_elements, label)
 
 
 def _storage_owner(tensor):
@@ -94,8 +128,7 @@ def save(obj, file):
                 if value.device.type != "cpu":
                     raise TypeError(f"unsupported tensor device {value.device}")
                 return value
-            if value.device.index not in (None, 0):
-                raise ValueError(f"Vulkan serialization supports only vk:0, got {value.device}")
+            _validate_vulkan_tensor_metadata(value, "Vulkan tensor")
             storage_id = value.untyped_storage()._cdata
             if storage_id not in storage_ids:
                 owner = _storage_owner(value)
